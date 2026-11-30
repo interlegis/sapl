@@ -581,15 +581,8 @@ class ProtocoloPesquisaView(PermissionRequiredMixin, FilterView):
     def get(self, request, *args, **kwargs):
         super(ProtocoloPesquisaView, self).get(request)
 
-        # Se a pesquisa estiver quebrando com a paginação
-        # Olhe esta função abaixo
-        # Provavelmente você criou um novo campo no Form/FilterSet
-        # Então a ordem da URL está diferente
         data = self.filterset.data
-        if data and data.get('numero') is not None:
-            url = filter_url_sem_pagina(self.request.GET)
-        else:
-            url = ''
+        url = filter_url_sem_pagina(self.request.GET) if data else ''
 
         self.filterset.form.fields['o'].label = _('Ordenação')
 
@@ -1108,15 +1101,8 @@ class PesquisarDocumentoAdministrativoView(DocumentoAdministrativoMixin,
 
     def get(self, request, *args, **kwargs):
         super(PesquisarDocumentoAdministrativoView, self).get(request)
-        # Se a pesquisa estiver quebrando com a paginação
-        # Olhe esta função abaixo
-        # Provavelmente você criou um novo campo no Form/FilterSet
-        # Então a ordem da URL está diferente
         data = self.filterset.data
-        if data and data.get('tipo') is not None:
-            url = filter_url_sem_pagina(self.request.GET)
-        else:
-            url = ''
+        url = filter_url_sem_pagina(self.request.GET) if data else ''
         self.filterset.form.fields['o'].label = _('Ordenação')
         # é usada essa verificação anônima para quando os documentos administrativos
         # estão no modo ostensivo, mas podem existir documentos administrativos

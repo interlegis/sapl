@@ -421,3 +421,12 @@ def test_adicionar_varias_materias_so_com_page_mostra_resultados(admin_client,
     conteudo = response.content.decode()
     assert 'type="checkbox" name="materia_id"' in conteudo
     assert 'href="?page=1"' in conteudo
+
+
+@pytest.mark.django_db(transaction=False)
+def test_pesquisar_sessao_mantem_filtros_sem_ano_na_paginacao(admin_client):
+    response = admin_client.get(reverse('sapl.sessao:pesquisar_sessao'),
+                                {'page': 1, 'data_inicio__month': 3})
+
+    assert response.status_code == 200
+    assert response.context['filter_url'] == '&data_inicio__month=3'

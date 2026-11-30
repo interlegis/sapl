@@ -4233,8 +4233,7 @@ class PesquisarSessaoPlenariaView(MultiFormatOutputMixin, FilterView):
         context['show_results'] = show_results_filter_set(
             self.request.GET.copy())
 
-        data = self.filterset.data
-        if data and data.get('data_inicio__year') is not None:
+        if self.filterset.data:
             context['filter_url'] = filter_url_sem_pagina(self.request.GET)
 
         context['numero_res'] = len(self.object_list)
