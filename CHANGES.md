@@ -1,4 +1,19 @@
 
+3.1.165-RC5 / 2026-11-30
+========================
+
+  * Update frontend
+  * Corrige paginação que repetia o parâmetro page na querystring (#3884)
+  * Corrige o Last-Modified da API e os erros 500 de filtros inválidos (#3879)
+  * Evita deslocar o texto inteiro a cada inclusão ou revogação de dispositivo (#3881)
+  * Corrige ausência da UF no cadastro de parlamentar (#3883)
+  * Tolera índices já existentes nas migrations 0071/0072 de sessao (#3868)
+  * Restringe notas, objetos relacionados e correspondências na API REST (#3875)
+  * Restringe dados privados e limita abusos na API REST (#3873)
+  * Oculta sessões não iniciadas no endpoint legado /api/sessao-plenaria/ (#3874)
+  * Corrige links para o próprio SAPL gravados relativos no editor de texto (#3871)
+  * Permite os relatórios por autor sem autor, limitados por período (#3869)
+
 3.1.165-RC4 / 2026-10-14
 ========================
 
