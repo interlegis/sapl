@@ -194,6 +194,27 @@ def test_last_modified_do_detalhe(api, usuario):
     assert response.status_code == 412
 
 
+@pytest.mark.parametrize('url', [
+    pytest.param(URL_MATERIA, id='data-nula'),
+    pytest.param(URL_TRAMITACAO, id='sem-campo-de-data'),
+])
+def test_if_unmodified_since_sem_data_e_ignorado(api, usuario, url):
+    if url == URL_MATERIA:
+        obj = baker.make(MateriaLegislativa)
+        atualizado_em(obj, None)
+    else:
+        obj = baker.make(Tramitacao)
+    admin = api(usuario('admin', is_superuser=True))
+    detalhe = f'{url}{obj.pk}/'
+
+    response = admin.get(detalhe, HTTP_IF_UNMODIFIED_SINCE=HTTP_ANTES)
+    assert response.status_code == 200
+
+    response = admin.patch(detalhe, {}, format='json',
+                           HTTP_IF_UNMODIFIED_SINCE=HTTP_ANTES)
+    assert response.status_code == 200
+
+
 def test_detalhe_busca_o_objeto_uma_vez(api):
     materia = baker.make(MateriaLegislativa)
     pelo_id = f'"{MateriaLegislativa._meta.db_table}"."id" = {materia.pk}'
@@ -216,6 +237,8 @@ def test_respostas_com_validadores_pedem_revalidacao(api):
         assert response.status_code == 200, url
         diretivas = {d.strip() for d in response['Cache-Control'].split(',')}
         assert {'private', 'no-cache'} <= diretivas, url
+        vary = {v.strip().lower() for v in response['Vary'].split(',')}
+        assert {'authorization', 'cookie'} <= vary, url
 
 
 @pytest.fixture

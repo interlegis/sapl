@@ -7,7 +7,8 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Count, Max, Q, Sum
 from django.http import (Http404, HttpResponse, HttpResponseNotModified,
                          JsonResponse)
-from django.utils.cache import get_conditional_response, patch_cache_control
+from django.utils.cache import (get_conditional_response, patch_cache_control,
+                                patch_vary_headers)
 from django.utils.http import http_date, parse_etags
 from rest_framework.authtoken.models import Token
 from rest_framework.decorators import api_view, permission_classes
@@ -103,6 +104,10 @@ class LastModifiedMixin:
                 raise _RespostaCondicional(HttpResponseNotModified())
             return
 
+        if self._last_modified is None:
+            # Sem data, o If-Unmodified-Since é ignorado (RFC 9110, 13.1.4)
+            return
+
         response = get_conditional_response(
             request, last_modified=self._last_modified)
         if response is not None:
@@ -132,6 +137,9 @@ class LastModifiedMixin:
             # Sem isso, o navegador pode reaproveitar a resposta sem
             # revalidar, por um tempo estimado a partir do Last-Modified
             patch_cache_control(response, private=True, no_cache=True)
+            # Os campos visíveis dependem das permissões de quem pede: um
+            # cache com mais de um usuário não pode reaproveitar a resposta
+            patch_vary_headers(response, ('Authorization', 'Cookie'))
         return response
 
     def get_object(self):
