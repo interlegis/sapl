@@ -47,7 +47,8 @@ from sapl.parlamentares.models import (
     Filiacao, Legislatura, Mandato, Parlamentar)
 from sapl.protocoloadm.models import (Anexado, Protocolo)
 from sapl.relatorios.views import (relatorio_estatisticas_acesso_normas)
-from sapl.sessao.models import (Bancada, SessaoPlenaria)
+from sapl.sessao.models import (
+    Bancada, SessaoPlenaria, restringe_sessoes_visiveis)
 from sapl.settings import EMAIL_SEND_USER, RATE_LIMITER_RATE
 from sapl.utils import (gerar_hash_arquivo, intervalos_tem_intersecao, mail_service_configured,
                         SEPARADOR_HASH_PROPOSICAO, show_results_filter_set, google_recaptcha_configured,
@@ -1543,28 +1544,35 @@ def pesquisa_textual(request):
         return JsonResponse({'total': 0,
                              'resultados': []})
 
-    results = SearchQuerySet().filter(content=request.GET['q'])
-    json_dict = {
-        'total': results.count(),
-        'parametros': request.GET['q'],
-        'resultados': [],
-    }
+    termo = request.GET['q']
+    objetos = [resultado.object
+               for resultado in SearchQuerySet().filter(content=termo)]
+    ids_sessoes = [objeto.pk for objeto in objetos
+                   if isinstance(objeto, SessaoPlenaria)]
+    sessoes = SessaoPlenaria.objects.filter(pk__in=ids_sessoes)
+    sessoes_visiveis = set(restringe_sessoes_visiveis(
+        sessoes, request.user).values_list('pk', flat=True))
 
-    for e in results:
-
-        sec_dict = {}
-        try:
-            sec_dict['pk'] = e.object.pk
-        except:
-            # Index and db are out of sync. Object has been deleted from
-            # database
+    resultados = []
+    for objeto in objetos:
+        if objeto is None:
+            # O registro foi excluído e ainda consta no índice.
             continue
-        dici = filtro_campos(e.object.__dict__)
-        sec_dict['objeto'] = str(dici)
-        sec_dict['text'] = str(e.object.ementa)
+        if isinstance(objeto, SessaoPlenaria):
+            if objeto.pk not in sessoes_visiveis:
+                continue
+            texto = str(objeto)
+        else:
+            texto = str(objeto.ementa)
+        resultados.append({
+            'pk': objeto.pk,
+            'objeto': str(filtro_campos(objeto.__dict__.copy())),
+            'text': texto,
+            'model': str(type(objeto)),
+        })
 
-        sec_dict['model'] = str(type(e.object))
-
-        json_dict['resultados'].append(sec_dict)
-
-    return JsonResponse(json_dict)
+    return JsonResponse({
+        'total': len(resultados),
+        'parametros': termo,
+        'resultados': resultados,
+    })
