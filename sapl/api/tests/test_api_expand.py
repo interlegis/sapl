@@ -14,6 +14,7 @@ from sapl.compilacao.models import (STATUS_TA_PRIVATE, STATUS_TA_PUBLIC,
                                     Dispositivo, Nota,
                                     PerfilEstruturalTextoArticulado,
                                     TextoArticulado, TipoTextoArticulado, Vide)
+from sapl.compilacao.ordem import chave_de_inteiro
 from sapl.materia.models import Autoria, MateriaLegislativa
 from sapl.norma.models import AutoriaNorma, NormaJuridica
 from sapl.parlamentares.models import Filiacao, Mandato, Parlamentar
@@ -270,7 +271,7 @@ def _dispositivo_alterado(publico, privado, ordem=1000):
     a que pertence continua privado.
     """
     return baker.make(Dispositivo, ta=privado, ta_publicado=publico,
-                      visibilidade=True, ordem=ordem,
+                      visibilidade=True, ordem=chave_de_inteiro(ordem),
                       texto=f'Art. {ordem} alterado.')
 
 
@@ -320,9 +321,9 @@ def test_expand_aninhado_mantem_so_o_id_do_objeto_oculto(api, usuario):
 @pytest.mark.django_db(transaction=False)
 def test_expand_dos_dispositivos_de_um_vide(api):
     publico, privado = _texto_publico_e_privado()
-    citado = baker.make(Dispositivo, ta=publico, ordem=1000,
+    citado = baker.make(Dispositivo, ta=publico, ordem=chave_de_inteiro(1000),
                         texto='Art. 1º Texto publicado.')
-    minuta = baker.make(Dispositivo, ta=privado, ordem=1000,
+    minuta = baker.make(Dispositivo, ta=privado, ordem=chave_de_inteiro(1000),
                         texto='Art. 1º Texto da minuta.')
     baker.make(Vide, dispositivo_base=minuta, dispositivo_ref=citado)
 

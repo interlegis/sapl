@@ -1,0 +1,1084 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head>
+<meta http-equiv="content-type" content="text/html; charset=UTF-8">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calculadora de Ordem</title>
+<style>
+:root { --bg:#fbfaf8; --fg:#1d1d1b; --muted:#66645e; --border:#dedbd3; --panel:#f2f0eb; --accent:#1f6f5c;
+  --bad:#a63d2f; --code:#ece9e2; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#141413; --fg:#ecebe6; --muted:#a3a199;
+  --border:#34332f; --panel:#1d1c1a; --accent:#5fb49c; --bad:#e07a6a; --code:#26251f; } }
+:root[data-theme="dark"] { --bg:#141413; --fg:#ecebe6; --muted:#a3a199; --border:#34332f; --panel:#1d1c1a;
+  --accent:#5fb49c; --bad:#e07a6a; --code:#26251f; }
+* { box-sizing:border-box }
+body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 -apple-system,"Segoe UI",Helvetica,sans-serif }
+main { max-width:860px; margin:0 auto; padding:40px 16px 64px }
+h1 { font-size:26px; margin:0 0 4px } .sub { color:var(--muted); margin:0 0 28px }
+h2 { font-size:13px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:36px 0 10px }
+.grid { display:grid; grid-template-columns:1fr 1fr; gap:16px }
+@media (max-width:640px) { .grid { grid-template-columns:1fr } }
+.card { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:16px }
+label { display:block; font-weight:600; font-size:14px; margin-bottom:6px }
+input, textarea { width:100%; font:15px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--fg);
+  background:var(--bg); border:1px solid var(--border); border-radius:6px; padding:9px 10px }
+input:focus, textarea:focus { outline:2px solid var(--accent); outline-offset:-1px }
+.out { margin-top:12px; font:15px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace; word-break:break-all; min-height:1.5em }
+.out .big { font-size:20px; color:var(--accent); font-weight:600 }
+.err { color:var(--bad); font-family:-apple-system,"Segoe UI",sans-serif; font-size:14px }
+.note { color:var(--muted); font-size:13px; font-family:-apple-system,"Segoe UI",sans-serif; margin-top:6px }
+.parts span { padding:1px 4px; border-radius:4px }
+.p-head { background:color-mix(in srgb, var(--accent) 25%, transparent) }
+.p-int { background:var(--code) }
+.p-frac { background:color-mix(in srgb, #c98a1a 28%, transparent) }
+table { border-collapse:collapse; width:100%; font-size:14px }
+th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--border) }
+th { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em }
+td.m { font-family:ui-monospace,SFMono-Regular,Menlo,monospace }
+code { font:13px ui-monospace,SFMono-Regular,Menlo,monospace; background:var(--code); padding:1px 5px; border-radius:4px }
+textarea { min-height:140px; resize:vertical }
+</style>
+</head>
+<body>
+<main>
+<h1>Calculadora de ordem</h1>
+<p class="sub">Inteiro positivo ⇄ chave fracionária de <code>Dispositivo.ordem</code>, com a mesma codificação da
+migração 0020: <code>'f'</code> + 6 dígitos base 62 (<code>0-9A-Za-z</code>).</p>
+
+<div class="grid">
+  <div class="card">
+    <label for="inteiro">Inteiro → chave</label>
+    <input id="inteiro" inputmode="numeric" value="1000" autocomplete="off">
+    <div class="out" id="outChave"><div class="big">f0000G8</div><div class="note"><span class="parts"><span class="p-head">f</span><span class="p-int">0000G8</span></span></div></div>
+  </div>
+  <div class="card">
+    <label for="chave">Chave → inteiro</label>
+    <input id="chave" value="f0000G8V" autocomplete="off" spellcheck="false">
+    <div class="out" id="outInteiro"><div class="big">1.000,5</div><div class="note"><span class="parts"><span class="p-head">f</span><span class="p-int">0000G8</span><span class="p-frac">V</span></span></div><div class="note">entre 1.000 e 1.001: inserida sem inteiro livre na lacuna</div></div>
+  </div>
+</div>
+
+<h2>Chave entre dois vizinhos</h2>
+<div class="card">
+  <div class="grid">
+    <div><label for="esq">Anterior (vazio = início do texto)</label>
+      <input id="esq" value="f0000G8" autocomplete="off" spellcheck="false"></div>
+    <div><label for="dir">Seguinte (vazio = fim do texto)</label>
+      <input id="dir" value="f0000G9" autocomplete="off" spellcheck="false"></div>
+  </div>
+  <div style="margin-top:12px; max-width:200px"><label for="qtd">Quantas chaves</label>
+    <input id="qtd" type="number" min="1" max="200" value="22"></div>
+  <p class="note">Mesmo algoritmo de <code>chave_entre</code> / <code>chaves_entre</code> em
+  <code>sapl/compilacao/ordem.py</code>: usa o próximo inteiro livre quando há lacuna; senão, o ponto médio da fração.</p>
+  <table style="margin-top:8px"><thead><tr><th>#</th><th>Chave</th><th>Valor</th></tr></thead>
+  <tbody id="outEntre"><tr><td>1</td><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0000G8</span><span class="p-frac">2</span></span></td><td class="m">1.000,03225806</td></tr><tr><td>2</td><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0000G8</span><span class="p-frac">4</span></span></td><td class="m">1.000,06451613</td></tr><tr><td>3</td><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0000G8</span><span class="p-frac">8</span></span></td><td class="m">1.000,12903226</td></tr><tr><td>4</td><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0000G8</span><span class="p-frac">A</span></span></td><td class="m">1.000,16129032</td></tr><tr><td>5</td><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0000G8</span><span class="p-frac">C</span></span></td><td class="m">1.000,19354839</td></tr><tr><td>6</td><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0000G8</span><span class="p-frac">G</span></span></td><td class="m">1.000,25806452</td></tr><tr><td>7</td><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0000G8</span><span class="p-frac">I</span></span></td><td class="m">1.000,29032258</td></tr><tr><td>8</td><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0000G8</span><span class="p-frac">K</span></span></td><td class="m">1.000,32258065</td></tr><tr><td>9</td><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0000G8</span><span class="p-frac">O</span></span></td><td class="m">1.000,38709677</td></tr><tr><td>10</td><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0000G8</span><span class="p-frac">Q</span></span></td><td class="m">1.000,41935484</td></tr><tr><td>11</td><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0000G8</span><span class="p-frac">S</span></span></td><td class="m">1.000,4516129</td></tr><tr><td>12</td><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0000G8</span><span class="p-frac">V</span></span></td><td class="m">1.000,5</td></tr><tr><td>13</td><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0000G8</span><span class="p-frac">X</span></span></td><td class="m">1.000,53225806</td></tr><tr><td>14</td><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0000G8</span><span class="p-frac">Z</span></span></td><td class="m">1.000,56451613</td></tr><tr><td>15</td><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0000G8</span><span class="p-frac">d</span></span></td><td class="m">1.000,62903226</td></tr><tr><td>16</td><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0000G8</span><span class="p-frac">f</span></span></td><td class="m">1.000,66129032</td></tr><tr><td>17</td><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0000G8</span><span class="p-frac">h</span></span></td><td class="m">1.000,69354839</td></tr><tr><td>18</td><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0000G8</span><span class="p-frac">l</span></span></td><td class="m">1.000,75806452</td></tr><tr><td>19</td><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0000G8</span><span class="p-frac">n</span></span></td><td class="m">1.000,79032258</td></tr><tr><td>20</td><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0000G8</span><span class="p-frac">p</span></span></td><td class="m">1.000,82258065</td></tr><tr><td>21</td><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0000G8</span><span class="p-frac">t</span></span></td><td class="m">1.000,88709677</td></tr><tr><td>22</td><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0000G8</span><span class="p-frac">x</span></span></td><td class="m">1.000,9516129</td></tr></tbody></table>
+</div>
+
+<h2>Vários de uma vez</h2>
+<div class="card">
+  <label for="lote">Um valor por linha (inteiros ou chaves, detectado automaticamente)</label>
+  <textarea id="lote" spellcheck="false">f0000G8
+f0000WG
+f0000mO
+f00012W
+f0001Ie
+f0001Ym
+f0001ou
+f000252
+f0002LA
+f0002bI
+f0002rQ
+f00037Y
+f0003Ng
+f0003do
+f0003tw
+f0004A4
+f0004QC
+f0004gK
+f0004wS
+f0005Ca
+f0005Si
+f0005iq
+f0005yy
+f0006F6
+f0006VE
+f0006lM
+f00071U
+f0007Hc
+f0007Xk
+f0007ns
+f000840
+f0008K8
+f0008aG
+f0008qO
+f00096W
+f0009Me
+f0009cm
+f0009su
+f000A92
+f000APA
+f000AfI
+f000AvQ
+f000BBY
+f000BRg
+f000Bho
+f000Bxw
+f000CE4
+f000CUC
+f000CkK
+f000D0S
+f000DGa
+f000DWi
+f000Dmq
+f000E2y
+f000EJ6
+f000EZE
+f000EpM
+f000F5U
+f000FLc
+f000Fbk
+f000Frs
+f000G80
+f000GO8
+f000GeG
+f000GuO
+f000HAW
+f000HQe
+f000Hgm
+f000Hwu
+f000ID2
+f000ITA
+f000IjI
+f000IzQ
+f000JFY
+f000JVg
+f000Jlo
+f000K1w
+f000KI4
+f000KYC
+f000KoK
+f000L4S
+f000LKa
+f000Lai
+f000Lqq
+f000M6y
+f000MN6
+f000MdE
+f000MtM
+f000N9U
+f000NPc
+f000Nfk
+f000Nvs
+f000OC0
+f000OS8
+f000OiG
+f000OyO
+f000PEW
+f000PUe
+f000Pkm
+f000Q0u
+f000QH2
+f000QXA
+f000QnI
+f000R3Q
+f000RJY
+f000RZg
+f000Rpo
+f000S5w
+f000SM4
+f000ScC
+f000SsK
+f000T8S
+f000TOa
+f000Tei
+f000Tuq
+f000UAy
+f000UR6
+f000UhE
+f000UxM
+f000VDU
+f000VTc
+f000Vjk
+f000Vzs
+f000WG0
+f000WW8
+f000WmG
+f000X2O
+f000XIW
+f000XYe
+f000Xom
+f000Y4u
+f000YL2
+f000YbA
+f000YrI
+f000Z7Q
+f000ZNY
+f000Zdg
+f000Zto
+f000a9w
+f000aQ4
+f000agC
+f000awK
+f000bCS
+f000bSa
+f000bii
+f000byq
+f000cEy
+f000cV6
+f000clE
+f000d1M
+f000dHU
+f000dXc
+f000dnk
+f000e3s
+f000eK0
+f000ea8
+f000eqG
+f000f6O
+f000fMW
+f000fce
+f000fsm
+f000g8u
+f000gP2
+f000gfA
+f000gvI
+f000hBQ
+f000hRY
+f000hhg
+f000hxo
+f000iDw
+f000iU4
+f000ikC
+f000j0K
+f000jGS
+f000jWa
+f000jmi
+f000k2q
+f000kIy
+f000kZ6
+f000kpE
+f000l5M
+f000lLU
+f000lbc
+f000lrk
+f000m7s
+f000mO0
+f000me8
+f000muG
+f000nAO
+f000nQW
+f000nge
+f000nwm
+f000oCu
+f000oT2
+f000ojA
+f000ozI
+f000pFQ
+f000pVY
+f000plg
+f000q1o
+f000qHw
+f000qY4
+f000qoC
+f000r4K
+f000rKS
+f000raa
+f000rqi
+f000s6q
+f000sMy
+f000sd6
+f000stE
+f000t9M
+f000tPU
+f000tfc
+f000tvk
+f000uBs
+f000uS0
+f000ui8
+f000uyG
+f000vEO
+f000vUW
+f000vke
+f000w0m
+f000wGu
+f000wX2
+f000wnA
+f000x3I
+f000xJQ
+f000xZY
+f000xpg
+f000y5o
+f000yLw
+f000yc4
+f000ysC
+f000z8K
+f000zOS
+f000zea
+f000zui
+f0010Aq
+f0010Qy
+f0010h6
+f0010xE
+f0011DM
+f0011TU
+f0011jc
+f0011zk
+f0012Fs
+f0012W0
+f0012m8
+f00132G
+f0013IO
+f0013YW
+f0013oe
+f00144m
+f0014Ku
+f0014b2
+f0014rA
+f00157I
+f0015NQ
+f0015dY
+f0015tg
+f00169o
+f0016Pw
+f0016g4
+f0016wC
+f0017CK
+f0017SS
+f0017ia
+f0017yi
+f0018Eq
+f0018Uy
+f0018l6
+f00191E
+f0019HM
+f0019XU
+f0019nc
+f001A3k
+f001AJs
+f001Aa0
+f001Aq8
+f001B6G
+f001BMO
+f001BcW
+f001Bse
+f001C8m
+f001COu
+f001Cf2
+f001CvA
+f001DBI
+f001DRQ
+f001DhY
+f001Dxg
+f001EDo
+f001ETw
+f001Ek4
+f001F0C
+f001FGK
+f001FWS
+f001Fma
+f001G2i
+f001GIq
+f001GYy
+f001Gp6
+f001H5E
+f001HLM
+f001HbU
+f001Hrc
+f001I7k
+f001INs
+f001Ie0
+f001Iu8
+f001JAG
+f001JQO
+f001JgW
+f001Jwe
+f001KCm
+f001KSu
+f001Kj2
+f001KzA
+f001LFI
+f001LVQ
+f001LlY
+f001M1g
+f001MHo
+f001MXw
+f001Mo4
+f001N4C
+f001NKK
+f001NaS
+f001Nqa
+f001O6i
+f001OMq
+f001Ocy
+f001Ot6
+f001P9E
+f001PPM
+f001PfU
+f001Pvc
+f001QBk
+f001QRs
+f001Qi0
+f001Qy8
+f001REG
+f001RUO
+f001RkW
+f001S0e
+f001SGm
+f001SWu
+f001Sn2
+f001T3A
+f001TJI
+f001TZQ
+f001TpY
+f001U5g
+f001ULo
+f001Ubw
+f001Us4
+f001V8C
+f001VOK
+f001VeS
+f001Vua
+f001WAi
+f001WQq
+f001Wgy
+f001Wx6
+f001XDE
+f001XTM
+f001XjU
+f001Xzc
+f001YFk
+f001YVs
+f001Ym0
+f001Z28
+f001ZIG
+f001ZYO
+f001ZoW
+f001a4e
+f001aKm
+f001aau
+f001ar2
+f001b7A
+f001bNI
+f001bdQ
+f001btY
+f001c9g
+f001cPo
+f001cfw
+f001cw4
+f001dCC
+f001dSK
+f001diS
+f001dya
+f001eEi
+f001eUq
+f001eky
+f001f16
+f001fHE
+f001fXM
+f001fnU
+f001g3c
+f001gJk
+f001gZs
+f001gq0
+f001h68
+f001hMG
+f001hcO
+f001hsW
+f001i8e
+f001iOm
+f001ieu
+f001iv2
+f001jBA
+f001jRI
+f001jhQ
+f001jxY
+f001kDg
+f001kTo
+f001kjw
+f001l04
+f001lGC
+f001lWK
+f001lmS
+f001m2a
+f001mIi
+f001mYq
+f001moy
+f001n56
+f001nLE
+f001nbM
+f001nrU
+f001o7c
+f001oNk
+f001ods
+f001ou0
+f001pA8
+f001pQG
+f001pgO
+f001pwW
+f001qCe
+f001qSm
+f001qiu
+f001qz2
+f001rFA
+f001rVI
+f001rlQ
+f001s1Y
+f001sHg
+f001sXo
+f001snw
+f001t44
+f001tKC
+f001taK
+f001tqS
+f001u6a
+f001uMi
+f001ucq
+f001usy
+f001v96
+f001vPE
+f001vfM
+f001vvU
+f001wBc
+f001wRk
+f001whs
+f001wy0
+f001xE8
+f001xUG
+f001xkO
+f001y0W
+f001yGe
+f001yWm
+f001ymu
+f001z32
+f001zJA
+f001zZI
+f001zpQ
+f00205Y
+f0020Lg
+f0020bo
+f0020rw
+f002184
+f0021OC
+f0021eK
+f0021uS
+f0022Aa
+f0022Qi
+f0022gq
+f0022wy
+f0023D6
+f0023TE
+f0023jM
+f0023zU
+f0024Fc
+f0024Vk
+f0024ls
+f002520
+f0025I8
+f0025YG
+f0025oO
+f00264W
+f0026Ke
+f0026am
+f0026qu
+f002772
+f0027NA
+f0027dI
+f0027tQ
+f00289Y
+f0028Pg
+f0028fo
+f0028vw
+f0029C4
+f0029SC
+f0029iK
+f0029yS
+f002AEa
+f002AUi
+f002Akq
+f002B0y
+f002BH6
+f002BXE
+f002BnM
+f002C3U
+f002CJc
+f002CZk
+f002Cps
+f002D60
+f002DM8
+f002DcG
+f002DsO
+f002E8W
+f002EOe
+f002Eem
+f002Euu
+f002FB2
+f002FRA
+f002FhI
+f002FxQ
+f002GDY
+f002GTg
+f002Gjo
+f002Gzw
+f002HG4
+f002HWC
+f002HmK
+f002I2S
+f002IIa
+f002IYi
+f002Ioq
+f002J4y
+f002JL6
+f002JbE
+f002JrM
+f002K7U
+f002KNc
+f002Kdk
+f002Kts
+f002LA0
+f002LQ8
+f002LgG
+f002LwO
+f002MCW
+f002MSe
+f002Mim
+f002Myu
+f002NF2
+f002NVA
+f002NlI
+f002O1Q
+f002OHY
+f002OXg
+f002Ono
+f002P3w
+f002PK4
+f002PaC
+f002PqK
+f002Q6S
+f002QMa
+f002Qci
+f002Qsq
+f002R8y
+f002RP6
+f002RfE
+f002RvM
+f002SBU
+f002SRc
+f002Shk
+f002Sxs
+f002TE0
+f002TU8
+f002TkG
+f002U0O
+f002UGW
+f002UWe
+f002Umm
+f002V2u
+f002VJ2
+f002VZA
+f002VpI
+f002W5Q
+f002WLY
+f002Wbg
+f002Wro
+f002X7w
+f002XO4
+f002XeC
+f002XuK
+f002YAS
+f002YQa
+f002Ygi
+f002Ywq
+f002ZCy
+f002ZT6
+f002ZjE
+f002ZzM
+f002aFU
+f002aVc
+f002alk
+f002b1s
+f002bI0
+f002bY8
+f002boG
+f002c4O
+f002cKW
+f002cae
+f002cqm
+f002d6u
+f002dN2
+f002ddA
+f002dtI
+f002e9Q
+f002ePY
+f002efg
+f002evo
+f002fBw
+f002fS4
+f002fiC
+f002fyK
+f002gES
+f002gUa
+f002gki
+f002h0q
+f002hGy
+f002hX6
+f002hnE
+f002i3M
+f002iJU
+f002iZc
+f002ipk
+f002j5s
+f002jM0
+f002jc8
+f002jsG
+f002k8O
+f002kOW
+f002kee
+f002kum
+f002lAu
+f002lR2
+f002lhA
+f002lxI
+f002mDQ
+f002mTY
+f002mjg
+f002mzo
+f002nFw
+f002nW4
+f002nmC
+f002o2K
+f002oIS
+f002oYa
+f002ooi
+f002p4q
+f002pKy
+f002pb6
+f002prE
+f002q7M
+f002qNU
+f002qdc
+f002qtk
+f002r9s
+f002rQ0
+f002rg8
+f002rwG
+f002sCO
+f002sSW
+f002sie
+f002sym
+f002tEu
+f002tV2
+f002tlA
+f002u1I
+f002uHQ
+f002uXY
+f002ung
+f002v3o
+f002vJw
+f002va4
+f002vqC
+f002w6K
+f002wMS
+f002wca
+f002wsi
+f002x8q
+f002xOy
+f002xf6
+f002xvE
+f002yBM
+f002yRU
+f002yhc
+f002yxk
+f002zDs
+f002zU0
+f002zk8
+f00300G
+f0030GO
+f0030WW
+f0030me
+f00312m
+f0031Iu
+f0031Z2
+f0031pA
+f00325I
+f0032LQ
+f0032bY
+f0032rg
+f00337o
+f0033Nw
+f0033e4
+f0033uC
+f0034AK
+f0034QS
+f0034ga
+f0034wi
+f0035Cq
+f0035Sy
+f0035j6
+f0035zE
+f0036FM
+f0036VU
+f0036lc
+f00371k
+f0037Hs
+f0037Y0
+f0037o8
+f00384G
+f0038KO
+f0038aW
+f0038qe
+f00396m
+f0039Mu
+f0039d2
+f0039tA
+f003A9I
+f003APQ
+f003AfY
+f003Avg
+f003BBo
+f003BRw
+f003Bi4
+f003ByC
+f003CEK
+f003CUS
+f003Cka
+f003D0i
+f003DGq
+f003DWy
+f003Dn6
+f003E3E
+f003EJM
+f003EZU
+f003Epc
+f003F5k
+f003FLs
+f003Fc0
+f003Fs8
+f003G8G
+f003GOO
+f003GeW
+f003Gue
+f003HAm
+f003HQu
+f003Hh2
+f003HxA
+f003IDI
+f003ITQ
+f003IjY
+f003Izg
+f003JFo
+f003JVw
+f003Jm4
+f003K2C
+f003KIK
+f003KYS
+f003Koa
+f003L4i
+f003LKq
+f003Lay
+f003Lr6
+f003M7E</textarea>
+  <table style="margin-top:12px"><thead><tr><th>Entrada</th><th>Resultado</th><th>Observação</th></tr></thead>
+  <tbody id="outLote"><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0000G8</span></span></td><td class="m">1.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0000WG</span></span></td><td class="m">2.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0000mO</span></span></td><td class="m">3.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">00012W</span></span></td><td class="m">4.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0001Ie</span></span></td><td class="m">5.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0001Ym</span></span></td><td class="m">6.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0001ou</span></span></td><td class="m">7.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000252</span></span></td><td class="m">8.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0002LA</span></span></td><td class="m">9.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0002bI</span></span></td><td class="m">10.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0002rQ</span></span></td><td class="m">11.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">00037Y</span></span></td><td class="m">12.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0003Ng</span></span></td><td class="m">13.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0003do</span></span></td><td class="m">14.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0003tw</span></span></td><td class="m">15.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0004A4</span></span></td><td class="m">16.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0004QC</span></span></td><td class="m">17.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0004gK</span></span></td><td class="m">18.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0004wS</span></span></td><td class="m">19.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0005Ca</span></span></td><td class="m">20.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0005Si</span></span></td><td class="m">21.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0005iq</span></span></td><td class="m">22.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0005yy</span></span></td><td class="m">23.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0006F6</span></span></td><td class="m">24.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0006VE</span></span></td><td class="m">25.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0006lM</span></span></td><td class="m">26.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">00071U</span></span></td><td class="m">27.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0007Hc</span></span></td><td class="m">28.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0007Xk</span></span></td><td class="m">29.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0007ns</span></span></td><td class="m">30.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000840</span></span></td><td class="m">31.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0008K8</span></span></td><td class="m">32.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0008aG</span></span></td><td class="m">33.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0008qO</span></span></td><td class="m">34.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">00096W</span></span></td><td class="m">35.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0009Me</span></span></td><td class="m">36.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0009cm</span></span></td><td class="m">37.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0009su</span></span></td><td class="m">38.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000A92</span></span></td><td class="m">39.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000APA</span></span></td><td class="m">40.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000AfI</span></span></td><td class="m">41.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000AvQ</span></span></td><td class="m">42.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000BBY</span></span></td><td class="m">43.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000BRg</span></span></td><td class="m">44.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000Bho</span></span></td><td class="m">45.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000Bxw</span></span></td><td class="m">46.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000CE4</span></span></td><td class="m">47.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000CUC</span></span></td><td class="m">48.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000CkK</span></span></td><td class="m">49.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000D0S</span></span></td><td class="m">50.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000DGa</span></span></td><td class="m">51.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000DWi</span></span></td><td class="m">52.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000Dmq</span></span></td><td class="m">53.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000E2y</span></span></td><td class="m">54.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000EJ6</span></span></td><td class="m">55.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000EZE</span></span></td><td class="m">56.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000EpM</span></span></td><td class="m">57.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000F5U</span></span></td><td class="m">58.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000FLc</span></span></td><td class="m">59.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000Fbk</span></span></td><td class="m">60.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000Frs</span></span></td><td class="m">61.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000G80</span></span></td><td class="m">62.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000GO8</span></span></td><td class="m">63.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000GeG</span></span></td><td class="m">64.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000GuO</span></span></td><td class="m">65.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000HAW</span></span></td><td class="m">66.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000HQe</span></span></td><td class="m">67.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000Hgm</span></span></td><td class="m">68.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000Hwu</span></span></td><td class="m">69.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000ID2</span></span></td><td class="m">70.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000ITA</span></span></td><td class="m">71.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000IjI</span></span></td><td class="m">72.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000IzQ</span></span></td><td class="m">73.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000JFY</span></span></td><td class="m">74.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000JVg</span></span></td><td class="m">75.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000Jlo</span></span></td><td class="m">76.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000K1w</span></span></td><td class="m">77.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000KI4</span></span></td><td class="m">78.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000KYC</span></span></td><td class="m">79.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000KoK</span></span></td><td class="m">80.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000L4S</span></span></td><td class="m">81.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000LKa</span></span></td><td class="m">82.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000Lai</span></span></td><td class="m">83.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000Lqq</span></span></td><td class="m">84.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000M6y</span></span></td><td class="m">85.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000MN6</span></span></td><td class="m">86.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000MdE</span></span></td><td class="m">87.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000MtM</span></span></td><td class="m">88.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000N9U</span></span></td><td class="m">89.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000NPc</span></span></td><td class="m">90.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000Nfk</span></span></td><td class="m">91.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000Nvs</span></span></td><td class="m">92.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000OC0</span></span></td><td class="m">93.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000OS8</span></span></td><td class="m">94.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000OiG</span></span></td><td class="m">95.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000OyO</span></span></td><td class="m">96.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000PEW</span></span></td><td class="m">97.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000PUe</span></span></td><td class="m">98.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000Pkm</span></span></td><td class="m">99.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000Q0u</span></span></td><td class="m">100.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000QH2</span></span></td><td class="m">101.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000QXA</span></span></td><td class="m">102.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000QnI</span></span></td><td class="m">103.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000R3Q</span></span></td><td class="m">104.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000RJY</span></span></td><td class="m">105.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000RZg</span></span></td><td class="m">106.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000Rpo</span></span></td><td class="m">107.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000S5w</span></span></td><td class="m">108.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000SM4</span></span></td><td class="m">109.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000ScC</span></span></td><td class="m">110.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000SsK</span></span></td><td class="m">111.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000T8S</span></span></td><td class="m">112.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000TOa</span></span></td><td class="m">113.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000Tei</span></span></td><td class="m">114.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000Tuq</span></span></td><td class="m">115.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000UAy</span></span></td><td class="m">116.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000UR6</span></span></td><td class="m">117.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000UhE</span></span></td><td class="m">118.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000UxM</span></span></td><td class="m">119.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000VDU</span></span></td><td class="m">120.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000VTc</span></span></td><td class="m">121.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000Vjk</span></span></td><td class="m">122.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000Vzs</span></span></td><td class="m">123.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000WG0</span></span></td><td class="m">124.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000WW8</span></span></td><td class="m">125.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000WmG</span></span></td><td class="m">126.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000X2O</span></span></td><td class="m">127.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000XIW</span></span></td><td class="m">128.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000XYe</span></span></td><td class="m">129.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000Xom</span></span></td><td class="m">130.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000Y4u</span></span></td><td class="m">131.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000YL2</span></span></td><td class="m">132.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000YbA</span></span></td><td class="m">133.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000YrI</span></span></td><td class="m">134.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000Z7Q</span></span></td><td class="m">135.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000ZNY</span></span></td><td class="m">136.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000Zdg</span></span></td><td class="m">137.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000Zto</span></span></td><td class="m">138.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000a9w</span></span></td><td class="m">139.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000aQ4</span></span></td><td class="m">140.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000agC</span></span></td><td class="m">141.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000awK</span></span></td><td class="m">142.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000bCS</span></span></td><td class="m">143.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000bSa</span></span></td><td class="m">144.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000bii</span></span></td><td class="m">145.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000byq</span></span></td><td class="m">146.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000cEy</span></span></td><td class="m">147.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000cV6</span></span></td><td class="m">148.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000clE</span></span></td><td class="m">149.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000d1M</span></span></td><td class="m">150.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000dHU</span></span></td><td class="m">151.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000dXc</span></span></td><td class="m">152.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000dnk</span></span></td><td class="m">153.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000e3s</span></span></td><td class="m">154.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000eK0</span></span></td><td class="m">155.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000ea8</span></span></td><td class="m">156.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000eqG</span></span></td><td class="m">157.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000f6O</span></span></td><td class="m">158.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000fMW</span></span></td><td class="m">159.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000fce</span></span></td><td class="m">160.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000fsm</span></span></td><td class="m">161.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000g8u</span></span></td><td class="m">162.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000gP2</span></span></td><td class="m">163.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000gfA</span></span></td><td class="m">164.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000gvI</span></span></td><td class="m">165.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000hBQ</span></span></td><td class="m">166.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000hRY</span></span></td><td class="m">167.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000hhg</span></span></td><td class="m">168.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000hxo</span></span></td><td class="m">169.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000iDw</span></span></td><td class="m">170.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000iU4</span></span></td><td class="m">171.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000ikC</span></span></td><td class="m">172.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000j0K</span></span></td><td class="m">173.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000jGS</span></span></td><td class="m">174.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000jWa</span></span></td><td class="m">175.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000jmi</span></span></td><td class="m">176.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000k2q</span></span></td><td class="m">177.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000kIy</span></span></td><td class="m">178.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000kZ6</span></span></td><td class="m">179.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000kpE</span></span></td><td class="m">180.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000l5M</span></span></td><td class="m">181.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000lLU</span></span></td><td class="m">182.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000lbc</span></span></td><td class="m">183.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000lrk</span></span></td><td class="m">184.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000m7s</span></span></td><td class="m">185.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000mO0</span></span></td><td class="m">186.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000me8</span></span></td><td class="m">187.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000muG</span></span></td><td class="m">188.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000nAO</span></span></td><td class="m">189.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000nQW</span></span></td><td class="m">190.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000nge</span></span></td><td class="m">191.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000nwm</span></span></td><td class="m">192.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000oCu</span></span></td><td class="m">193.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000oT2</span></span></td><td class="m">194.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000ojA</span></span></td><td class="m">195.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000ozI</span></span></td><td class="m">196.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000pFQ</span></span></td><td class="m">197.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000pVY</span></span></td><td class="m">198.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000plg</span></span></td><td class="m">199.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000q1o</span></span></td><td class="m">200.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000qHw</span></span></td><td class="m">201.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000qY4</span></span></td><td class="m">202.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000qoC</span></span></td><td class="m">203.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000r4K</span></span></td><td class="m">204.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000rKS</span></span></td><td class="m">205.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000raa</span></span></td><td class="m">206.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000rqi</span></span></td><td class="m">207.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000s6q</span></span></td><td class="m">208.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000sMy</span></span></td><td class="m">209.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000sd6</span></span></td><td class="m">210.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000stE</span></span></td><td class="m">211.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000t9M</span></span></td><td class="m">212.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000tPU</span></span></td><td class="m">213.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000tfc</span></span></td><td class="m">214.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000tvk</span></span></td><td class="m">215.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000uBs</span></span></td><td class="m">216.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000uS0</span></span></td><td class="m">217.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000ui8</span></span></td><td class="m">218.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000uyG</span></span></td><td class="m">219.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000vEO</span></span></td><td class="m">220.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000vUW</span></span></td><td class="m">221.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000vke</span></span></td><td class="m">222.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000w0m</span></span></td><td class="m">223.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000wGu</span></span></td><td class="m">224.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000wX2</span></span></td><td class="m">225.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000wnA</span></span></td><td class="m">226.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000x3I</span></span></td><td class="m">227.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000xJQ</span></span></td><td class="m">228.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000xZY</span></span></td><td class="m">229.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000xpg</span></span></td><td class="m">230.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000y5o</span></span></td><td class="m">231.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000yLw</span></span></td><td class="m">232.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000yc4</span></span></td><td class="m">233.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000ysC</span></span></td><td class="m">234.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000z8K</span></span></td><td class="m">235.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000zOS</span></span></td><td class="m">236.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000zea</span></span></td><td class="m">237.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">000zui</span></span></td><td class="m">238.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0010Aq</span></span></td><td class="m">239.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0010Qy</span></span></td><td class="m">240.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0010h6</span></span></td><td class="m">241.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0010xE</span></span></td><td class="m">242.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0011DM</span></span></td><td class="m">243.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0011TU</span></span></td><td class="m">244.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0011jc</span></span></td><td class="m">245.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0011zk</span></span></td><td class="m">246.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0012Fs</span></span></td><td class="m">247.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0012W0</span></span></td><td class="m">248.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0012m8</span></span></td><td class="m">249.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">00132G</span></span></td><td class="m">250.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0013IO</span></span></td><td class="m">251.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0013YW</span></span></td><td class="m">252.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0013oe</span></span></td><td class="m">253.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">00144m</span></span></td><td class="m">254.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0014Ku</span></span></td><td class="m">255.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0014b2</span></span></td><td class="m">256.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0014rA</span></span></td><td class="m">257.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">00157I</span></span></td><td class="m">258.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0015NQ</span></span></td><td class="m">259.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0015dY</span></span></td><td class="m">260.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0015tg</span></span></td><td class="m">261.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">00169o</span></span></td><td class="m">262.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0016Pw</span></span></td><td class="m">263.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0016g4</span></span></td><td class="m">264.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0016wC</span></span></td><td class="m">265.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0017CK</span></span></td><td class="m">266.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0017SS</span></span></td><td class="m">267.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0017ia</span></span></td><td class="m">268.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0017yi</span></span></td><td class="m">269.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0018Eq</span></span></td><td class="m">270.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0018Uy</span></span></td><td class="m">271.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0018l6</span></span></td><td class="m">272.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">00191E</span></span></td><td class="m">273.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0019HM</span></span></td><td class="m">274.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0019XU</span></span></td><td class="m">275.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0019nc</span></span></td><td class="m">276.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001A3k</span></span></td><td class="m">277.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001AJs</span></span></td><td class="m">278.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Aa0</span></span></td><td class="m">279.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Aq8</span></span></td><td class="m">280.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001B6G</span></span></td><td class="m">281.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001BMO</span></span></td><td class="m">282.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001BcW</span></span></td><td class="m">283.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Bse</span></span></td><td class="m">284.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001C8m</span></span></td><td class="m">285.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001COu</span></span></td><td class="m">286.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Cf2</span></span></td><td class="m">287.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001CvA</span></span></td><td class="m">288.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001DBI</span></span></td><td class="m">289.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001DRQ</span></span></td><td class="m">290.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001DhY</span></span></td><td class="m">291.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Dxg</span></span></td><td class="m">292.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001EDo</span></span></td><td class="m">293.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001ETw</span></span></td><td class="m">294.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Ek4</span></span></td><td class="m">295.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001F0C</span></span></td><td class="m">296.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001FGK</span></span></td><td class="m">297.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001FWS</span></span></td><td class="m">298.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Fma</span></span></td><td class="m">299.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001G2i</span></span></td><td class="m">300.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001GIq</span></span></td><td class="m">301.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001GYy</span></span></td><td class="m">302.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Gp6</span></span></td><td class="m">303.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001H5E</span></span></td><td class="m">304.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001HLM</span></span></td><td class="m">305.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001HbU</span></span></td><td class="m">306.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Hrc</span></span></td><td class="m">307.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001I7k</span></span></td><td class="m">308.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001INs</span></span></td><td class="m">309.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Ie0</span></span></td><td class="m">310.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Iu8</span></span></td><td class="m">311.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001JAG</span></span></td><td class="m">312.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001JQO</span></span></td><td class="m">313.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001JgW</span></span></td><td class="m">314.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Jwe</span></span></td><td class="m">315.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001KCm</span></span></td><td class="m">316.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001KSu</span></span></td><td class="m">317.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Kj2</span></span></td><td class="m">318.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001KzA</span></span></td><td class="m">319.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001LFI</span></span></td><td class="m">320.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001LVQ</span></span></td><td class="m">321.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001LlY</span></span></td><td class="m">322.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001M1g</span></span></td><td class="m">323.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001MHo</span></span></td><td class="m">324.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001MXw</span></span></td><td class="m">325.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Mo4</span></span></td><td class="m">326.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001N4C</span></span></td><td class="m">327.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001NKK</span></span></td><td class="m">328.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001NaS</span></span></td><td class="m">329.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Nqa</span></span></td><td class="m">330.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001O6i</span></span></td><td class="m">331.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001OMq</span></span></td><td class="m">332.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Ocy</span></span></td><td class="m">333.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Ot6</span></span></td><td class="m">334.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001P9E</span></span></td><td class="m">335.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001PPM</span></span></td><td class="m">336.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001PfU</span></span></td><td class="m">337.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Pvc</span></span></td><td class="m">338.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001QBk</span></span></td><td class="m">339.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001QRs</span></span></td><td class="m">340.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Qi0</span></span></td><td class="m">341.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Qy8</span></span></td><td class="m">342.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001REG</span></span></td><td class="m">343.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001RUO</span></span></td><td class="m">344.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001RkW</span></span></td><td class="m">345.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001S0e</span></span></td><td class="m">346.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001SGm</span></span></td><td class="m">347.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001SWu</span></span></td><td class="m">348.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Sn2</span></span></td><td class="m">349.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001T3A</span></span></td><td class="m">350.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001TJI</span></span></td><td class="m">351.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001TZQ</span></span></td><td class="m">352.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001TpY</span></span></td><td class="m">353.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001U5g</span></span></td><td class="m">354.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001ULo</span></span></td><td class="m">355.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Ubw</span></span></td><td class="m">356.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Us4</span></span></td><td class="m">357.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001V8C</span></span></td><td class="m">358.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001VOK</span></span></td><td class="m">359.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001VeS</span></span></td><td class="m">360.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Vua</span></span></td><td class="m">361.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001WAi</span></span></td><td class="m">362.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001WQq</span></span></td><td class="m">363.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Wgy</span></span></td><td class="m">364.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Wx6</span></span></td><td class="m">365.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001XDE</span></span></td><td class="m">366.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001XTM</span></span></td><td class="m">367.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001XjU</span></span></td><td class="m">368.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Xzc</span></span></td><td class="m">369.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001YFk</span></span></td><td class="m">370.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001YVs</span></span></td><td class="m">371.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Ym0</span></span></td><td class="m">372.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001Z28</span></span></td><td class="m">373.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001ZIG</span></span></td><td class="m">374.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001ZYO</span></span></td><td class="m">375.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001ZoW</span></span></td><td class="m">376.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001a4e</span></span></td><td class="m">377.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001aKm</span></span></td><td class="m">378.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001aau</span></span></td><td class="m">379.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001ar2</span></span></td><td class="m">380.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001b7A</span></span></td><td class="m">381.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001bNI</span></span></td><td class="m">382.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001bdQ</span></span></td><td class="m">383.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001btY</span></span></td><td class="m">384.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001c9g</span></span></td><td class="m">385.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001cPo</span></span></td><td class="m">386.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001cfw</span></span></td><td class="m">387.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001cw4</span></span></td><td class="m">388.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001dCC</span></span></td><td class="m">389.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001dSK</span></span></td><td class="m">390.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001diS</span></span></td><td class="m">391.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001dya</span></span></td><td class="m">392.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001eEi</span></span></td><td class="m">393.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001eUq</span></span></td><td class="m">394.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001eky</span></span></td><td class="m">395.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001f16</span></span></td><td class="m">396.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001fHE</span></span></td><td class="m">397.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001fXM</span></span></td><td class="m">398.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001fnU</span></span></td><td class="m">399.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001g3c</span></span></td><td class="m">400.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001gJk</span></span></td><td class="m">401.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001gZs</span></span></td><td class="m">402.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001gq0</span></span></td><td class="m">403.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001h68</span></span></td><td class="m">404.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001hMG</span></span></td><td class="m">405.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001hcO</span></span></td><td class="m">406.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001hsW</span></span></td><td class="m">407.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001i8e</span></span></td><td class="m">408.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001iOm</span></span></td><td class="m">409.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001ieu</span></span></td><td class="m">410.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001iv2</span></span></td><td class="m">411.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001jBA</span></span></td><td class="m">412.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001jRI</span></span></td><td class="m">413.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001jhQ</span></span></td><td class="m">414.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001jxY</span></span></td><td class="m">415.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001kDg</span></span></td><td class="m">416.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001kTo</span></span></td><td class="m">417.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001kjw</span></span></td><td class="m">418.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001l04</span></span></td><td class="m">419.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001lGC</span></span></td><td class="m">420.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001lWK</span></span></td><td class="m">421.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001lmS</span></span></td><td class="m">422.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001m2a</span></span></td><td class="m">423.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001mIi</span></span></td><td class="m">424.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001mYq</span></span></td><td class="m">425.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001moy</span></span></td><td class="m">426.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001n56</span></span></td><td class="m">427.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001nLE</span></span></td><td class="m">428.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001nbM</span></span></td><td class="m">429.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001nrU</span></span></td><td class="m">430.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001o7c</span></span></td><td class="m">431.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001oNk</span></span></td><td class="m">432.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001ods</span></span></td><td class="m">433.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001ou0</span></span></td><td class="m">434.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001pA8</span></span></td><td class="m">435.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001pQG</span></span></td><td class="m">436.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001pgO</span></span></td><td class="m">437.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001pwW</span></span></td><td class="m">438.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001qCe</span></span></td><td class="m">439.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001qSm</span></span></td><td class="m">440.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001qiu</span></span></td><td class="m">441.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001qz2</span></span></td><td class="m">442.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001rFA</span></span></td><td class="m">443.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001rVI</span></span></td><td class="m">444.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001rlQ</span></span></td><td class="m">445.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001s1Y</span></span></td><td class="m">446.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001sHg</span></span></td><td class="m">447.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001sXo</span></span></td><td class="m">448.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001snw</span></span></td><td class="m">449.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001t44</span></span></td><td class="m">450.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001tKC</span></span></td><td class="m">451.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001taK</span></span></td><td class="m">452.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001tqS</span></span></td><td class="m">453.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001u6a</span></span></td><td class="m">454.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001uMi</span></span></td><td class="m">455.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001ucq</span></span></td><td class="m">456.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001usy</span></span></td><td class="m">457.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001v96</span></span></td><td class="m">458.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001vPE</span></span></td><td class="m">459.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001vfM</span></span></td><td class="m">460.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001vvU</span></span></td><td class="m">461.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001wBc</span></span></td><td class="m">462.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001wRk</span></span></td><td class="m">463.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001whs</span></span></td><td class="m">464.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001wy0</span></span></td><td class="m">465.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001xE8</span></span></td><td class="m">466.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001xUG</span></span></td><td class="m">467.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001xkO</span></span></td><td class="m">468.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001y0W</span></span></td><td class="m">469.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001yGe</span></span></td><td class="m">470.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001yWm</span></span></td><td class="m">471.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001ymu</span></span></td><td class="m">472.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001z32</span></span></td><td class="m">473.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001zJA</span></span></td><td class="m">474.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001zZI</span></span></td><td class="m">475.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">001zpQ</span></span></td><td class="m">476.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">00205Y</span></span></td><td class="m">477.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0020Lg</span></span></td><td class="m">478.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0020bo</span></span></td><td class="m">479.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0020rw</span></span></td><td class="m">480.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002184</span></span></td><td class="m">481.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0021OC</span></span></td><td class="m">482.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0021eK</span></span></td><td class="m">483.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0021uS</span></span></td><td class="m">484.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0022Aa</span></span></td><td class="m">485.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0022Qi</span></span></td><td class="m">486.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0022gq</span></span></td><td class="m">487.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0022wy</span></span></td><td class="m">488.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0023D6</span></span></td><td class="m">489.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0023TE</span></span></td><td class="m">490.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0023jM</span></span></td><td class="m">491.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0023zU</span></span></td><td class="m">492.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0024Fc</span></span></td><td class="m">493.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0024Vk</span></span></td><td class="m">494.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0024ls</span></span></td><td class="m">495.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002520</span></span></td><td class="m">496.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0025I8</span></span></td><td class="m">497.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0025YG</span></span></td><td class="m">498.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0025oO</span></span></td><td class="m">499.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">00264W</span></span></td><td class="m">500.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0026Ke</span></span></td><td class="m">501.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0026am</span></span></td><td class="m">502.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0026qu</span></span></td><td class="m">503.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002772</span></span></td><td class="m">504.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0027NA</span></span></td><td class="m">505.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0027dI</span></span></td><td class="m">506.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0027tQ</span></span></td><td class="m">507.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">00289Y</span></span></td><td class="m">508.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0028Pg</span></span></td><td class="m">509.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0028fo</span></span></td><td class="m">510.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0028vw</span></span></td><td class="m">511.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0029C4</span></span></td><td class="m">512.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0029SC</span></span></td><td class="m">513.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0029iK</span></span></td><td class="m">514.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0029yS</span></span></td><td class="m">515.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002AEa</span></span></td><td class="m">516.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002AUi</span></span></td><td class="m">517.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002Akq</span></span></td><td class="m">518.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002B0y</span></span></td><td class="m">519.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002BH6</span></span></td><td class="m">520.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002BXE</span></span></td><td class="m">521.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002BnM</span></span></td><td class="m">522.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002C3U</span></span></td><td class="m">523.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002CJc</span></span></td><td class="m">524.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002CZk</span></span></td><td class="m">525.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002Cps</span></span></td><td class="m">526.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002D60</span></span></td><td class="m">527.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002DM8</span></span></td><td class="m">528.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002DcG</span></span></td><td class="m">529.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002DsO</span></span></td><td class="m">530.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002E8W</span></span></td><td class="m">531.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002EOe</span></span></td><td class="m">532.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002Eem</span></span></td><td class="m">533.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002Euu</span></span></td><td class="m">534.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002FB2</span></span></td><td class="m">535.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002FRA</span></span></td><td class="m">536.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002FhI</span></span></td><td class="m">537.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002FxQ</span></span></td><td class="m">538.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002GDY</span></span></td><td class="m">539.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002GTg</span></span></td><td class="m">540.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002Gjo</span></span></td><td class="m">541.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002Gzw</span></span></td><td class="m">542.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002HG4</span></span></td><td class="m">543.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002HWC</span></span></td><td class="m">544.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002HmK</span></span></td><td class="m">545.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002I2S</span></span></td><td class="m">546.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002IIa</span></span></td><td class="m">547.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002IYi</span></span></td><td class="m">548.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002Ioq</span></span></td><td class="m">549.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002J4y</span></span></td><td class="m">550.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002JL6</span></span></td><td class="m">551.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002JbE</span></span></td><td class="m">552.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002JrM</span></span></td><td class="m">553.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002K7U</span></span></td><td class="m">554.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002KNc</span></span></td><td class="m">555.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002Kdk</span></span></td><td class="m">556.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002Kts</span></span></td><td class="m">557.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002LA0</span></span></td><td class="m">558.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002LQ8</span></span></td><td class="m">559.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002LgG</span></span></td><td class="m">560.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002LwO</span></span></td><td class="m">561.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002MCW</span></span></td><td class="m">562.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002MSe</span></span></td><td class="m">563.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002Mim</span></span></td><td class="m">564.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002Myu</span></span></td><td class="m">565.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002NF2</span></span></td><td class="m">566.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002NVA</span></span></td><td class="m">567.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002NlI</span></span></td><td class="m">568.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002O1Q</span></span></td><td class="m">569.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002OHY</span></span></td><td class="m">570.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002OXg</span></span></td><td class="m">571.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002Ono</span></span></td><td class="m">572.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002P3w</span></span></td><td class="m">573.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002PK4</span></span></td><td class="m">574.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002PaC</span></span></td><td class="m">575.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002PqK</span></span></td><td class="m">576.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002Q6S</span></span></td><td class="m">577.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002QMa</span></span></td><td class="m">578.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002Qci</span></span></td><td class="m">579.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002Qsq</span></span></td><td class="m">580.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002R8y</span></span></td><td class="m">581.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002RP6</span></span></td><td class="m">582.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002RfE</span></span></td><td class="m">583.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002RvM</span></span></td><td class="m">584.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002SBU</span></span></td><td class="m">585.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002SRc</span></span></td><td class="m">586.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002Shk</span></span></td><td class="m">587.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002Sxs</span></span></td><td class="m">588.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002TE0</span></span></td><td class="m">589.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002TU8</span></span></td><td class="m">590.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002TkG</span></span></td><td class="m">591.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002U0O</span></span></td><td class="m">592.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002UGW</span></span></td><td class="m">593.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002UWe</span></span></td><td class="m">594.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002Umm</span></span></td><td class="m">595.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002V2u</span></span></td><td class="m">596.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002VJ2</span></span></td><td class="m">597.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002VZA</span></span></td><td class="m">598.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002VpI</span></span></td><td class="m">599.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002W5Q</span></span></td><td class="m">600.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002WLY</span></span></td><td class="m">601.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002Wbg</span></span></td><td class="m">602.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002Wro</span></span></td><td class="m">603.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002X7w</span></span></td><td class="m">604.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002XO4</span></span></td><td class="m">605.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002XeC</span></span></td><td class="m">606.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002XuK</span></span></td><td class="m">607.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002YAS</span></span></td><td class="m">608.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002YQa</span></span></td><td class="m">609.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002Ygi</span></span></td><td class="m">610.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002Ywq</span></span></td><td class="m">611.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002ZCy</span></span></td><td class="m">612.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002ZT6</span></span></td><td class="m">613.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002ZjE</span></span></td><td class="m">614.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002ZzM</span></span></td><td class="m">615.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002aFU</span></span></td><td class="m">616.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002aVc</span></span></td><td class="m">617.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002alk</span></span></td><td class="m">618.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002b1s</span></span></td><td class="m">619.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002bI0</span></span></td><td class="m">620.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002bY8</span></span></td><td class="m">621.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002boG</span></span></td><td class="m">622.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002c4O</span></span></td><td class="m">623.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002cKW</span></span></td><td class="m">624.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002cae</span></span></td><td class="m">625.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002cqm</span></span></td><td class="m">626.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002d6u</span></span></td><td class="m">627.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002dN2</span></span></td><td class="m">628.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002ddA</span></span></td><td class="m">629.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002dtI</span></span></td><td class="m">630.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002e9Q</span></span></td><td class="m">631.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002ePY</span></span></td><td class="m">632.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002efg</span></span></td><td class="m">633.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002evo</span></span></td><td class="m">634.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002fBw</span></span></td><td class="m">635.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002fS4</span></span></td><td class="m">636.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002fiC</span></span></td><td class="m">637.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002fyK</span></span></td><td class="m">638.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002gES</span></span></td><td class="m">639.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002gUa</span></span></td><td class="m">640.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002gki</span></span></td><td class="m">641.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002h0q</span></span></td><td class="m">642.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002hGy</span></span></td><td class="m">643.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002hX6</span></span></td><td class="m">644.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002hnE</span></span></td><td class="m">645.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002i3M</span></span></td><td class="m">646.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002iJU</span></span></td><td class="m">647.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002iZc</span></span></td><td class="m">648.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002ipk</span></span></td><td class="m">649.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002j5s</span></span></td><td class="m">650.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002jM0</span></span></td><td class="m">651.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002jc8</span></span></td><td class="m">652.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002jsG</span></span></td><td class="m">653.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002k8O</span></span></td><td class="m">654.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002kOW</span></span></td><td class="m">655.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002kee</span></span></td><td class="m">656.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002kum</span></span></td><td class="m">657.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002lAu</span></span></td><td class="m">658.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002lR2</span></span></td><td class="m">659.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002lhA</span></span></td><td class="m">660.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002lxI</span></span></td><td class="m">661.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002mDQ</span></span></td><td class="m">662.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002mTY</span></span></td><td class="m">663.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002mjg</span></span></td><td class="m">664.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002mzo</span></span></td><td class="m">665.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002nFw</span></span></td><td class="m">666.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002nW4</span></span></td><td class="m">667.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002nmC</span></span></td><td class="m">668.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002o2K</span></span></td><td class="m">669.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002oIS</span></span></td><td class="m">670.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002oYa</span></span></td><td class="m">671.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002ooi</span></span></td><td class="m">672.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002p4q</span></span></td><td class="m">673.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002pKy</span></span></td><td class="m">674.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002pb6</span></span></td><td class="m">675.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002prE</span></span></td><td class="m">676.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002q7M</span></span></td><td class="m">677.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002qNU</span></span></td><td class="m">678.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002qdc</span></span></td><td class="m">679.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002qtk</span></span></td><td class="m">680.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002r9s</span></span></td><td class="m">681.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002rQ0</span></span></td><td class="m">682.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002rg8</span></span></td><td class="m">683.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002rwG</span></span></td><td class="m">684.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002sCO</span></span></td><td class="m">685.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002sSW</span></span></td><td class="m">686.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002sie</span></span></td><td class="m">687.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002sym</span></span></td><td class="m">688.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002tEu</span></span></td><td class="m">689.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002tV2</span></span></td><td class="m">690.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002tlA</span></span></td><td class="m">691.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002u1I</span></span></td><td class="m">692.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002uHQ</span></span></td><td class="m">693.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002uXY</span></span></td><td class="m">694.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002ung</span></span></td><td class="m">695.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002v3o</span></span></td><td class="m">696.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002vJw</span></span></td><td class="m">697.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002va4</span></span></td><td class="m">698.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002vqC</span></span></td><td class="m">699.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002w6K</span></span></td><td class="m">700.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002wMS</span></span></td><td class="m">701.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002wca</span></span></td><td class="m">702.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002wsi</span></span></td><td class="m">703.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002x8q</span></span></td><td class="m">704.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002xOy</span></span></td><td class="m">705.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002xf6</span></span></td><td class="m">706.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002xvE</span></span></td><td class="m">707.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002yBM</span></span></td><td class="m">708.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002yRU</span></span></td><td class="m">709.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002yhc</span></span></td><td class="m">710.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002yxk</span></span></td><td class="m">711.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002zDs</span></span></td><td class="m">712.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002zU0</span></span></td><td class="m">713.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">002zk8</span></span></td><td class="m">714.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">00300G</span></span></td><td class="m">715.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0030GO</span></span></td><td class="m">716.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0030WW</span></span></td><td class="m">717.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0030me</span></span></td><td class="m">718.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">00312m</span></span></td><td class="m">719.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0031Iu</span></span></td><td class="m">720.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0031Z2</span></span></td><td class="m">721.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0031pA</span></span></td><td class="m">722.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">00325I</span></span></td><td class="m">723.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0032LQ</span></span></td><td class="m">724.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0032bY</span></span></td><td class="m">725.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0032rg</span></span></td><td class="m">726.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">00337o</span></span></td><td class="m">727.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0033Nw</span></span></td><td class="m">728.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0033e4</span></span></td><td class="m">729.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0033uC</span></span></td><td class="m">730.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0034AK</span></span></td><td class="m">731.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0034QS</span></span></td><td class="m">732.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0034ga</span></span></td><td class="m">733.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0034wi</span></span></td><td class="m">734.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0035Cq</span></span></td><td class="m">735.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0035Sy</span></span></td><td class="m">736.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0035j6</span></span></td><td class="m">737.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0035zE</span></span></td><td class="m">738.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0036FM</span></span></td><td class="m">739.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0036VU</span></span></td><td class="m">740.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0036lc</span></span></td><td class="m">741.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">00371k</span></span></td><td class="m">742.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0037Hs</span></span></td><td class="m">743.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0037Y0</span></span></td><td class="m">744.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0037o8</span></span></td><td class="m">745.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">00384G</span></span></td><td class="m">746.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0038KO</span></span></td><td class="m">747.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0038aW</span></span></td><td class="m">748.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0038qe</span></span></td><td class="m">749.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">00396m</span></span></td><td class="m">750.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0039Mu</span></span></td><td class="m">751.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0039d2</span></span></td><td class="m">752.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">0039tA</span></span></td><td class="m">753.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003A9I</span></span></td><td class="m">754.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003APQ</span></span></td><td class="m">755.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003AfY</span></span></td><td class="m">756.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003Avg</span></span></td><td class="m">757.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003BBo</span></span></td><td class="m">758.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003BRw</span></span></td><td class="m">759.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003Bi4</span></span></td><td class="m">760.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003ByC</span></span></td><td class="m">761.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003CEK</span></span></td><td class="m">762.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003CUS</span></span></td><td class="m">763.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003Cka</span></span></td><td class="m">764.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003D0i</span></span></td><td class="m">765.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003DGq</span></span></td><td class="m">766.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003DWy</span></span></td><td class="m">767.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003Dn6</span></span></td><td class="m">768.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003E3E</span></span></td><td class="m">769.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003EJM</span></span></td><td class="m">770.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003EZU</span></span></td><td class="m">771.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003Epc</span></span></td><td class="m">772.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003F5k</span></span></td><td class="m">773.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003FLs</span></span></td><td class="m">774.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003Fc0</span></span></td><td class="m">775.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003Fs8</span></span></td><td class="m">776.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003G8G</span></span></td><td class="m">777.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003GOO</span></span></td><td class="m">778.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003GeW</span></span></td><td class="m">779.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003Gue</span></span></td><td class="m">780.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003HAm</span></span></td><td class="m">781.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003HQu</span></span></td><td class="m">782.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003Hh2</span></span></td><td class="m">783.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003HxA</span></span></td><td class="m">784.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003IDI</span></span></td><td class="m">785.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003ITQ</span></span></td><td class="m">786.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003IjY</span></span></td><td class="m">787.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003Izg</span></span></td><td class="m">788.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003JFo</span></span></td><td class="m">789.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003JVw</span></span></td><td class="m">790.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003Jm4</span></span></td><td class="m">791.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003K2C</span></span></td><td class="m">792.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003KIK</span></span></td><td class="m">793.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003KYS</span></span></td><td class="m">794.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003Koa</span></span></td><td class="m">795.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003L4i</span></span></td><td class="m">796.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003LKq</span></span></td><td class="m">797.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003Lay</span></span></td><td class="m">798.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003Lr6</span></span></td><td class="m">799.000</td><td>inteiro exato</td></tr><tr><td class="m"><span class="parts"><span class="p-head">f</span><span class="p-int">003M7E</span></span></td><td class="m">800.000</td><td>inteiro exato</td></tr></tbody></table>
+</div>
+
+<h2>Formato</h2>
+<p class="note" style="font-size:14px">
+<span class="parts"><span class="p-head">cabeça</span><span class="p-int">parte inteira</span><span class="p-frac">fração</span></span>
+— a cabeça <code>a</code>..<code>z</code> indica quantos dígitos tem a parte inteira (<code>a</code> = 1, …,
+<code>f</code> = 6). A fração, opcional, é lida como 0.d₁d₂… em base 62 e nunca termina em <code>0</code>.
+Chaves com cabeça <code>a</code>..<code>e</code> ordenam antes de <code>f000000</code> (inserções antes do primeiro
+dispositivo); nesse caso o valor mostrado é a posição relativa abaixo de 0.</p>
+</main>
+
+<script>
+const D = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+const HEADS = 'abcdefghijklmnopqrstuvwxyz';
+const W = 6, MAX = 62 ** W - 1;
+
+function paraChave(n) {
+  let s = '';
+  for (let i = 0; i < W; i++) { s = D[n % 62] + s; n = Math.floor(n / 62); }
+  return 'f' + s;
+}
+
+function parseInteiro(txt) {
+  const t = txt.trim().replace(/[._\s]/g, '');
+  if (!/^\d+$/.test(t)) throw new Error('não é um inteiro positivo');
+  const n = Number(t);
+  if (n > MAX) throw new Error(`fora do intervalo (máx. ${MAX.toLocaleString('pt-BR')})`);
+  return n;
+}
+
+function digitos(s) { let v = 0; for (const c of s) v = v * 62 + D.indexOf(c); return v; }
+
+function parseChave(k) {
+  k = k.trim();
+  if (!k) throw new Error('chave vazia');
+  const h = HEADS.indexOf(k[0]);
+  if (h < 0) throw new Error(`cabeça inválida: '${k[0]}'`);
+  const w = h + 2;
+  if (k.length < w) throw new Error(`a cabeça '${k[0]}' exige ${h + 1} dígito(s) inteiros`);
+  for (const c of k.slice(1)) if (D.indexOf(c) < 0) throw new Error(`caractere inválido: '${c}'`);
+  if (k === 'a0') throw new Error("'a0' não é uma chave válida");
+  const inteiro = k.slice(1, w), frac = k.slice(w);
+  if (frac.endsWith('0')) throw new Error('a fração não pode terminar em 0');
+  let f = 0;
+  for (let i = 0; i < frac.length; i++) f += D.indexOf(frac[i]) / 62 ** (i + 1);
+  // posição relativa: inteiros abaixo de 'f' contam para baixo a partir de 0
+  let base;
+  if (h === 5) base = digitos(inteiro);
+  else if (h < 5) {
+    let abaixo = 0;                      // quantos inteiros existem entre esta chave e f000000
+    for (let j = h + 1; j < 5; j++) abaixo += 62 ** (j + 1);
+    base = -(abaixo + (62 ** (h + 1) - digitos(inteiro)));
+  } else base = null;
+  return { head: k[0], inteiro, frac, f, base, valor: base === null ? null : base + f };
+}
+
+function fmt(n) {
+  if (Number.isInteger(n)) return n.toLocaleString('pt-BR');
+  return n.toLocaleString('pt-BR', { maximumFractionDigits: 8 });
+}
+
+function esc(s) { return s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
+
+function descreveChave(p) {
+  const partes = `<span class="parts"><span class="p-head">${p.head}</span><span class="p-int">${esc(p.inteiro)}</span>` +
+    (p.frac ? `<span class="p-frac">${esc(p.frac)}</span>` : '') + '</span>';
+  let nota;
+  if (p.valor === null) nota = `cabeça '${p.head}': ${p.inteiro.length} dígitos, acima de qualquer chave migrada`;
+  else if (p.head !== 'f') nota = 'antes de f000000 (inserida antes do primeiro dispositivo)';
+  else if (p.frac) nota = `entre ${fmt(p.base)} e ${fmt(p.base + 1)}: inserida sem inteiro livre na lacuna`;
+  else nota = 'inteiro exato';
+  return { partes, nota };
+}
+
+
+// --- porte de sapl/compilacao/ordem.py ---
+const ZERO = D[0], ULT = D[D.length - 1], MENOR = 'a0', INICIAL = 'f000000';
+const V = c => D.indexOf(c);
+
+function meio(a, b) {
+  if (b !== null && a >= b) throw new Error(`${a} >= ${b}`);
+  if (a.endsWith(ZERO) || (b && b.endsWith(ZERO))) throw new Error('zero à direita');
+  if (b) {
+    let n = 0;
+    while ((n < a.length ? a[n] : ZERO) === b[n]) n++;
+    if (n) return b.slice(0, n) + meio(a.slice(n), b.slice(n));
+  }
+  const da = a ? V(a[0]) : 0, db = b !== null ? V(b[0]) : D.length;
+  if (db - da > 1) return D[Math.floor((da + db + 1) / 2)];
+  if (b && b.length > 1) return b[0];
+  return D[da] + meio(a.slice(1), null);
+}
+const largura = h => { const i = HEADS.indexOf(h); if (i < 0) throw new Error(`cabeça inválida: '${h}'`); return i + 2; };
+function parteInteira(k) {
+  const n = largura(k[0]); if (n > k.length) throw new Error(`chave inválida: '${k}'`); return k.slice(0, n);
+}
+function validar(k) { parseChave(k); }
+function incrementar(x) {
+  const h = x[0]; let zeros = '';
+  for (let i = x.length - 1; i > 0; i--) {
+    const d = V(x[i]) + 1;
+    if (d === D.length) zeros = ZERO + zeros; else return h + x.slice(1, i) + D[d] + zeros;
+  }
+  const i = HEADS.indexOf(h); if (i === HEADS.length - 1) return null;
+  return HEADS[i + 1] + zeros + ZERO;
+}
+function decrementar(x) {
+  const h = x[0]; let max = '';
+  for (let i = x.length - 1; i > 0; i--) {
+    const d = V(x[i]) - 1;
+    if (d === -1) max = ULT + max; else return h + x.slice(1, i) + D[d] + max;
+  }
+  const i = HEADS.indexOf(h); if (i === 0) return null;
+  return HEADS[i - 1] + max.slice(1);
+}
+function chaveEntre(a, b) {
+  if (a !== null) validar(a);
+  if (b !== null) validar(b);
+  if (a !== null && b !== null && a >= b) throw new Error(`'${a}' >= '${b}'`);
+  if (a === null) {
+    if (b === null) return INICIAL;
+    const ib = parteInteira(b), fb = b.slice(ib.length);
+    if (ib === MENOR) return ib + meio('', fb);
+    if (ib < b) return ib;
+    const r = decrementar(ib);
+    return r === MENOR ? r + meio('', null) : r;
+  }
+  const ia = parteInteira(a), fa = a.slice(ia.length);
+  if (b === null) { const i = incrementar(ia); return i === null ? ia + meio(fa, null) : i; }
+  const ib = parteInteira(b), fb = b.slice(ib.length);
+  if (ia === ib) return ia + meio(fa, fb);
+  const i = incrementar(ia);
+  if (i === null) throw new Error('não é possível incrementar');
+  return i < b ? i : ia + meio(fa, null);
+}
+function chavesEntre(a, b, n) {
+  if (n === 0) return [];
+  if (n === 1) return [chaveEntre(a, b)];
+  if (b === null) { const r = [chaveEntre(a, null)]; for (let i = 1; i < n; i++) r.push(chaveEntre(r[r.length - 1], null)); return r; }
+  if (a === null) { const r = [chaveEntre(null, b)]; for (let i = 1; i < n; i++) r.push(chaveEntre(null, r[r.length - 1])); return r.reverse(); }
+  const m = Math.floor(n / 2), c = chaveEntre(a, b);
+  return [...chavesEntre(a, c, m), c, ...chavesEntre(c, b, n - m - 1)];
+}
+// aceita um inteiro no lugar de uma chave nos campos de vizinho
+const vizinho = t => { t = t.trim(); return !t ? null : /^[\d._]+$/.test(t) ? paraChave(parseInteiro(t)) : t; };
+
+function atualizaEntre() {
+  const o = $('outEntre');
+  try {
+    const n = Math.max(1, Math.min(200, parseInt($('qtd').value, 10) || 1));
+    o.innerHTML = chavesEntre(vizinho($('esq').value), vizinho($('dir').value), n).map((k, i) => {
+      const p = parseChave(k);
+      return `<tr><td>${i + 1}</td><td class="m">${descreveChave(p).partes}</td>` +
+        `<td class="m">${p.valor === null ? '—' : fmt(p.valor)}</td></tr>`;
+    }).join('');
+  } catch (e) { o.innerHTML = `<tr><td colspan="3" class="err">${esc(e.message)}</td></tr>`; }
+}
+
+const $ = id => document.getElementById(id);
+
+function atualizaInteiro() {
+  const o = $('outChave');
+  try {
+    const n = parseInteiro($('inteiro').value), k = paraChave(n);
+    o.innerHTML = `<div class="big">${k}</div><div class="note">${descreveChave(parseChave(k)).partes}</div>`;
+  } catch (e) { o.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+
+function atualizaChave() {
+  const o = $('outInteiro');
+  try {
+    const p = parseChave($('chave').value), d = descreveChave(p);
+    const v = p.valor === null ? '—' : fmt(p.valor);
+    o.innerHTML = `<div class="big">${v}</div><div class="note">${d.partes}</div><div class="note">${esc(d.nota)}</div>`;
+  } catch (e) { o.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+
+function atualizaLote() {
+  const linhas = $('lote').value.split('\n').map(l => l.trim()).filter(Boolean);
+  $('outLote').innerHTML = linhas.map(l => {
+    try {
+      if (/^[\d._]+$/.test(l)) {
+        const k = paraChave(parseInteiro(l));
+        return `<tr><td class="m">${esc(l)}</td><td class="m">${k}</td><td></td></tr>`;
+      }
+      const p = parseChave(l), d = descreveChave(p);
+      return `<tr><td class="m">${d.partes}</td><td class="m">${p.valor === null ? '—' : fmt(p.valor)}</td>` +
+        `<td>${esc(d.nota)}</td></tr>`;
+    } catch (e) {
+      return `<tr><td class="m">${esc(l)}</td><td class="err" colspan="2">${esc(e.message)}</td></tr>`;
+    }
+  }).join('');
+}
+
+$('inteiro').addEventListener('input', atualizaInteiro);
+$('chave').addEventListener('input', atualizaChave);
+$('lote').addEventListener('input', atualizaLote);
+for (const id of ['esq', 'dir', 'qtd']) $(id).addEventListener('input', atualizaEntre);
+atualizaInteiro(); atualizaChave(); atualizaLote(); atualizaEntre();
+</script>
+
+
+</body></html>
