@@ -63,8 +63,13 @@
     }
 
     // Lista fechada: exibe só o item da aba ativa. O JS da tela marca
-    // .nav-item--ativo nos navegadores sem suporte a :has().
-    .nav-item:has(.nav-link.active),
+    // .nav-item--ativo nos navegadores sem suporte a :has(). As regras
+    // ficam separadas: numa lista de seletores, o navegador que não
+    // reconhece :has() descartaria também o .nav-item--ativo.
+    .nav-item:has(.nav-link.active) {
+      display: block;
+    }
+
     .nav-item.nav-item--ativo {
       display: block;
     }

@@ -551,6 +551,27 @@ class MesaDiretora(models.Model):
                     raise ValidationError(
                         _('As datas da mesa diretora se sobrepõem com outra mesa diretora existente.'))
 
+        # Trocar a legislatura de uma mesa com membros: todos precisam ter
+        # mandato na nova legislatura, a mesma regra de ComposicaoMesa.clean,
+        # que só roda quando uma composição é salva. Só na troca, para não
+        # travar a edição de mesas antigas com membros fora da regra.
+        if self.pk and self.legislatura_id:
+            legislatura_anterior = MesaDiretora.objects.filter(
+                pk=self.pk).values_list('legislatura_id', flat=True).first()
+            if legislatura_anterior not in (None, self.legislatura_id):
+                sem_mandato = Parlamentar.objects.filter(
+                    composicaomesa__mesa_diretora_id=self.pk
+                ).exclude(
+                    mandato__legislatura_id=self.legislatura_id
+                ).order_by('nome_parlamentar').distinct().values_list(
+                    'nome_parlamentar', flat=True)
+                if sem_mandato:
+                    raise ValidationError(
+                        _('Não é possível mudar a legislatura desta mesa '
+                          'diretora, porque há membros sem mandato na nova '
+                          'legislatura: %(parlamentares)s.') % {
+                            'parlamentares': ', '.join(sem_mandato)})
+
 
 class ComposicaoMesa(models.Model):
     parlamentar = models.ForeignKey(Parlamentar, on_delete=models.PROTECT, verbose_name=_('Parlamentar'))

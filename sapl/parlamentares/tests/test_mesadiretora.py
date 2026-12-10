@@ -10,6 +10,14 @@ from sapl.parlamentares.forms import ComposicaoMesaForm, MesaDiretoraForm
 from sapl.parlamentares.models import ComposicaoMesa, MesaDiretora
 
 
+@pytest.fixture(autouse=True)
+def sem_limite_de_requisicoes_das_telas(settings):
+    """As requisições dos testes vêm todas do mesmo endereço, e o histórico
+    do limite das telas (RATE_LIMITER_RATE) fica no cache entre um teste e
+    outro: acima do limite, a listagem passa a responder 429."""
+    settings.RATELIMIT_ENABLE = False
+
+
 # =====================================================================
 # Testes de validação a nível de Model — MesaDiretora
 # =====================================================================
@@ -182,6 +190,7 @@ def test_composicaomesa_model_clean_sem_mandato_na_legislatura():
 # Testes de validação via Form — MesaDiretora
 # =====================================================================
 
+@pytest.mark.django_db(transaction=False)
 def test_mesadiretora_form_invalido():
     form = MesaDiretoraForm(data={})
 
@@ -1147,7 +1156,7 @@ def test_mesadiretora_list_aba_ativa(client):
     def ativas(params):
         return _abas_ativas(client.get(url, params).content.decode())
 
-    # sem ?mesa=: a primeira (mais recente)
+    # sem ?mesa=: a mais recente que já começou
     assert ativas({'legislatura': leg_b.pk}) == ([str(recente.pk)],
                                                  [str(recente.pk)])
     # ?mesa= da própria legislatura
@@ -1206,3 +1215,212 @@ def test_api_mesadiretora_patch_sem_titulo_continua_valido(api_client,
     response = api_client.patch(f'{URL_API_MESA}{mesa_api.pk}/',
                                 {'descricao': 'x'}, format='json')
     assert response.status_code == 200
+
+
+# =====================================================================
+# Iframe, aba e legislatura padrão, troca de legislatura e títulos
+# =====================================================================
+
+def _hoje():
+    from django.utils import timezone
+    return timezone.localdate()
+
+
+def _dias(n):
+    from datetime import timedelta
+    return _hoje() + timedelta(days=n)
+
+
+@pytest.mark.django_db(transaction=False)
+def test_mesadiretora_list_pode_ser_embutida_em_iframe(client,
+                                                       mesas_duas_legislaturas):
+    response = client.get(reverse('sapl.parlamentares:mesadiretora_list'),
+                          {'iframe': 1})
+    assert response.status_code == 200
+    assert not response.has_header('X-Frame-Options')
+
+
+@pytest.mark.django_db(transaction=False)
+def test_mesadiretora_list_operador_em_iframe_ve_a_tela_publica(
+        admin_client, mesas_duas_legislaturas):
+    url = reverse('sapl.parlamentares:mesadiretora_list')
+    abas = 'class="nav nav-tabs nav-tabs--dropdown"'
+    adicionar = reverse('sapl.parlamentares:mesadiretora_create')
+
+    def tela(params=None):
+        return admin_client.get(url, params or {}).content.decode()
+
+    # fora do iframe: listagem administrativa
+    html = tela()
+    assert abas not in html and adicionar in html
+    # ?iframe=1: tela pública, sem os botões de edição
+    html = tela({'iframe': 1})
+    assert abas in html and adicionar not in html
+    # a sessão guarda o iframe nas navegações seguintes, até um ?iframe=0
+    assert abas in tela()
+    assert abas not in tela({'iframe': 0})
+    assert abas not in tela()
+
+
+@pytest.mark.django_db(transaction=False)
+def test_mesadiretora_list_aba_padrao_e_a_mesa_em_exercicio(client):
+    """Mesa futura já cadastrada (ex.: o próximo biênio) não toma a aba
+    padrão da mesa em exercício."""
+    leg = baker.make('parlamentares.Legislatura',
+                     data_inicio=_dias(-800), data_fim=_dias(800))
+    anterior = baker.make('parlamentares.MesaDiretora', legislatura=leg,
+                          data_inicio=_dias(-800), data_fim=_dias(-401))
+    vigente = baker.make('parlamentares.MesaDiretora', legislatura=leg,
+                         data_inicio=_dias(-400), data_fim=_dias(10))
+    baker.make('parlamentares.MesaDiretora', legislatura=leg,
+               data_inicio=_dias(11), data_fim=_dias(400))
+    html = client.get(reverse('sapl.parlamentares:mesadiretora_list')
+                      ).content.decode()
+    assert _abas_ativas(html) == ([str(vigente.pk)], [str(vigente.pk)])
+
+    # entre duas mesas (a anterior já acabou e a próxima não começou),
+    # fica a que terminou por último
+    vigente.data_fim = _dias(-1)
+    vigente.save()
+    html = client.get(reverse('sapl.parlamentares:mesadiretora_list')
+                      ).content.decode()
+    assert _abas_ativas(html) == ([str(vigente.pk)], [str(vigente.pk)])
+    assert str(anterior.pk) not in _abas_ativas(html)[0]
+
+
+@pytest.mark.django_db(transaction=False)
+def test_mesadiretora_list_aba_padrao_sem_mesa_iniciada(client):
+    leg = baker.make('parlamentares.Legislatura',
+                     data_inicio=_dias(10), data_fim=_dias(1400))
+    baker.make('parlamentares.MesaDiretora', legislatura=leg,
+               data_inicio=_dias(10), data_fim=_dias(700))
+    ultima = baker.make('parlamentares.MesaDiretora', legislatura=leg,
+                        data_inicio=_dias(701), data_fim=_dias(1400))
+    html = client.get(reverse('sapl.parlamentares:mesadiretora_list'),
+                      {'legislatura': leg.pk}).content.decode()
+    assert _abas_ativas(html) == ([str(ultima.pk)], [str(ultima.pk)])
+
+
+@pytest.mark.django_db(transaction=False)
+def test_mesadiretora_list_sem_legislatura_iniciada_usa_a_mais_recente(
+        client):
+    """Sem legislatura já iniciada, a listagem não traz mesas de todas: usa
+    a mais recente, a mesma que o select exibe."""
+    proxima = baker.make('parlamentares.Legislatura', numero=1,
+                         data_inicio=_dias(30), data_fim=_dias(1490))
+    seguinte = baker.make('parlamentares.Legislatura', numero=2,
+                          data_inicio=_dias(1491), data_fim=_dias(2950))
+    baker.make('parlamentares.MesaDiretora', legislatura=proxima,
+               data_inicio=_dias(30), data_fim=_dias(700))
+    mesa = baker.make('parlamentares.MesaDiretora', legislatura=seguinte,
+                      data_inicio=_dias(1491), data_fim=_dias(2200))
+    response = client.get(reverse('sapl.parlamentares:mesadiretora_list'))
+    assert response.status_code == 200
+    assert list(response.context['filter'].qs) == [mesa]
+    assert response.context['filter'].form['legislatura'].value() == \
+        seguinte.pk
+
+
+@pytest.fixture
+def mesa_com_membro():
+    """Mesa da legislatura 1 com um membro que só tem mandato nela."""
+    leg1 = baker.make('parlamentares.Legislatura', numero=1,
+                      data_inicio=date(2017, 1, 1),
+                      data_fim=date(2020, 12, 31))
+    leg2 = baker.make('parlamentares.Legislatura', numero=2,
+                      data_inicio=date(2021, 1, 1),
+                      data_fim=date(2024, 12, 31))
+    mesa = baker.make('parlamentares.MesaDiretora', legislatura=leg1,
+                      titulo='Mesa 2017/2018',
+                      data_inicio=date(2017, 1, 1),
+                      data_fim=date(2018, 12, 31))
+    parlamentar = baker.make('parlamentares.Parlamentar',
+                             nome_parlamentar='Fulano de Tal')
+    baker.make('parlamentares.Mandato', parlamentar=parlamentar,
+               legislatura=leg1)
+    baker.make('parlamentares.ComposicaoMesa', mesa_diretora=mesa,
+               parlamentar=parlamentar)
+    return mesa, parlamentar, leg2
+
+
+def _mover_para(mesa, legislatura):
+    mesa.legislatura = legislatura
+    mesa.data_inicio = date(2021, 1, 1)
+    mesa.data_fim = date(2022, 12, 31)
+
+
+@pytest.mark.django_db(transaction=False)
+def test_mesadiretora_troca_de_legislatura_com_membro_sem_mandato(
+        mesa_com_membro):
+    mesa, _parlamentar, leg2 = mesa_com_membro
+    _mover_para(mesa, leg2)
+    with pytest.raises(ValidationError,
+                       match='há membros sem mandato na nova legislatura: '
+                             'Fulano de Tal'):
+        mesa.clean()
+
+
+@pytest.mark.django_db(transaction=False)
+def test_mesadiretora_troca_de_legislatura_com_membros_com_mandato(
+        mesa_com_membro):
+    mesa, parlamentar, leg2 = mesa_com_membro
+    baker.make('parlamentares.Mandato', parlamentar=parlamentar,
+               legislatura=leg2)
+    _mover_para(mesa, leg2)
+    mesa.clean()  # não deve lançar exceção
+
+
+@pytest.mark.django_db(transaction=False)
+def test_mesadiretora_sem_troca_de_legislatura_nao_exige_mandato(
+        mesa_com_membro):
+    """Mesa antiga com membro fora da regra continua editável enquanto a
+    legislatura não muda."""
+    mesa, parlamentar, _leg2 = mesa_com_membro
+    parlamentar.mandato_set.all().delete()
+    mesa.titulo = 'Mesa Diretora Biênio 2017/2018'
+    mesa.clean()  # não deve lançar exceção
+
+
+@pytest.mark.django_db(transaction=False)
+def test_api_mesadiretora_troca_de_legislatura_com_membro_sem_mandato(
+        api_client, mesa_com_membro):
+    mesa, _parlamentar, leg2 = mesa_com_membro
+    response = api_client.patch(f'{URL_API_MESA}{mesa.pk}/', {
+        'legislatura': leg2.pk,
+        'data_inicio': '2021-01-01',
+        'data_fim': '2022-12-31',
+    }, format='json')
+    assert response.status_code == 400
+    assert 'sem mandato na nova legislatura' in ' '.join(
+        response.json()['non_field_errors'])
+    mesa.refresh_from_db()
+    assert mesa.legislatura_id != leg2.pk
+
+
+@pytest.mark.django_db(transaction=False)
+def test_migration_titulo_repetido_leva_as_datas():
+    import importlib
+    from django.db import connection
+    migration = importlib.import_module(
+        'sapl.parlamentares.migrations.0049_auto_20260413_1049')
+    leg = baker.make('parlamentares.Legislatura',
+                     data_inicio=date(2025, 1, 1),
+                     data_fim=date(2028, 12, 31))
+    bienio = baker.make(MesaDiretora, legislatura=leg, titulo='',
+                        data_inicio=date(2025, 1, 1),
+                        data_fim=date(2026, 12, 31))
+    semestre1 = baker.make(MesaDiretora, legislatura=leg, titulo='',
+                           data_inicio=date(2027, 1, 1),
+                           data_fim=date(2027, 6, 30))
+    semestre2 = baker.make(MesaDiretora, legislatura=leg, titulo='',
+                           data_inicio=date(2027, 7, 1),
+                           data_fim=date(2027, 12, 31))
+
+    with connection.schema_editor() as editor:
+        migration.preencher_titulo_mesa_diretora(None, editor)
+
+    for mesa in (bienio, semestre1, semestre2):
+        mesa.refresh_from_db()
+    assert bienio.titulo == 'Mesa Diretora Biênio 2025/2026'
+    assert semestre1.titulo == 'Mesa Diretora 2027 (01/01/2027 a 30/06/2027)'
+    assert semestre2.titulo == 'Mesa Diretora 2027 (01/07/2027 a 31/12/2027)'

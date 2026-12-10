@@ -4,20 +4,39 @@ from django.db import migrations, models
 import django.db.models.deletion
 
 def preencher_titulo_mesa_diretora(apps, schema_editor):
+    # Título pelos anos do período. Quando ele se repete (ex.: duas mesas
+    # no mesmo ano), cada uma leva também as datas, para que as abas da
+    # página pública não fiquem iguais.
     schema_editor.execute("""
-        UPDATE parlamentares_mesadiretora
-        SET titulo = 'Mesa Diretora' ||
-            CASE WHEN data_fim - data_inicio > 400
-                 THEN ' Biênio'
-                 ELSE ''
-            END || ' ' ||
-            EXTRACT(YEAR FROM data_inicio)::integer::text ||
-            CASE WHEN EXTRACT(YEAR FROM data_fim) <> EXTRACT(YEAR FROM data_inicio)
-                 THEN '/' || EXTRACT(YEAR FROM data_fim)::integer::text
+        WITH titulos AS (
+            SELECT id,
+                'Mesa Diretora' ||
+                CASE WHEN data_fim - data_inicio > 400
+                     THEN ' Biênio'
+                     ELSE ''
+                END || ' ' ||
+                EXTRACT(YEAR FROM data_inicio)::integer::text ||
+                CASE WHEN EXTRACT(YEAR FROM data_fim) <> EXTRACT(YEAR FROM data_inicio)
+                     THEN '/' || EXTRACT(YEAR FROM data_fim)::integer::text
+                     ELSE ''
+                END AS titulo
+            FROM parlamentares_mesadiretora
+            WHERE data_inicio IS NOT NULL AND data_fim IS NOT NULL
+              AND titulo = ''
+        ), contagem AS (
+            SELECT id, titulo,
+                   COUNT(*) OVER (PARTITION BY titulo) AS repeticoes
+            FROM titulos
+        )
+        UPDATE parlamentares_mesadiretora md
+        SET titulo = c.titulo ||
+            CASE WHEN c.repeticoes > 1
+                 THEN ' (' || to_char(md.data_inicio, 'DD/MM/YYYY') ||
+                      ' a ' || to_char(md.data_fim, 'DD/MM/YYYY') || ')'
                  ELSE ''
             END
-        WHERE data_inicio IS NOT NULL AND data_fim IS NOT NULL
-          AND titulo = ''
+        FROM contagem c
+        WHERE md.id = c.id
     """)
 
 

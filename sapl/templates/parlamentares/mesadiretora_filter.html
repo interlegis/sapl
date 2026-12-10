@@ -9,8 +9,14 @@
   </div>
 {% endblock actions_search %}
 
+{% block actions %}
+  {% if not visao_publica %}
+    {{ block.super }}
+  {% endif %}
+{% endblock actions %}
+
 {% block container_table_list %}
-  {% if perms.parlamentares.change_mesadiretora %}
+  {% if not visao_publica %}
     {{ block.super }}
   {% else %}
     <div class="row">

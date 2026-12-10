@@ -1017,9 +1017,26 @@ class MesaDiretoraCrud(Crud):
         paginate_by = None
 
         def get_id_legislatura_atual(self):
-            return Legislatura.objects.filter(
-                data_inicio__lte=timezone.now()
-            ).order_by('-data_inicio').values_list('id', flat=True).first()
+            # A última que já começou; se nenhuma começou (instalação nova,
+            # só com a próxima legislatura cadastrada), a mais recente. Sem
+            # legislatura no filtro, a lista traria mesas de todas.
+            legislaturas = Legislatura.objects.order_by(
+                '-data_inicio').values_list('id', flat=True)
+            return legislaturas.filter(
+                data_inicio__lte=timezone.localdate()
+            ).first() or legislaturas.first()
+
+        def visao_publica(self):
+            # Mesma regra da tela antiga e do perfil do parlamentar: quem
+            # pode editar vê a listagem administrativa, exceto em iframe
+            # (?iframe=1, ou a sessão marcada por ele, até um ?iframe=0).
+            if not self.request.user.has_perm(
+                    'parlamentares.change_mesadiretora'):
+                return True
+            iframe = self.request.GET.get('iframe')
+            if iframe is None:
+                return bool(self.request.session.get('iframe'))
+            return iframe != '0'
 
         def get_filterset_kwargs(self, filterset_class):
             fk = super().get_filterset_kwargs(filterset_class)
@@ -1070,17 +1087,29 @@ class MesaDiretoraCrud(Crud):
             context['subnav_template_name'] = ''
             context['title'] = ' '
 
+            context['visao_publica'] = self.visao_publica()
+
             # Aba aberta na tela pública: a de ?mesa=, se ela estiver na
-            # legislatura listada; senão, a primeira.
-            ids = [m.id for m in context['object_list']]
+            # legislatura listada; senão, a mais recente que já começou (a
+            # vigente, e não uma mesa futura já cadastrada); se nenhuma
+            # começou, a primeira.
+            mesas = list(context['object_list'])
             try:
                 mesa = int(self.request.GET.get('mesa', ''))
             except ValueError:
                 mesa = None
-            context['mesa_ativa'] = mesa if mesa in ids else (
-                ids[0] if ids else None)
+            iniciadas = [m for m in mesas
+                         if m.data_inicio <= timezone.localdate()]
+            if mesa in [m.id for m in mesas]:
+                context['mesa_ativa'] = mesa
+            elif iniciadas:
+                context['mesa_ativa'] = max(
+                    iniciadas, key=lambda m: m.data_inicio).id
+            else:
+                context['mesa_ativa'] = mesas[0].id if mesas else None
             return context
 
+        @xframe_options_exempt
         def get(self, request, *args, **kwargs):
             return FilterView.get(self, request, *args, **kwargs)
 
