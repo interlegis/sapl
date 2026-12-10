@@ -6,9 +6,10 @@ import pytest
 from django.utils import timezone
 from model_bakery import baker
 
+from sapl.base.search_indexes import SessaoPlenariaIndex
 from sapl.materia.models import DocumentoAcessorio, MateriaLegislativa
 from sapl.norma.models import NormaJuridica
-from sapl.sessao.models import SessaoPlenaria
+from sapl.sessao.models import SessaoPlenaria, TipoSessaoPlenaria
 
 
 URL_BUSCA = '/sistema/pesquisa-textual'
@@ -20,10 +21,16 @@ def indice(monkeypatch):
     monkeypatch.setattr('sapl.base.views.SearchQuerySet', lambda: busca)
 
     def retornar(*objetos):
-        resultados = [SimpleNamespace(object=obj) for obj in objetos]
+        resultados = [
+            SimpleNamespace(object=obj, model=type(obj), pk=str(obj.pk))
+            if obj is not None
+            else SimpleNamespace(object=None, model=NormaJuridica, pk='-1')
+            for obj in objetos
+        ]
         busca.filter.return_value = MagicMock()
-        busca.filter.return_value.count.return_value = len(resultados)
         busca.filter.return_value.__iter__.return_value = iter(resultados)
+        busca.filter.return_value.__getitem__.side_effect = (
+            resultados.__getitem__)
         return busca.filter
 
     return retornar
@@ -31,14 +38,14 @@ def indice(monkeypatch):
 
 @pytest.mark.django_db
 def test_busca_mista_exibe_ementas_e_identificacao_da_sessao(client, indice):
-    norma = baker.prepare(NormaJuridica, id=1, ementa='Institui o programa')
-    materia = baker.prepare(MateriaLegislativa, id=2, ementa='Altera a lei')
-    documento = baker.prepare(DocumentoAcessorio, id=3, ementa='Parecer')
+    norma = baker.make(NormaJuridica, ementa='Institui o programa')
+    materia = baker.make(MateriaLegislativa, ementa='Altera a lei')
+    documento = baker.make(DocumentoAcessorio, ementa='Parecer')
     sessao = baker.make(SessaoPlenaria, data_inicio=timezone.localdate())
     nome_sessao = str(sessao)
     consulta = indice(norma, sessao, materia, documento)
 
-    resposta = client.get(URL_BUSCA, {'q': 'lei'})
+    resposta = client.get(URL_BUSCA, {'q': '  lei  '})
 
     consulta.assert_called_once_with(content='lei')
     assert resposta.status_code == 200
@@ -80,8 +87,11 @@ def test_busca_respeita_visibilidade_e_ignora_resultado_excluido(
     assert dados['total'] == len(ids)
 
 
+@pytest.mark.django_db
 @pytest.mark.parametrize('parametros, esperados', [
     ({}, {'total': 0, 'resultados': []}),
+    ({'q': ''}, {'total': 0, 'resultados': []}),
+    ({'q': '   '}, {'total': 0, 'resultados': []}),
     ({'q': 'inexistente'}, {
         'total': 0, 'parametros': 'inexistente', 'resultados': []}),
 ])
@@ -92,7 +102,42 @@ def test_busca_sem_resultados(client, indice, parametros, esperados):
 
     assert resposta.status_code == 200
     assert resposta.json() == esperados
-    if parametros:
+    if 'parametros' in esperados:
         consulta.assert_called_once_with(content='inexistente')
     else:
         consulta.assert_not_called()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('com_excluido, total', [(False, 100), (True, 99)])
+def test_busca_preserva_a_ordem_dos_primeiros_100_resultados(
+        client, indice, com_excluido, total):
+    materias = list(reversed(baker.make(MateriaLegislativa, _quantity=101)))
+    candidatos = [None, *materias] if com_excluido else materias
+    consulta = indice(*candidatos)
+
+    resposta = client.get(URL_BUSCA, {'q': 'lei'})
+
+    consulta.return_value.__getitem__.assert_called_once_with(slice(None, 100))
+    assert resposta.status_code == 200
+    dados = resposta.json()
+    assert dados['total'] == total
+    assert [item['pk'] for item in dados['resultados']] == [
+        materia.pk for materia in materias[:total]
+    ]
+
+
+@pytest.mark.django_db
+def test_indice_carrega_relacionamentos_da_sessao(django_assert_num_queries):
+    numeracao = TipoSessaoPlenaria.TIPO_NUMERACAO_CHOICES
+    tipo = baker.make(
+        TipoSessaoPlenaria,
+        tipo_numeracao=numeracao.sessao_legislativa,
+    )
+    sessao = baker.make(SessaoPlenaria, tipo=tipo)
+    texto_esperado = str(sessao)
+    sessoes = SessaoPlenariaIndex().read_queryset()
+    sessao_carregada = sessoes.get(pk=sessao.pk)
+
+    with django_assert_num_queries(0):
+        assert str(sessao_carregada) == texto_esperado

@@ -186,3 +186,7 @@ class SessaoPlenariaIndex(DocumentoAcessorioIndex):
             ('upload_pauta', 'file_extractor'),
         )
     )
+
+    def read_queryset(self, using=None):
+        return super().read_queryset(using=using).select_related(
+            'tipo', 'legislatura', 'sessao_legislativa')

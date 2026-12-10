@@ -28,6 +28,7 @@ from django.utils.translation import ugettext_lazy as _
 from django.views.generic import (FormView, ListView)
 from django.views.generic.base import RedirectView, TemplateView
 from django_filters.views import FilterView
+from haystack import connections
 from haystack.query import SearchQuerySet
 from haystack.views import SearchView
 from ratelimit.decorators import ratelimit
@@ -1539,14 +1540,36 @@ def filtro_campos(dicionario):
     return dicionario
 
 
+LIMITE_PESQUISA_TEXTUAL = 100
+
+
 def pesquisa_textual(request):
-    if 'q' not in request.GET:
+    termo = request.GET.get('q', '').strip()
+    if not termo:
         return JsonResponse({'total': 0,
                              'resultados': []})
 
-    termo = request.GET['q']
-    objetos = [resultado.object
-               for resultado in SearchQuerySet().filter(content=termo)]
+    busca = SearchQuerySet().filter(content=termo)
+    resultados_indice = busca[:LIMITE_PESQUISA_TEXTUAL]
+    ids_por_modelo = collections.defaultdict(list)
+    for resultado in resultados_indice:
+        ids_por_modelo[resultado.model].append(resultado.pk)
+
+    # O load_all() do Haystack busca páginas adicionais para preencher
+    # o lote quando encontra registros excluídos. Carregue só o lote lido.
+    indice = connections['default'].get_unified_index()
+    objetos_por_id = {}
+    for modelo, ids in ids_por_modelo.items():
+        queryset = indice.get_index(modelo).read_queryset(using='default')
+        objetos_por_id.update({
+            (modelo, str(pk)): objeto
+            for pk, objeto in queryset.in_bulk(ids).items()
+        })
+
+    objetos = [
+        objetos_por_id.get((resultado.model, str(resultado.pk)))
+        for resultado in resultados_indice
+    ]
     ids_sessoes = [objeto.pk for objeto in objetos
                    if isinstance(objeto, SessaoPlenaria)]
     sessoes = SessaoPlenaria.objects.filter(pk__in=ids_sessoes)
