@@ -11,6 +11,8 @@ from rest_framework import serializers
 from rest_framework.fields import SerializerMethodField
 
 from sapl.base.models import Autor, CasaLegislativa, Metadata
+from sapl.compilacao.models import Dispositivo
+from sapl.compilacao.ordem import chave_entre
 from sapl.parlamentares.models import Parlamentar, Mandato, Legislatura
 from sapl.sessao.models import ExpedienteMateria, OrdemDia, SessaoPlenaria
 
@@ -397,3 +399,24 @@ class ExpedienteMateriaSerializer(SaplSerializerMixin):
         model = ExpedienteMateria
         fields = '__all__'
         read_only_fields = ('votacao_aberta', 'registro_aberto')
+
+
+class DispositivoSerializer(SaplSerializerMixin):
+    """
+    ordem e ordem_bloco_atualizador são chaves fracionárias
+    (sapl.compilacao.ordem) geradas pelo editor a partir dos vizinhos. Um
+    valor arbitrário, como o inteiro da coluna antiga, ordenaria fora do
+    lugar sem erro. Na criação pela API, o dispositivo vai para o fim do
+    texto.
+    """
+    class Meta:
+        model = Dispositivo
+        fields = '__all__'
+        read_only_fields = ('ordem', 'ordem_bloco_atualizador')
+
+    def create(self, validated_data):
+        ultima = Dispositivo.objects.filter(
+            ta=validated_data['ta']).order_by('-ordem').values_list(
+            'ordem', flat=True).first()
+        validated_data['ordem'] = chave_entre(ultima, None)
+        return super().create(validated_data)

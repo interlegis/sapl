@@ -10,6 +10,7 @@ from sapl.compilacao.models import (STATUS_TA_EDITION,
                                     STATUS_TA_PRIVATE, STATUS_TA_PUBLIC,
                                     Dispositivo, Nota, Publicacao,
                                     TextoArticulado, Vide)
+from sapl.compilacao.ordem import chave_de_inteiro
 from sapl.materia.models import (Proposicao, TipoMateriaLegislativa,
                                  TipoProposicao)
 
@@ -30,7 +31,8 @@ PERM_EDICAO_DINAMICA = 'compilacao.change_dispositivo_edicao_dinamica'
 
 def _dispositivo(ta, ordem, **kwargs):
     kwargs.setdefault('texto', f'texto do dispositivo {ordem} de {ta.pk}')
-    return baker.make(Dispositivo, ta=ta, ordem=ordem, **kwargs)
+    return baker.make(Dispositivo, ta=ta, ordem=chave_de_inteiro(ordem),
+                      **kwargs)
 
 
 @pytest.fixture
@@ -439,3 +441,39 @@ def test_nota_e_vide_seguem_o_dispositivo_no_texto_que_o_publicou(
 
     assert _todos(api(), URL_NOTA) == {nota.pk}
     assert _todos(api(), URL_VIDE) == {vide.pk}
+
+
+@pytest.mark.django_db(transaction=False)
+def test_api_nao_altera_a_ordem_do_dispositivo(api, usuario):
+    ta = baker.make(TextoArticulado, privacidade=PUBLICO)
+    d = _dispositivo(ta, 1000, ordem_bloco_atualizador=chave_de_inteiro(5))
+    editor = usuario('editor_api', 'compilacao.change_dispositivo')
+
+    response = api(editor).patch(
+        f'{URL_DISPOSITIVO}{d.pk}/',
+        {'ordem': '1500', 'ordem_bloco_atualizador': '', 'texto': 'novo'},
+        format='json')
+
+    assert response.status_code == 200
+    d.refresh_from_db()
+    assert (d.texto, d.ordem, d.ordem_bloco_atualizador) == (
+        'novo', chave_de_inteiro(1000), chave_de_inteiro(5))
+
+
+@pytest.mark.django_db(transaction=False)
+def test_dispositivo_criado_pela_api_vai_para_o_fim_do_texto(api, usuario):
+    ta = baker.make(TextoArticulado, privacidade=PUBLICO)
+    ultimo = _dispositivo(ta, 2000)
+    _dispositivo(ta, 1000)
+    autor = usuario('autor_api', 'compilacao.add_dispositivo')
+
+    dados = {k: v for k, v in api(autor).get(
+        f'{URL_DISPOSITIVO}{ultimo.pk}/').json().items()
+        if v is not None and k not in (
+            'id', 'link_detail_backend', 'metadata', '__str__')}
+    dados.update(ordem='0', dispositivo0=dados['dispositivo0'] + 1)
+    response = api(autor).post(URL_DISPOSITIVO, dados, format='json')
+
+    assert response.status_code == 201, response.json()
+    assert response.json()['ordem'] > ultimo.ordem
+    assert response.json()['ordem_bloco_atualizador'] == ''
