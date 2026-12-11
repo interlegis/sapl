@@ -4,26 +4,33 @@ Exclusão de um texto articulado que registrou alterações em outro texto.
 Ao registrar, pelo bloco de alteração de uma emenda, a alteração ou a
 revogação de um dispositivo de uma lei, o editor cria na lei uma versão nova
 do dispositivo, publicada pela emenda (ta_publicado), e passa para ela os
-filhos da versão anterior. Excluir o texto da emenda, ou a norma dona dele,
-tem de desfazer o registro: os filhos voltam para a versão anterior, que volta
-a ser a vigente, e a lei fica como era antes dele.
+filhos da versão anterior. Ao registrar uma inclusão, cria na lei um
+dispositivo novo, também publicado pela emenda. Excluir o texto da emenda, ou
+a norma dona dele, tem de desfazer os registros, como o editor faz ao excluir
+o bloco de alteração: os filhos voltam para a versão anterior, que volta a ser
+a vigente, o dispositivo incluído sai inteiro e devolve os que adotou, e a lei
+fica como era antes deles.
 """
 import datetime
+from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
+from django.db.models.signals import post_save
 from django.urls import reverse
 from model_bakery import baker
 
 from sapl.compilacao.models import (STATUS_TA_EDITION, Dispositivo,
                                     PerfilEstruturalTextoArticulado,
-                                    TextoArticulado, TipoDispositivo,
-                                    TipoTextoArticulado)
+                                    Publicacao, TextoArticulado,
+                                    TipoDispositivo, TipoTextoArticulado)
 from sapl.materia.models import MateriaLegislativa, Proposicao
 from sapl.norma.models import NormaJuridica
 
 ARTICULACAO = 1
 BLOCO_ALTERACAO = 3
+TITULO = 114
+CAPITULO = 115
 ARTIGO = 119
 CAPUT = 120
 INCISO = 122
@@ -87,8 +94,49 @@ def lei():
     art2 = _dispositivo(ta, ARTIGO, raiz, 2, next(o), VIGENCIA_LEI)
     _dispositivo(ta, CAPUT, art2, 1, next(o), VIGENCIA_LEI,
                  auto_inserido=True)
-    return SimpleNamespace(ta=ta, caput=caput, inciso1=inciso1,
-                           inciso2=inciso2)
+    return SimpleNamespace(ta=ta, art1=art1, caput=caput, inciso1=inciso1,
+                           inciso2=inciso2, art2=art2)
+
+
+@pytest.fixture
+def lei_com_titulos():
+    """
+    Articulação
+      TÍTULO I
+        CAPÍTULO I
+          Art. 1º (caput com os incisos I e II)
+          Art. 2º (caput com o inciso I)
+        CAPÍTULO II
+          Art. 3º
+      TÍTULO II
+        Art. 4º (caput com o inciso I)
+    """
+    ta = _ta(VIGENCIA_LEI)
+    o = iter(range(1000, 100000, 1000))
+
+    def d(tipo, pai, numero, auto_inserido=False):
+        return _dispositivo(ta, tipo, pai, numero, next(o), VIGENCIA_LEI,
+                            auto_inserido=auto_inserido)
+
+    raiz = d(ARTICULACAO, None, 1)
+    t1 = d(TITULO, raiz, 1)
+    t1c1 = d(CAPITULO, t1, 1)
+    art1 = d(ARTIGO, t1c1, 1)
+    caput1 = d(CAPUT, art1, 1, auto_inserido=True)
+    d(INCISO, caput1, 1)
+    d(INCISO, caput1, 2)
+    art2 = d(ARTIGO, t1c1, 2)
+    caput2 = d(CAPUT, art2, 1, auto_inserido=True)
+    d(INCISO, caput2, 1)
+    t1c2 = d(CAPITULO, t1, 2)
+    art3 = d(ARTIGO, t1c2, 3)
+    d(CAPUT, art3, 1, auto_inserido=True)
+    t2 = d(TITULO, raiz, 2)
+    art4 = d(ARTIGO, t2, 4)
+    caput4 = d(CAPUT, art4, 1, auto_inserido=True)
+    d(INCISO, caput4, 1)
+    return SimpleNamespace(ta=ta, art1=art1, art2=art2, capitulo2=t1c2,
+                           titulo2=t2)
 
 
 def _emenda(vigencia):
@@ -115,6 +163,27 @@ def _registra(client, emenda, formtype, dispositivos, **params):
     assert data['message']['type'] == 'success', data['message']
 
 
+def _inclui(client, emenda, base, tipo, variacao=0,
+            action='json_add_next_registra_inclusao'):
+    """
+    Registro de inclusão pelo bloco da emenda, depois de base (ou dentro
+    dele, com json_add_in_registra_inclusao). Devolve o dispositivo
+    registrado.
+    """
+    url = reverse('sapl.compilacao:dispositivo_refresh', kwargs={
+        'ta_id': emenda.ta.pk, 'dispositivo_id': base.pk})
+    response = client.get(url, {'action': action, 'tipo_pk': tipo,
+                                'variacao': variacao,
+                                'pk_bloco': emenda.bloco.pk})
+    assert response.status_code == 200
+    data = response.json()
+    assert 'message' not in data, data['message']
+    registrado = Dispositivo.objects.get(pk=data['pk'])
+    assert registrado.ta_publicado == emenda.ta
+    assert registrado.dispositivo_atualizador == emenda.bloco
+    return registrado
+
+
 def _exclui_texto(client, emenda):
     response = client.post(reverse('sapl.compilacao:ta_delete',
                                    kwargs={'pk': emenda.ta.pk}))
@@ -128,6 +197,17 @@ def _exclui_norma(client, emenda):
                                    kwargs={'pk': emenda.norma.pk}))
     assert response.status_code == 302
     assert not NormaJuridica.objects.filter(pk=emenda.norma.pk).exists()
+
+
+def _exclui_bloco(client, emenda):
+    """Exclusão do bloco de alteração pelo editor (exclusão de item)."""
+    url = reverse('sapl.compilacao:dispositivo_refresh', kwargs={
+        'ta_id': emenda.ta.pk, 'dispositivo_id': emenda.bloco.pk})
+    response = client.get(url, {'action': 'json_delete_item_dispositivo'})
+    assert response.status_code == 200
+    data = response.json()
+    assert data['message']['type'] == 'success', data['message']
+    assert not Dispositivo.objects.filter(ta_publicado=emenda.ta).exists()
 
 
 def _estado(ta):
@@ -146,9 +226,30 @@ def _confere_texto_restaurado(ta, antes):
     assert [d['pk'] for d in _estado(ta)] == [d['pk'] for d in antes]
 
 
+def _artigos(ta):
+    return list(Dispositivo.objects.filter(
+        ta=ta, tipo_dispositivo_id=ARTIGO).order_by('ordem').values_list(
+        'rotulo', flat=True))
+
+
 def _filhos(dispositivo):
     return set(dispositivo.dispositivos_filhos_set.values_list(
         'pk', flat=True))
+
+
+@contextmanager
+def _gravacoes():
+    """Os dispositivos regravados (save) dentro do bloco with."""
+    gravados = []
+
+    def registra(instance, **kwargs):
+        gravados.append(instance.pk)
+
+    post_save.connect(registra, sender=Dispositivo, weak=False)
+    try:
+        yield gravados
+    finally:
+        post_save.disconnect(registra, sender=Dispositivo)
 
 
 @pytest.mark.django_db(transaction=False)
@@ -260,13 +361,147 @@ def test_excluir_bloco_pelo_editor_devolve_os_incisos(admin_client, lei):
     _registra(admin_client, emenda, 'get_form_alteracao',
               [lei.caput, lei.inciso1])
 
-    url = reverse('sapl.compilacao:dispositivo_refresh', kwargs={
-        'ta_id': emenda.ta.pk, 'dispositivo_id': emenda.bloco.pk})
-    response = admin_client.get(
-        url, {'action': 'json_delete_item_dispositivo'})
-    assert response.status_code == 200
-    data = response.json()
-    assert data['message']['type'] == 'success', data['message']
+    _exclui_bloco(admin_client, emenda)
 
-    assert not Dispositivo.objects.filter(ta_publicado=emenda.ta).exists()
+    _confere_texto_restaurado(lei.ta, antes)
+
+
+def _inclui_artigo(client, emenda, lei):
+    """
+    Inclui o Art. 1º-A e, no caput dele, os incisos I e II. Devolve o caput,
+    que é o dispositivo registrado.
+    """
+    caput = _inclui(client, emenda, lei.art1, ARTIGO, variacao=1)
+    inciso1 = _inclui(client, emenda, caput, INCISO,
+                      action='json_add_in_registra_inclusao')
+    _inclui(client, emenda, inciso1, INCISO)
+    return caput
+
+
+@pytest.mark.django_db(transaction=False)
+@pytest.mark.parametrize('excluir', [_exclui_texto, _exclui_norma],
+                         ids=['texto', 'norma'])
+def test_excluir_emenda_que_incluiu_artigo(admin_client, lei, excluir):
+    antes = _estado(lei.ta)
+    emenda = _emenda(VIGENCIA_EMENDA_1)
+
+    caput = _inclui_artigo(admin_client, emenda, lei)
+
+    # o registrado é o caput, criado junto com o artigo, que fica sem
+    # ta_publicado
+    artigo = caput.dispositivo_pai
+    assert caput.tipo_dispositivo_id == CAPUT
+    assert artigo.rotulo == 'Art. 1º-A.'
+    assert artigo.ta_publicado is None
+    assert len(_filhos(caput)) == 2
+
+    with _gravacoes() as gravados:
+        excluir(admin_client, emenda)
+
+    # os incisos incluídos saem antes do caput, e o artigo sai com o caput:
+    # nenhum dispositivo é regravado no caminho
+    assert gravados == []
+    _confere_texto_restaurado(lei.ta, antes)
+
+
+@pytest.mark.django_db(transaction=False)
+def test_excluir_bloco_pelo_editor_desfaz_a_inclusao_do_artigo(
+        admin_client, lei):
+    antes = _estado(lei.ta)
+    emenda = _emenda(VIGENCIA_EMENDA_1)
+    _inclui_artigo(admin_client, emenda, lei)
+
+    _exclui_bloco(admin_client, emenda)
+
+    _confere_texto_restaurado(lei.ta, antes)
+
+
+@pytest.mark.django_db(transaction=False)
+@pytest.mark.parametrize('tipo, variacao, adotados', [
+    (CAPITULO, 1, ['art2']),
+    (ARTICULACAO, 0, ['art2', 'capitulo2', 'titulo2']),
+], ids=['capitulo', 'articulacao'])
+def test_excluir_emenda_que_incluiu_dispositivo_estrutural(
+        admin_client, lei_com_titulos, tipo, variacao, adotados):
+    lei = lei_com_titulos
+    antes = _estado(lei.ta)
+    emenda = _emenda(VIGENCIA_EMENDA_1)
+
+    # incluído depois do Art. 1º, ele adota os dispositivos seguintes
+    incluido = _inclui(admin_client, emenda, lei.art1, tipo, variacao)
+    assert _filhos(incluido) == {getattr(lei, a).pk for a in adotados}
+
+    _exclui_texto(admin_client, emenda)
+
+    _confere_texto_restaurado(lei.ta, antes)
+
+
+@pytest.mark.django_db(transaction=False)
+@pytest.mark.parametrize('inclui_antes', [True, False],
+                         ids=['inclui-e-altera', 'altera-e-inclui'])
+def test_excluir_emenda_que_incluiu_e_alterou(admin_client, lei,
+                                              inclui_antes):
+    """
+    Inclusão e alteração no mesmo bloco: o inciso incluído no caput fica
+    com a versão nova do caput, seja qual for a ordem dos registros.
+    """
+    antes = _estado(lei.ta)
+    emenda = _emenda(VIGENCIA_EMENDA_1)
+
+    if inclui_antes:
+        inciso3 = _inclui(admin_client, emenda, lei.inciso2, INCISO)
+        _registra(admin_client, emenda, 'get_form_alteracao', [lei.caput])
+    else:
+        _registra(admin_client, emenda, 'get_form_alteracao', [lei.caput])
+        inciso3 = _inclui(admin_client, emenda, lei.inciso2, INCISO)
+
+    lei.caput.refresh_from_db()
+    nova = lei.caput.dispositivo_subsequente
+    assert _filhos(nova) == {lei.inciso1.pk, lei.inciso2.pk, inciso3.pk}
+
+    _exclui_texto(admin_client, emenda)
+
+    _confere_texto_restaurado(lei.ta, antes)
+
+
+@pytest.mark.django_db(transaction=False)
+@pytest.mark.parametrize('excluir', [_exclui_texto, _exclui_bloco],
+                         ids=['texto', 'bloco-pelo-editor'])
+def test_desfazer_inclusao_nao_renumera_os_seguintes(admin_client, lei,
+                                                    excluir):
+    """
+    O registro de inclusão não renumera os dispositivos seguintes, e
+    desfazê-lo também não: o Art. 1º-B, incluído por outra emenda, continua
+    sendo o 1º-B.
+    """
+    emenda = _emenda(VIGENCIA_EMENDA_1)
+    outra = _emenda(VIGENCIA_EMENDA_2)
+    caput = _inclui(admin_client, emenda, lei.art1, ARTIGO, variacao=1)
+    _inclui(admin_client, outra, caput.dispositivo_pai, ARTIGO)
+    assert _artigos(lei.ta) == [
+        'Art. 1º.', 'Art. 1º-A.', 'Art. 1º-B.', 'Art. 2º.']
+
+    excluir(admin_client, emenda)
+
+    assert _artigos(lei.ta) == ['Art. 1º.', 'Art. 1º-B.', 'Art. 2º.']
+
+
+@pytest.mark.django_db(transaction=False)
+def test_desfazer_inclusao_nao_renumera_artigo_de_outra_publicacao(
+        admin_client, lei):
+    """
+    A renumeração dos seguintes parava no primeiro que colidisse com um
+    número existente, mas a checagem de unicidade compara também a
+    publicação. Com o Art. 2º numa publicação e o Art. 1º sem nenhuma, o
+    Art. 2º virava um segundo Art. 1º.
+    """
+    publicacao = baker.make(Publicacao, ta=lei.ta)
+    Dispositivo.objects.filter(
+        ta=lei.ta, ordem__gte=lei.art2.ordem).update(publicacao=publicacao)
+    antes = _estado(lei.ta)
+    emenda = _emenda(VIGENCIA_EMENDA_1)
+    _inclui(admin_client, emenda, lei.art1, ARTIGO, variacao=1)
+
+    _exclui_texto(admin_client, emenda)
+
     _confere_texto_restaurado(lei.ta, antes)

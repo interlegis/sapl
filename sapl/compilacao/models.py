@@ -1,4 +1,5 @@
 from datetime import timedelta
+import logging
 
 from django.contrib import messages
 from django.contrib.contenttypes.fields import GenericForeignKey
@@ -19,6 +20,8 @@ from sapl.compilacao.utils import (get_integrations_view_names, int_to_letter,
                                    int_to_roman)
 from sapl.utils import YES_NO_CHOICES, get_settings_auth_user_model,\
     texto_upload_path, restringe_tipos_de_arquivo_img
+
+logger = logging.getLogger(__name__)
 
 
 class TimestampedMixin(models.Model):
@@ -554,32 +557,34 @@ class TextoArticulado(TimestampedMixin):
 
     def desfazer_alteracoes_publicadas(self):
         """
-        Desfaz as alterações e revogações que este texto registrou em outros
-        textos, excluindo as versões que elas criaram, como o editor faz ao
-        excluir um registro de alteração (ver Dispositivo.excluir_versao).
+        Desfaz as alterações, revogações e inclusões que este texto registrou
+        em outros textos, como o editor faz ao excluir o bloco de alteração
+        que as registrou (ver Dispositivo.remover).
 
-        Cada registro cria no texto alterado uma versão nova do dispositivo,
-        com ta_publicado apontando para este texto, e passa para ela os filhos
-        da versão anterior. Ao excluir este texto, a cascata do ta_publicado
-        excluiria as versões novas e, pela do dispositivo_pai, os filhos
-        originais que estão com elas.
+        Cada registro deixa no texto alterado um dispositivo com ta_publicado
+        apontando para este texto. A alteração e a revogação criam uma versão
+        nova do dispositivo e passam para ela os filhos da versão anterior. A
+        inclusão cria um dispositivo novo: ao incluir um artigo, o registrado
+        é o caput criado com ele, e um dispositivo estrutural (seção,
+        capítulo, articulação) incluído no meio do texto adota os dispositivos
+        que vêm depois dele. Ao excluir este texto, a cascata do ta_publicado
+        excluiria esses dispositivos e, pela do dispositivo_pai e pela do
+        dispositivo_raiz, os filhos originais que estão com eles, e deixaria
+        no texto o artigo incluído, sem caput.
 
-        As versões são desfeitas da última registrada para a primeira, e cada
-        uma é lida de novo do banco, porque desfazer uma muda os vizinhos e os
-        filhos de outras. Os dispositivos incluídos por este texto (registro
-        de inclusão) não têm versão anterior e continuam sendo excluídos pela
-        cascata.
+        Os registros são desfeitos do último para o primeiro, e cada
+        dispositivo é lido de novo do banco, porque desfazer um muda os
+        vizinhos e os filhos de outros. Assim, os filhos que o texto incluiu
+        num dispositivo também incluído por ele saem antes do pai.
         """
-        versoes = Dispositivo.objects.filter(
-            Q(dispositivo_substituido__isnull=False) |
-            Q(dispositivo_subsequente__isnull=False),
+        registros = Dispositivo.objects.filter(
             ta_publicado=self,
         ).exclude(ta=self).order_by('-pk').values_list('pk', flat=True)
 
-        for pk in list(versoes):
-            versao = Dispositivo.objects.filter(pk=pk).first()
-            if versao:
-                versao.excluir_versao()
+        for pk in list(registros):
+            dispositivo = Dispositivo.objects.filter(pk=pk).first()
+            if dispositivo:
+                dispositivo.remover()
 
     def delete(self, using=None, keep_parents=False):
         # A cascata não chama o delete() dos objetos que exclui. Quem exclui
@@ -1915,6 +1920,375 @@ class Dispositivo(BaseModel, TimestampedMixin):
                 filho.save(clean=False)
 
         self.delete()
+
+    def remover(self, bloco=False, username='', renumerar_irmaos=True):
+        """
+        Exclui o dispositivo do texto como o editor dinâmico faz, só o item
+        (bloco=False) ou em bloco.
+
+        - Uma versão criada por registro de alteração ou de revogação é
+          desfeita por excluir_versao.
+        - Sem bloco, os filhos passam para o primeiro pai possível acima do
+          dispositivo, e os inseridos automaticamente (o caput de um artigo,
+          por exemplo) saem junto. Depois, os irmãos seguintes são
+          renumerados, e o pai que fica sem o filho inserido automaticamente
+          também é removido.
+        - Em bloco, os descendentes saem junto, e a numeração dos dispositivos
+          de contagem contínua seguintes é religada.
+        - Um bloco de alteração é removido sem bloco, depois dos dispositivos
+          que registrou em outros textos.
+
+        Ao desfazer um registro de inclusão, a numeração dos irmãos fica como
+        está: ao incluir, ele não a mudou (usa variação, como em Art. 1º-A),
+        e quem vem depois pode ter sido incluído por outro texto, com o rótulo
+        que esse texto deu (Art. 1º-B).
+
+        Se um filho não couber em nenhum pai acima, levanta uma exceção, com
+        parte da remoção já gravada: chame dentro de uma transação. username
+        só é usado nos logs.
+        """
+        base = self
+        if base.dispositivo_atualizador_id:
+            # registro de inclusão, como em json_add_next; o pai removido
+            # junto com ele (o artigo de um caput incluído) recebe o False
+            renumerar_irmaos = False
+
+        if base.tipo_dispositivo.dispositivo_de_alteracao:
+            bloco = False
+            for d in base.dispositivos_alterados_set.all():
+                d.refresh_from_db()
+                d.remover(bloco, username)
+
+        base_ordem = base.ordem
+        if base.dispositivo_subsequente or base.dispositivo_substituido:
+            base.excluir_versao()
+        else:
+            proxima_articulacao = base.select_next_root()
+            if not bloco:
+                # tranferir filhos para primeiro pai possível acima da base
+                # de exclusão
+                for d in base.dispositivos_filhos_set.all():
+                    # inserções automáticas são excluidas junto com sua base,
+                    # independente da escolha do usuário
+
+                    """ TODO: Criar possibilidade de transferência de filhos
+                    de dispositivos automáticos
+                    ex: na exclusão de artigos, na versão atual,
+                    os caputs serão excluidos automáticamente mesmo que a
+                    exclusão não seja em bloco. O que fazer com os incisos?
+                    transferir para o caput imediatamente acima visto se
+                    tratar de uma exclusão de item?"""
+                    d_nivel_old = d.nivel
+                    d_raiz_old = d.dispositivo_raiz_id
+                    if d.auto_inserido:
+                        d.delete()
+                        continue
+
+                    # encontrar possível pai que será o primeiro parent
+                    # possível dos parents do dispostivo
+                    # imediatamente anterior ao dispositivo base
+
+                    anterior = Dispositivo.objects.order_by('-ordem').filter(
+                        ta_id=base.ta_id,
+                        ordem__lt=d.ordem).exclude(
+                        pk=base.pk).exclude(
+                        dispositivo_pai=base).first()
+
+                    if not anterior:
+                        logger.error("user=" + username + ". Não é possível excluir este Dispositivo (id={}) sem"
+                                     " excluir toda a sua estrutura!!!".format(base.id))
+                        raise Exception(
+                            _('Não é possível excluir este Dispositivo sem'
+                              ' excluir toda a sua estrutura!!!'))
+
+                    if anterior.tipo_dispositivo == d.tipo_dispositivo:
+                        d.dispositivo_pai = anterior.dispositivo_pai
+                        d.nivel = anterior.nivel
+                        if not d.tipo_dispositivo.contagem_continua:
+                            d.set_numero_completo(
+                                anterior.get_numero_completo())
+
+                            if d.dispositivo_substituido != anterior:
+                                d.transform_in_next()
+                            d.rotulo = d.rotulo_padrao()
+                    else:
+                        parents = [anterior, ] + anterior.get_parents()
+
+                        for candidato in parents:
+                            if candidato == base:
+                                logger.error("user=" + username + ". Não é possível excluir este "
+                                             "Dispositivo (id={}) sem "
+                                             "excluir toda a sua estrutura!!!".format(candidato.id))
+                                raise Exception(
+                                    _('Não é possível excluir este '
+                                      'Dispositivo sem '
+                                      'excluir toda a sua estrutura!!!'))
+                            if (candidato.tipo_dispositivo ==
+                                    d.tipo_dispositivo):
+                                d.dispositivo_pai = candidato.dispositivo_pai
+                                d.nivel = candidato.nivel
+                                if not d.tipo_dispositivo.contagem_continua:
+                                    d.set_numero_completo(
+                                        candidato.get_numero_completo())
+                                    if d.dispositivo_substituido != candidato:
+                                        d.transform_in_next()
+                                    d.rotulo = d.rotulo_padrao()
+                                break
+
+                            elif (candidato.tipo_dispositivo ==
+                                  d.dispositivo_pai.tipo_dispositivo):
+                                d.dispositivo_pai = candidato
+                                d.nivel = candidato.nivel + 1
+                                break
+
+                            elif d.tipo_dispositivo.possiveis_pais.filter(
+                                    pai=candidato.tipo_dispositivo,
+                                    perfil__padrao=True).exists():
+                                d.dispositivo_pai = candidato
+                                if ';' in d.tipo_dispositivo.\
+                                        rotulo_prefixo_texto:
+                                    d.set_numero_completo([0, 0, 0, 0, 0, 0, ])
+                                else:
+                                    d.set_numero_completo([1, 0, 0, 0, 0, 0, ])
+                                d.nivel = candidato.nivel + 1
+                                d.rotulo = d.rotulo_padrao()
+                                break
+                        else:
+                            logger.error("user=" + username + ". Não é possível excluir este "
+                                         "Dispositivo (id={}) sem excluir toda "
+                                         "a sua estrutura!!!".format(candidato.id))
+                            raise Exception(
+                                _('Não é possível excluir este '
+                                  'Dispositivo sem '
+                                  'excluir toda a sua estrutura!!!'))
+
+                        if not parents:
+                            d.dispositivo_pai = anterior
+                            d.nivel = anterior.nivel + 1
+
+                    d.save(clean=False)
+                    if d.nivel != d_nivel_old:
+                        d.organizar_niveis()
+                    elif d.dispositivo_raiz_id != d_raiz_old:
+                        # Ao excluir uma articulação, seus filhos passam para
+                        # a anterior sem mudar de nível. Sem isso, os
+                        # descendentes seguiriam ligados à articulação
+                        # excluída e seriam excluídos com ela.
+                        d.atualizar_raiz_dos_descendentes()
+
+                pai_base = base.dispositivo_pai
+                if pai_base:
+                    # Localizar irmaos posteriores do mesmo tipo de base
+                    # se não DCC
+                    if not base.tipo_dispositivo.contagem_continua:
+                        irmaos_posteriores = pai_base.dispositivos_filhos_set.\
+                            filter(
+                                ordem__gt=base_ordem,
+                                tipo_dispositivo=base.tipo_dispositivo)
+
+                    # se DCC
+                    else:
+                        irmaos_posteriores = Dispositivo.objects.order_by(
+                            'ordem').filter(
+                            ta_id=base.ta_id,
+                            ordem__gt=base_ordem,
+                            tipo_dispositivo_id=base.tipo_dispositivo_id)
+
+                        if proxima_articulacao:
+                            irmaos_posteriores = irmaos_posteriores.exclude(
+                                ordem__gte=proxima_articulacao.ordem)
+
+                    # excluir e renumerar irmaos
+                    profundidade_base = base.get_profundidade()
+                    auto_inserido_base = base.auto_inserido
+                    base.delete()
+
+                    if renumerar_irmaos:
+                        for irmao in irmaos_posteriores:
+                            try:
+                                irmao.transform_in_prior(
+                                    profundidade=profundidade_base)
+                                irmao.rotulo = irmao.rotulo_padrao()
+                                irmao.save()
+                            except Exception as e:
+                                logger.error(
+                                    "user=" + username + "." + str(e))
+                                break
+
+                    irmaos = pai_base.dispositivos_filhos_set.\
+                        filter(tipo_dispositivo=base.tipo_dispositivo)
+
+                    if (renumerar_irmaos and irmaos.count() == 1 and
+                            ';' in irmaos[0].
+                            tipo_dispositivo.rotulo_prefixo_texto):
+                        i = irmaos[0]
+                        i.set_numero_completo([0, 0, 0, 0, 0, 0, ])
+                        i.rotulo = i.rotulo_padrao(local_insert=1)
+                        i.save()
+
+                    if not irmaos.exists() and \
+                            auto_inserido_base and \
+                            pai_base.nivel:
+                        pai_base.remover(False, username, renumerar_irmaos)
+                else:
+                    # Renumerar Dispostivos de Contagem Contínua
+                    # de dentro da base se pai
+                    dcc = Dispositivo.objects.order_by('ordem').filter(
+                        ta_id=base.ta_id,
+                        ordem__gt=base.ordem,
+                        tipo_dispositivo__contagem_continua=True)
+
+                    if proxima_articulacao:
+                        dcc = dcc.exclude(
+                            ordem__gte=proxima_articulacao.ordem)
+
+                    base_adicao = {}
+
+                    nivel_zero_anterior = base.select_prev_root()
+                    if nivel_zero_anterior:
+                        nivel_zero_anterior = nivel_zero_anterior.ordem
+                    else:
+                        nivel_zero_anterior = 0
+
+                    dcc = list(dcc)
+                    renumerados = []
+                    for d in dcc:  # ultimo DCC do tipo encontrado
+
+                        if d.tipo_dispositivo.class_css not in base_adicao:
+                            ultimo_dcc = Dispositivo.objects.order_by(
+                                'ordem').filter(
+                                ta_id=base.ta_id,
+                                ordem__lt=base.ordem,
+                                ordem__gt=nivel_zero_anterior,
+                                tipo_dispositivo__contagem_continua=True,
+                                tipo_dispositivo=d.tipo_dispositivo).last()
+
+                            # Os seguintes continuam a numeração da
+                            # articulação anterior. Uma articulação incluída
+                            # pelo editor recomeçou a contagem (ver
+                            # json_add_next), mas uma incluída por registro
+                            # de inclusão não. Somar sempre o último número
+                            # anterior deixava um salto na numeração.
+                            base_adicao[d.tipo_dispositivo.class_css] = (
+                                ultimo_dcc.dispositivo0 - d.dispositivo0 +
+                                (0 if d.get_profundidade() else 1)
+                                if ultimo_dcc else 0)
+
+                        if base_adicao[d.tipo_dispositivo.class_css]:
+                            d.dispositivo0 += base_adicao[
+                                d.tipo_dispositivo.class_css]
+                            d.rotulo = d.rotulo_padrao()
+                            renumerados.append(d)
+
+                    # Quando a numeração sobe, grava do último para o
+                    # primeiro, e quando desce, do primeiro para o último,
+                    # para nenhum cair sobre o número de outro ainda não
+                    # renumerado.
+                    renumerados.sort(key=lambda d: d.ordem if base_adicao[
+                        d.tipo_dispositivo.class_css] < 0 else -d.ordem)
+                    for d in renumerados:
+                        d.save()
+
+                    base.delete()
+
+            # em Bloco
+            else:
+
+                # Religar numeração de dispositivos de contagem contínua
+                # que serão excluidos
+                # pbi - proxima base independente
+                pbi = Dispositivo.objects.\
+                    order_by('ordem').filter(
+                        ta_id=base.ta_id,
+                        ordem__gt=base_ordem,
+                        nivel__lte=base.nivel).first()
+
+                if pbi:
+                    dcc_a_excluir = Dispositivo.objects.order_by(
+                        'ordem').filter(
+                        ta_id=base.ta_id,
+                        ordem__gte=base_ordem,
+                        ordem__lt=pbi.ordem,
+                        tipo_dispositivo__contagem_continua=True)
+
+                    if proxima_articulacao:
+                        dcc_a_excluir = dcc_a_excluir.exclude(
+                            ordem__gte=proxima_articulacao.ordem)
+
+                    religado = {}
+
+                    for d in dcc_a_excluir:
+                        if d.tipo_dispositivo.class_css in religado:
+                            continue
+                        religado[
+                            d.tipo_dispositivo.class_css] = d.dispositivo0
+
+                        dcc_a_religar = Dispositivo.objects.filter(
+                            ta_id=d.ta_id,
+                            ordem__gte=pbi.ordem,
+                            tipo_dispositivo=d.tipo_dispositivo)
+
+                        if proxima_articulacao:
+                            dcc_a_religar = dcc_a_religar.exclude(
+                                ordem__gte=proxima_articulacao.ordem)
+
+                        primeiro_a_religar = True
+                        profundidade = d.get_profundidade()
+                        for dr in dcc_a_religar:
+                            if primeiro_a_religar:
+                                primeiro_a_religar = False
+                                d_pk = d.pk
+                                d.delete()
+                                if base.pk == d_pk:
+                                    base = d
+
+                            dr.transform_in_prior(profundidade=profundidade)
+                            dr.rotulo = dr.rotulo_padrao()
+                            try:
+                                dr.save(clean=base != dr)
+                            except Exception as e:
+                                logger.error(
+                                    "user=" + username + ". " + str(e))
+                                break
+
+                                # Pode não ser religavável
+                                # Exemplo, numa sequencia com variáção:
+                                # Art. 1º
+                                # ...
+                                # Art. 1º-A
+                                # ...
+                                # Art. 2º
+                                # ...
+                                # Ao tentar excluir o Art. 1º-A, o algoritmo
+                                # de religação tentará reduzir Art. 2º para 1º
+                                # e o método clean lançará um erro visto que
+                                # já existe um, por outro lado, não é lógico
+                                # reduzir Art 2º para Art. 1º-A, ou seja,
+                                # em caso de variação não há o que reduzir
+
+                if base.tipo_dispositivo.dispositivo_de_alteracao:
+                    dpts = base.dispositivos_alterados_set.all().order_by(
+                        '-ordem_bloco_atualizador')
+                    for dpt in dpts:
+                        try:
+                            dpt.remover(False, username)
+                        except Exception as e:
+                            print(e)
+
+                if base.pk:
+                    """
+                    Um registro a ser excluido em bloco que não é um
+                    dispositivo de contagem contínua, neste ponto, teve todos
+                    os seus filhos excluídos mas ainda não foi e, tão pouco,
+                    foi seus imãos (anterior e posterior) religados
+                    numericamente.
+                    A exclusão em bloco religa apenas dispositivos de contagem
+                    continua internos extra bloco.
+                    Depois do bloco limpo, a função é chamada novamente para
+                    excluir realmente a escolha do usuário
+                    e religar seus irmaos  
+                    """
+                    base.remover(False, username)
 
     @staticmethod
     def new_instance_based_on(dispositivo_base, tipo_base, base_alteracao=None):
