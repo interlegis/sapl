@@ -28,6 +28,7 @@ from django.utils.translation import ugettext_lazy as _
 from django.views.generic import (FormView, ListView)
 from django.views.generic.base import RedirectView, TemplateView
 from django_filters.views import FilterView
+from haystack import connections
 from haystack.query import SearchQuerySet
 from haystack.views import SearchView
 from ratelimit.decorators import ratelimit
@@ -47,7 +48,8 @@ from sapl.parlamentares.models import (
     Filiacao, Legislatura, Mandato, Parlamentar)
 from sapl.protocoloadm.models import (Anexado, Protocolo)
 from sapl.relatorios.views import (relatorio_estatisticas_acesso_normas)
-from sapl.sessao.models import (Bancada, SessaoPlenaria)
+from sapl.sessao.models import (
+    Bancada, SessaoPlenaria, restringe_sessoes_visiveis)
 from sapl.settings import EMAIL_SEND_USER, RATE_LIMITER_RATE
 from sapl.utils import (gerar_hash_arquivo, intervalos_tem_intersecao, mail_service_configured,
                         SEPARADOR_HASH_PROPOSICAO, show_results_filter_set, google_recaptcha_configured,
@@ -1538,33 +1540,62 @@ def filtro_campos(dicionario):
     return dicionario
 
 
+LIMITE_PESQUISA_TEXTUAL = 100
+
+
 def pesquisa_textual(request):
-    if 'q' not in request.GET:
+    termo = request.GET.get('q', '').strip()
+    if not termo:
         return JsonResponse({'total': 0,
                              'resultados': []})
 
-    results = SearchQuerySet().filter(content=request.GET['q'])
-    json_dict = {
-        'total': results.count(),
-        'parametros': request.GET['q'],
-        'resultados': [],
-    }
+    busca = SearchQuerySet().filter(content=termo)
+    resultados_indice = busca[:LIMITE_PESQUISA_TEXTUAL]
+    ids_por_modelo = collections.defaultdict(list)
+    for resultado in resultados_indice:
+        ids_por_modelo[resultado.model].append(resultado.pk)
 
-    for e in results:
+    # O load_all() do Haystack busca páginas adicionais para preencher
+    # o lote quando encontra registros excluídos. Carregue só o lote lido.
+    indice = connections['default'].get_unified_index()
+    objetos_por_id = {}
+    for modelo, ids in ids_por_modelo.items():
+        queryset = indice.get_index(modelo).read_queryset(using='default')
+        objetos_por_id.update({
+            (modelo, str(pk)): objeto
+            for pk, objeto in queryset.in_bulk(ids).items()
+        })
 
-        sec_dict = {}
-        try:
-            sec_dict['pk'] = e.object.pk
-        except:
-            # Index and db are out of sync. Object has been deleted from
-            # database
+    objetos = [
+        objetos_por_id.get((resultado.model, str(resultado.pk)))
+        for resultado in resultados_indice
+    ]
+    ids_sessoes = [objeto.pk for objeto in objetos
+                   if isinstance(objeto, SessaoPlenaria)]
+    sessoes = SessaoPlenaria.objects.filter(pk__in=ids_sessoes)
+    sessoes_visiveis = set(restringe_sessoes_visiveis(
+        sessoes, request.user).values_list('pk', flat=True))
+
+    resultados = []
+    for objeto in objetos:
+        if objeto is None:
+            # O registro foi excluído e ainda consta no índice.
             continue
-        dici = filtro_campos(e.object.__dict__)
-        sec_dict['objeto'] = str(dici)
-        sec_dict['text'] = str(e.object.ementa)
+        if isinstance(objeto, SessaoPlenaria):
+            if objeto.pk not in sessoes_visiveis:
+                continue
+            texto = str(objeto)
+        else:
+            texto = str(objeto.ementa)
+        resultados.append({
+            'pk': objeto.pk,
+            'objeto': str(filtro_campos(objeto.__dict__.copy())),
+            'text': texto,
+            'model': str(type(objeto)),
+        })
 
-        sec_dict['model'] = str(type(e.object))
-
-        json_dict['resultados'].append(sec_dict)
-
-    return JsonResponse(json_dict)
+    return JsonResponse({
+        'total': len(resultados),
+        'parametros': termo,
+        'resultados': resultados,
+    })
