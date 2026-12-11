@@ -1921,7 +1921,7 @@ class Dispositivo(BaseModel, TimestampedMixin):
 
         self.delete()
 
-    def remover(self, bloco=False, username=''):
+    def remover(self, bloco=False, username='', renumerar_irmaos=True):
         """
         Exclui o dispositivo do texto como o editor dinâmico faz, só o item
         (bloco=False) ou em bloco.
@@ -1938,11 +1938,21 @@ class Dispositivo(BaseModel, TimestampedMixin):
         - Um bloco de alteração é removido sem bloco, depois dos dispositivos
           que registrou em outros textos.
 
+        Ao desfazer um registro de inclusão, a numeração dos irmãos fica como
+        está: ao incluir, ele não a mudou (usa variação, como em Art. 1º-A),
+        e quem vem depois pode ter sido incluído por outro texto, com o rótulo
+        que esse texto deu (Art. 1º-B).
+
         Se um filho não couber em nenhum pai acima, levanta uma exceção, com
         parte da remoção já gravada: chame dentro de uma transação. username
         só é usado nos logs.
         """
         base = self
+        if base.dispositivo_atualizador_id:
+            # registro de inclusão, como em json_add_next; o pai removido
+            # junto com ele (o artigo de um caput incluído) recebe o False
+            renumerar_irmaos = False
+
         if base.tipo_dispositivo.dispositivo_de_alteracao:
             bloco = False
             for d in base.dispositivos_alterados_set.all():
@@ -2093,21 +2103,22 @@ class Dispositivo(BaseModel, TimestampedMixin):
                     auto_inserido_base = base.auto_inserido
                     base.delete()
 
-                    for irmao in irmaos_posteriores:
-                        try:
-                            irmao.transform_in_prior(
-                                profundidade=profundidade_base)
-                            irmao.rotulo = irmao.rotulo_padrao()
-                            irmao.save()
-                        except Exception as e:
-                            logger.error(
-                                "user=" + username + "." + str(e))
-                            break
+                    if renumerar_irmaos:
+                        for irmao in irmaos_posteriores:
+                            try:
+                                irmao.transform_in_prior(
+                                    profundidade=profundidade_base)
+                                irmao.rotulo = irmao.rotulo_padrao()
+                                irmao.save()
+                            except Exception as e:
+                                logger.error(
+                                    "user=" + username + "." + str(e))
+                                break
 
                     irmaos = pai_base.dispositivos_filhos_set.\
                         filter(tipo_dispositivo=base.tipo_dispositivo)
 
-                    if (irmaos.count() == 1 and
+                    if (renumerar_irmaos and irmaos.count() == 1 and
                             ';' in irmaos[0].
                             tipo_dispositivo.rotulo_prefixo_texto):
                         i = irmaos[0]
@@ -2118,7 +2129,7 @@ class Dispositivo(BaseModel, TimestampedMixin):
                     if not irmaos.exists() and \
                             auto_inserido_base and \
                             pai_base.nivel:
-                        pai_base.remover(False, username)
+                        pai_base.remover(False, username, renumerar_irmaos)
                 else:
                     # Renumerar Dispostivos de Contagem Contínua
                     # de dentro da base se pai

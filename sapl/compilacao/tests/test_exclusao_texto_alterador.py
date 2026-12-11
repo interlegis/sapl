@@ -22,8 +22,8 @@ from model_bakery import baker
 
 from sapl.compilacao.models import (STATUS_TA_EDITION, Dispositivo,
                                     PerfilEstruturalTextoArticulado,
-                                    TextoArticulado, TipoDispositivo,
-                                    TipoTextoArticulado)
+                                    Publicacao, TextoArticulado,
+                                    TipoDispositivo, TipoTextoArticulado)
 from sapl.materia.models import MateriaLegislativa, Proposicao
 from sapl.norma.models import NormaJuridica
 
@@ -95,7 +95,7 @@ def lei():
     _dispositivo(ta, CAPUT, art2, 1, next(o), VIGENCIA_LEI,
                  auto_inserido=True)
     return SimpleNamespace(ta=ta, art1=art1, caput=caput, inciso1=inciso1,
-                           inciso2=inciso2)
+                           inciso2=inciso2, art2=art2)
 
 
 @pytest.fixture
@@ -224,6 +224,12 @@ def _confere_texto_restaurado(ta, antes):
     for d in antes:
         assert depois[d['pk']] == d
     assert [d['pk'] for d in _estado(ta)] == [d['pk'] for d in antes]
+
+
+def _artigos(ta):
+    return list(Dispositivo.objects.filter(
+        ta=ta, tipo_dispositivo_id=ARTIGO).order_by('ordem').values_list(
+        'rotulo', flat=True))
 
 
 def _filhos(dispositivo):
@@ -452,6 +458,49 @@ def test_excluir_emenda_que_incluiu_e_alterou(admin_client, lei,
     lei.caput.refresh_from_db()
     nova = lei.caput.dispositivo_subsequente
     assert _filhos(nova) == {lei.inciso1.pk, lei.inciso2.pk, inciso3.pk}
+
+    _exclui_texto(admin_client, emenda)
+
+    _confere_texto_restaurado(lei.ta, antes)
+
+
+@pytest.mark.django_db(transaction=False)
+@pytest.mark.parametrize('excluir', [_exclui_texto, _exclui_bloco],
+                         ids=['texto', 'bloco-pelo-editor'])
+def test_desfazer_inclusao_nao_renumera_os_seguintes(admin_client, lei,
+                                                    excluir):
+    """
+    O registro de inclusão não renumera os dispositivos seguintes, e
+    desfazê-lo também não: o Art. 1º-B, incluído por outra emenda, continua
+    sendo o 1º-B.
+    """
+    emenda = _emenda(VIGENCIA_EMENDA_1)
+    outra = _emenda(VIGENCIA_EMENDA_2)
+    caput = _inclui(admin_client, emenda, lei.art1, ARTIGO, variacao=1)
+    _inclui(admin_client, outra, caput.dispositivo_pai, ARTIGO)
+    assert _artigos(lei.ta) == [
+        'Art. 1º.', 'Art. 1º-A.', 'Art. 1º-B.', 'Art. 2º.']
+
+    excluir(admin_client, emenda)
+
+    assert _artigos(lei.ta) == ['Art. 1º.', 'Art. 1º-B.', 'Art. 2º.']
+
+
+@pytest.mark.django_db(transaction=False)
+def test_desfazer_inclusao_nao_renumera_artigo_de_outra_publicacao(
+        admin_client, lei):
+    """
+    A renumeração dos seguintes parava no primeiro que colidisse com um
+    número existente, mas a checagem de unicidade compara também a
+    publicação. Com o Art. 2º numa publicação e o Art. 1º sem nenhuma, o
+    Art. 2º virava um segundo Art. 1º.
+    """
+    publicacao = baker.make(Publicacao, ta=lei.ta)
+    Dispositivo.objects.filter(
+        ta=lei.ta, ordem__gte=lei.art2.ordem).update(publicacao=publicacao)
+    antes = _estado(lei.ta)
+    emenda = _emenda(VIGENCIA_EMENDA_1)
+    _inclui(admin_client, emenda, lei.art1, ARTIGO, variacao=1)
 
     _exclui_texto(admin_client, emenda)
 
