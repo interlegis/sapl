@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.contrib import messages
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
@@ -549,6 +551,43 @@ class TextoArticulado(TimestampedMixin):
 
         for dpk in raizes:
             update(dpk)
+
+    def desfazer_alteracoes_publicadas(self):
+        """
+        Desfaz as alterações e revogações que este texto registrou em outros
+        textos, excluindo as versões que elas criaram, como o editor faz ao
+        excluir um registro de alteração (ver Dispositivo.excluir_versao).
+
+        Cada registro cria no texto alterado uma versão nova do dispositivo,
+        com ta_publicado apontando para este texto, e passa para ela os filhos
+        da versão anterior. Ao excluir este texto, a cascata do ta_publicado
+        excluiria as versões novas e, pela do dispositivo_pai, os filhos
+        originais que estão com elas.
+
+        As versões são desfeitas da última registrada para a primeira, e cada
+        uma é lida de novo do banco, porque desfazer uma muda os vizinhos e os
+        filhos de outras. Os dispositivos incluídos por este texto (registro
+        de inclusão) não têm versão anterior e continuam sendo excluídos pela
+        cascata.
+        """
+        versoes = Dispositivo.objects.filter(
+            Q(dispositivo_substituido__isnull=False) |
+            Q(dispositivo_subsequente__isnull=False),
+            ta_publicado=self,
+        ).exclude(ta=self).order_by('-pk').values_list('pk', flat=True)
+
+        for pk in list(versoes):
+            versao = Dispositivo.objects.filter(pk=pk).first()
+            if versao:
+                versao.excluir_versao()
+
+    def delete(self, using=None, keep_parents=False):
+        # A cascata não chama o delete() dos objetos que exclui. Quem exclui
+        # textos articulados junto com outro objeto (uma norma, por exemplo)
+        # deve excluí-los antes, por este método.
+        with transaction.atomic(using=using):
+            self.desfazer_alteracoes_publicadas()
+            return super().delete(using=using, keep_parents=keep_parents)
 
 
 class TipoNota(models.Model):
@@ -1839,6 +1878,43 @@ class Dispositivo(BaseModel, TimestampedMixin):
         while ultimo.dispositivo_substituido:
             ultimo = ultimo.dispositivo_substituido
             yield ultimo
+
+    def excluir_versao(self):
+        """
+        Exclui esta versão do dispositivo e religa as versões vizinhas.
+
+        Ao registrar uma alteração ou revogação, registra_alteracao encadeia a
+        versão nova entre a anterior (dispositivo_substituido) e a seguinte
+        (dispositivo_subsequente) e passa para ela os filhos da anterior. Aqui
+        isso é desfeito: a anterior e a seguinte voltam a se ligar, a anterior
+        volta a valer até a véspera da seguinte (ou sem fim, se não houver
+        seguinte) e os filhos voltam para a anterior. Sem isso, a exclusão em
+        cascata pelo dispositivo_pai levaria os filhos junto.
+        """
+        anterior = self.dispositivo_substituido
+        seguinte = self.dispositivo_subsequente
+
+        if seguinte:
+            seguinte.dispositivo_substituido = anterior
+            seguinte.save()
+
+        if anterior:
+            anterior.dispositivo_subsequente = seguinte
+            if seguinte:
+                anterior.fim_vigencia = \
+                    seguinte.inicio_vigencia - timedelta(days=1)
+                anterior.fim_eficacia = \
+                    seguinte.inicio_eficacia - timedelta(days=1)
+            else:
+                anterior.fim_vigencia = None
+                anterior.fim_eficacia = None
+            anterior.save()
+
+            for filho in self.dispositivos_filhos_set.all():
+                filho.dispositivo_pai = anterior
+                filho.save(clean=False)
+
+        self.delete()
 
     @staticmethod
     def new_instance_based_on(dispositivo_base, tipo_base, base_alteracao=None):
