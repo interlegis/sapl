@@ -4,7 +4,7 @@ from django.contrib.auth.models import Group
 from django.contrib.contenttypes.fields import GenericRelation
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Max
 from django.db.models.functions import Concat
 from django.template import defaultfilters
@@ -357,7 +357,12 @@ class MateriaLegislativa(models.Model):
 
     def delete(self, using=None, keep_parents=False):
         texto_original = self.texto_original
-        result = super().delete(using=using, keep_parents=keep_parents)
+        with transaction.atomic(using=using):
+            # O texto articulado é excluído antes, pelo seu delete(), que
+            # desfaz as alterações que ele registrou em outros textos.
+            for ta in self.texto_articulado.all():
+                ta.delete(using=using)
+            result = super().delete(using=using, keep_parents=keep_parents)
 
         if texto_original:
             texto_original.delete(save=False)
@@ -1121,7 +1126,12 @@ class Proposicao(models.Model):
 
     def delete(self, using=None, keep_parents=False):
         texto_original = self.texto_original
-        result = super().delete(using=using, keep_parents=keep_parents)
+        with transaction.atomic(using=using):
+            # O texto articulado é excluído antes, pelo seu delete(), que
+            # desfaz as alterações que ele registrou em outros textos.
+            for ta in self.texto_articulado.all():
+                ta.delete(using=using)
+            result = super().delete(using=using, keep_parents=keep_parents)
 
         if texto_original:
             texto_original.delete(save=False)

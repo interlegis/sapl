@@ -1,5 +1,5 @@
 from django.contrib.contenttypes.fields import GenericRelation
-from django.db import models
+from django.db import models, transaction
 from django.template import defaultfilters
 from django.utils import timezone
 from django.utils.translation import ugettext_lazy as _
@@ -282,7 +282,12 @@ class NormaJuridica(models.Model):
 
     def delete(self, using=None, keep_parents=False):
         texto_integral = self.texto_integral
-        result = super().delete(using=using, keep_parents=keep_parents)
+        with transaction.atomic(using=using):
+            # O texto articulado é excluído antes, pelo seu delete(), que
+            # desfaz as alterações que ele registrou em outros textos.
+            for ta in self.texto_articulado.all():
+                ta.delete(using=using)
+            result = super().delete(using=using, keep_parents=keep_parents)
 
         if texto_integral:
             texto_integral.delete(save=False)

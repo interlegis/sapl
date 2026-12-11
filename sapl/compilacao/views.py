@@ -1630,32 +1630,7 @@ class ActionDeleteDispositivoMixin(ActionsCommonsMixin):
         username = self.request.user.username
         base_ordem = base.ordem
         if base.dispositivo_subsequente or base.dispositivo_substituido:
-            p = base.dispositivo_substituido
-            n = base.dispositivo_subsequente
-
-            if n:
-                # print(n.id, n)
-                n.dispositivo_substituido = p
-                n.save()
-
-            if p:
-                # print(p.id, p)
-                p.dispositivo_subsequente = n
-                if n:
-                    p.fim_vigencia = n.inicio_vigencia - timedelta(days=1)
-                    p.fim_eficacia = n.inicio_eficacia - timedelta(days=1)
-                else:
-                    p.fim_vigencia = None
-                    p.fim_eficacia = None
-
-                try:
-                    for d in base.dispositivos_filhos_set.all():
-                        p.dispositivos_filhos_set.add(d)
-                    p.save()
-                except Exception as e:
-                    self.logger.error("user=" + username + '. ' + str(e))
-                    print(e)
-            base.delete()
+            base.excluir_versao()
         else:
             proxima_articulacao = base.select_next_root()
             if not bloco:
