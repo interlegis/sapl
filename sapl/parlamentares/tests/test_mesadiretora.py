@@ -1181,8 +1181,12 @@ def test_mesadiretora_list_queries_nao_crescem_com_as_mesas(client):
                               titulo='Mesa {}'.format(i),
                               data_inicio=date(ano + i, 1, 1),
                               data_fim=date(ano + i, 12, 31))
-            baker.make('parlamentares.ComposicaoMesa', mesa_diretora=mesa,
-                       _quantity=2)
+            for composicao in baker.make('parlamentares.ComposicaoMesa',
+                                         mesa_diretora=mesa, _quantity=2):
+                # o partido à época vem das filiações pré-carregadas
+                baker.make('parlamentares.Filiacao',
+                           parlamentar=composicao.parlamentar,
+                           data=date(ano, 1, 1), data_desfiliacao=None)
         return leg
 
     url = reverse('sapl.parlamentares:mesadiretora_list')
@@ -1424,3 +1428,72 @@ def test_migration_titulo_repetido_leva_as_datas():
     assert bienio.titulo == 'Mesa Diretora Biênio 2025/2026'
     assert semestre1.titulo == 'Mesa Diretora 2027 (01/01/2027 a 30/06/2027)'
     assert semestre2.titulo == 'Mesa Diretora 2027 (01/07/2027 a 31/12/2027)'
+
+
+# =====================================================================
+# Partido do parlamentar à época da mesa
+# =====================================================================
+
+@pytest.fixture
+def parlamentar_que_trocou_de_partido():
+    """Filiado ao PA de 01/01/2017 a 30/06/2020, ao PB de 01/07/2020 a
+    31/12/2022 e sem partido depois."""
+    parlamentar = baker.make('parlamentares.Parlamentar',
+                             nome_parlamentar='Fulano de Tal')
+    for sigla, inicio, fim in (('PA', date(2017, 1, 1), date(2020, 6, 30)),
+                               ('PB', date(2020, 7, 1), date(2022, 12, 31))):
+        baker.make('parlamentares.Filiacao', parlamentar=parlamentar,
+                   partido=baker.make('parlamentares.Partido', sigla=sigla),
+                   data=inicio, data_desfiliacao=fim)
+    return parlamentar
+
+
+@pytest.mark.django_db(transaction=False)
+@pytest.mark.parametrize('inicio, fim, sigla', [
+    (date(2017, 1, 1), date(2018, 12, 31), 'PA'),
+    # desfiliação no dia do fim da mesa ainda conta
+    (date(2019, 1, 1), date(2020, 6, 30), 'PA'),
+    # troca de partido durante a mesa: vale o do fim
+    (date(2019, 1, 1), date(2020, 7, 1), 'PB'),
+    (date(2021, 1, 1), date(2022, 12, 31), 'PB'),
+    # antes da primeira filiação e depois da última desfiliação
+    (date(2015, 1, 1), date(2016, 12, 31), 'Sem Partido'),
+    (date(2023, 1, 1), date(2024, 12, 31), 'Sem Partido'),
+])
+def test_composicaomesa_sigla_partido_na_epoca(
+        parlamentar_que_trocou_de_partido, inicio, fim, sigla):
+    mesa = baker.make('parlamentares.MesaDiretora',
+                      data_inicio=inicio, data_fim=fim)
+    composicao = baker.make('parlamentares.ComposicaoMesa',
+                            mesa_diretora=mesa,
+                            parlamentar=parlamentar_que_trocou_de_partido)
+    assert composicao.sigla_partido_na_epoca == sigla
+
+
+@pytest.mark.django_db(transaction=False)
+def test_mesadiretora_list_publica_mostra_o_partido_da_epoca(
+        client, parlamentar_que_trocou_de_partido):
+    leg = baker.make('parlamentares.Legislatura',
+                     data_inicio=date(2017, 1, 1),
+                     data_fim=date(2020, 12, 31))
+    antiga = baker.make('parlamentares.MesaDiretora', legislatura=leg,
+                        data_inicio=date(2017, 1, 1),
+                        data_fim=date(2018, 12, 31))
+    recente = baker.make('parlamentares.MesaDiretora', legislatura=leg,
+                         data_inicio=date(2019, 1, 1),
+                         data_fim=date(2020, 12, 31))
+    for mesa in (antiga, recente):
+        baker.make('parlamentares.ComposicaoMesa', mesa_diretora=mesa,
+                   parlamentar=parlamentar_que_trocou_de_partido)
+
+    html = client.get(reverse('sapl.parlamentares:mesadiretora_list'),
+                      {'legislatura': leg.pk}).content.decode()
+
+    def partidos(mesa):
+        import re
+        painel = re.search(r'id="tab-mesa-{}" role="tabpanel".*?</table>'
+                           .format(mesa.pk), html, re.S).group(0)
+        return re.findall(r'<td>(P[AB]|Sem Partido)</td>', painel)
+
+    assert partidos(antiga) == ['PA']
+    assert partidos(recente) == ['PB']

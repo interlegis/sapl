@@ -592,6 +592,23 @@ class ComposicaoMesa(models.Model):
             'parlamentar': self.parlamentar, 'cargo': self.cargo
         }
 
+    @property
+    def sigla_partido_na_epoca(self):
+        """Sigla do partido do parlamentar na data de fim da mesa: a
+        filiação iniciada até essa data e sem desfiliação anterior a ela.
+
+        Percorre filiacao_set.all() em Python, sem filtrar na consulta, para
+        aproveitar o prefetch_related da listagem; a ordenação padrão de
+        Filiacao (-data) faz a filiação mais recente ganhar se houver duas.
+        """
+        fim = self.mesa_diretora.data_fim
+        for filiacao in self.parlamentar.filiacao_set.all():
+            if filiacao.data <= fim and (
+                    filiacao.data_desfiliacao is None or
+                    filiacao.data_desfiliacao >= fim):
+                return filiacao.partido.sigla
+        return _('Sem Partido')
+
     def clean(self):
         if self.parlamentar_id and self.mesa_diretora_id:
             if ComposicaoMesa.objects.filter(
