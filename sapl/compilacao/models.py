@@ -1660,6 +1660,24 @@ class Dispositivo(BaseModel, TimestampedMixin):
             filho.save()
             filho.organizar_niveis()
 
+    def atualizar_raiz_dos_descendentes(self):
+        """
+        Grava nos descendentes a raiz deste dispositivo.
+
+        Cada dispositivo guarda a sua raiz em dispositivo_raiz, preenchido no
+        save(). Quando um dispositivo passa de uma articulação para outra no
+        mesmo nível, organizar_niveis não é chamado e os descendentes seguem
+        apontando para a raiz antiga. Como dispositivo_raiz é
+        on_delete=CASCADE, excluir a raiz antiga excluiria esses descendentes.
+        """
+        raiz_id = self.dispositivo_raiz_id or self.pk
+        pais = [self.pk]
+        while pais:
+            filhos = Dispositivo.objects.filter(dispositivo_pai_id__in=pais)
+            filhos.exclude(dispositivo_raiz_id=raiz_id).update(
+                dispositivo_raiz_id=raiz_id)
+            pais = list(filhos.values_list('pk', flat=True))
+
     def get_parents(self, ordem='desc'):
         dp = self
         p = []

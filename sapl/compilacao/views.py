@@ -1673,6 +1673,7 @@ class ActionDeleteDispositivoMixin(ActionsCommonsMixin):
                     transferir para o caput imediatamente acima visto se
                     tratar de uma exclusão de item?"""
                     d_nivel_old = d.nivel
+                    d_raiz_old = d.dispositivo_raiz_id
                     if d.auto_inserido:
                         d.delete()
                         continue
@@ -1762,6 +1763,12 @@ class ActionDeleteDispositivoMixin(ActionsCommonsMixin):
                     d.save(clean=False)
                     if d.nivel != d_nivel_old:
                         d.organizar_niveis()
+                    elif d.dispositivo_raiz_id != d_raiz_old:
+                        # Ao excluir uma articulação, seus filhos passam para
+                        # a anterior sem mudar de nível. Sem isso, os
+                        # descendentes seguiriam ligados à articulação
+                        # excluída e seriam excluídos com ela.
+                        d.atualizar_raiz_dos_descendentes()
 
                 pai_base = base.dispositivo_pai
                 if pai_base:
@@ -1837,6 +1844,7 @@ class ActionDeleteDispositivoMixin(ActionsCommonsMixin):
                         nivel_zero_anterior = 0
 
                     dcc = list(dcc)
+                    renumerados = []
                     for d in dcc:  # ultimo DCC do tipo encontrado
 
                         if d.tipo_dispositivo.class_css not in base_adicao:
@@ -1848,19 +1856,30 @@ class ActionDeleteDispositivoMixin(ActionsCommonsMixin):
                                 tipo_dispositivo__contagem_continua=True,
                                 tipo_dispositivo=d.tipo_dispositivo).last()
 
-                            if not ultimo_dcc:
-                                break
+                            # Os seguintes continuam a numeração da
+                            # articulação anterior. Uma articulação incluída
+                            # pelo editor recomeçou a contagem (ver
+                            # json_add_next), mas uma incluída por registro
+                            # de inclusão não. Somar sempre o último número
+                            # anterior deixava um salto na numeração.
+                            base_adicao[d.tipo_dispositivo.class_css] = (
+                                ultimo_dcc.dispositivo0 - d.dispositivo0 +
+                                (0 if d.get_profundidade() else 1)
+                                if ultimo_dcc else 0)
 
-                            base_adicao[
-                                d.tipo_dispositivo.class_css] = ultimo_dcc.\
-                                dispositivo0
+                        if base_adicao[d.tipo_dispositivo.class_css]:
+                            d.dispositivo0 += base_adicao[
+                                d.tipo_dispositivo.class_css]
+                            d.rotulo = d.rotulo_padrao()
+                            renumerados.append(d)
 
-                        d.dispositivo0 += base_adicao[
-                            d.tipo_dispositivo.class_css]
-
-                        d.rotulo = d.rotulo_padrao()
-                    dcc.reverse()
-                    for d in dcc:
+                    # Quando a numeração sobe, grava do último para o
+                    # primeiro, e quando desce, do primeiro para o último,
+                    # para nenhum cair sobre o número de outro ainda não
+                    # renumerado.
+                    renumerados.sort(key=lambda d: d.ordem if base_adicao[
+                        d.tipo_dispositivo.class_css] < 0 else -d.ordem)
+                    for d in renumerados:
                         d.save()
 
                     base.delete()
