@@ -1,5 +1,7 @@
 import logging
+import re
 
+from django.core.exceptions import ValidationError
 from django.db.models import Q
 from django.utils import timezone
 from django.utils.translation import ugettext_lazy as _
@@ -18,6 +20,28 @@ logger = logging.getLogger(__name__)
 class SaplFilterSetMixin(ApiFilterSetMixin):
     pass
 
+
+
+def _chave_de_ordem_nao_numerica(valor):
+    # Chaves fracionárias começam por letra (sapl.compilacao.ordem): um
+    # número só pode vir de cliente da época em que ordem era inteiro, e
+    # comparado como texto daria resultado errado sem erro.
+    if re.fullmatch(r'\s*[+-]?[\d.,]+\s*', valor):
+        raise ValidationError(
+            'ordem é uma chave de texto, não um número. Compare com o valor '
+            'de ordem de um dispositivo (ex.: f0000G8) ou ordene com '
+            'o=ordem.')
+
+
+class DispositivoFilterSet(SaplFilterSetMixin):
+    ordem__gt = CharFilter(field_name='ordem', lookup_expr='gt',
+                           validators=[_chave_de_ordem_nao_numerica])
+    ordem__gte = CharFilter(field_name='ordem', lookup_expr='gte',
+                            validators=[_chave_de_ordem_nao_numerica])
+    ordem__lt = CharFilter(field_name='ordem', lookup_expr='lt',
+                           validators=[_chave_de_ordem_nao_numerica])
+    ordem__lte = CharFilter(field_name='ordem', lookup_expr='lte',
+                            validators=[_chave_de_ordem_nao_numerica])
 
 class AutorFilterSet(SaplFilterSetMixin):
     q = CharFilter(method='filter_q')

@@ -477,3 +477,31 @@ def test_dispositivo_criado_pela_api_vai_para_o_fim_do_texto(api, usuario):
     assert response.status_code == 201, response.json()
     assert response.json()['ordem'] > ultimo.ordem
     assert response.json()['ordem_bloco_atualizador'] == ''
+
+
+@pytest.mark.django_db(transaction=False)
+@pytest.mark.parametrize('lookup', ['gt', 'gte', 'lt', 'lte'])
+@pytest.mark.parametrize('valor', ['1000', '-1', '1000.5', ' 5000 '])
+def test_filtro_de_intervalo_em_ordem_recusa_numero(api, lookup, valor):
+    """ordem é uma chave fracionária (texto): um número comparado como texto
+    daria resultado errado sem erro, então o cliente antigo recebe 400."""
+    ta = baker.make(TextoArticulado, privacidade=PUBLICO)
+    _dispositivo(ta, 1000)
+
+    response = api().get(URL_DISPOSITIVO, {'ta': ta.pk,
+                                           f'ordem__{lookup}': valor})
+
+    assert response.status_code == 400
+    assert f'ordem__{lookup}' in response.json()
+
+
+@pytest.mark.django_db(transaction=False)
+def test_filtro_de_intervalo_em_ordem_aceita_chave(api):
+    ta = baker.make(TextoArticulado, privacidade=PUBLICO)
+    primeiro = _dispositivo(ta, 1000)
+    segundo = _dispositivo(ta, 2000)
+
+    assert _todos(api(), URL_DISPOSITIVO, ta=ta.pk,
+                  ordem__gt=primeiro.ordem) == {segundo.pk}
+    assert _todos(api(), URL_DISPOSITIVO, ta=ta.pk,
+                  ordem__lte=primeiro.ordem) == {primeiro.pk}

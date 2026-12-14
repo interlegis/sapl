@@ -21,14 +21,17 @@ Em `/api/compilacao/dispositivo/`, `ordem` e `ordem_bloco_atualizador` agora
 são strings e ficam somente leitura. Um dispositivo criado pela API vai para o
 fim do texto.
 
-Os filtros de intervalo continuam aceitando números, mas comparam texto, sem
-erro:
+Os filtros de intervalo (`ordem__gt`, `ordem__gte`, `ordem__lt`,
+`ordem__lte`) passam a recusar números com 400: comparado como texto, um número
+daria resultado errado sem erro. Eles aceitam o valor de `ordem` de um
+dispositivo:
 
-| consulta                    | antes                  | agora       |
-|-----------------------------|------------------------|-------------|
-| `?ta=X&ordem__gt=1000`      | todos menos o primeiro | todos       |
-| `?ta=X&ordem__lte=5000`     | os 5 primeiros         | nenhum      |
-| `?ta=X&o=ordem`             | ordem certa            | ordem certa |
+| consulta                      | antes                  | agora                  |
+|-------------------------------|------------------------|------------------------|
+| `?ta=X&ordem__gt=1000`        | todos menos o primeiro | 400                    |
+| `?ta=X&ordem__lte=5000`       | os 5 primeiros         | 400                    |
+| `?ta=X&ordem__gt=f0000G8`     | —                      | os seguintes à chave   |
+| `?ta=X&o=ordem`               | ordem certa            | ordem certa            |
 
 Para ordenar, use `o=ordem` (ou `o=-ordem`) ou compare `ordem` como texto,
 byte a byte. Subtrair (`a.ordem - b.ordem`) não funciona mais, e
