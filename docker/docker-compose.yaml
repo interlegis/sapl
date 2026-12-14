@@ -36,7 +36,7 @@ services:
     image: redis:7-alpine
     command: ["redis-server", "--save", "", "--appendonly", "no"]
   sapl:
-#    image: interlegis/sapl:3.1.165-RC3
+#    image: interlegis/sapl:3.1.165-RC5
     build:
       context: ../
       dockerfile: ./docker/Dockerfile

@@ -39,7 +39,8 @@ from sapl.compilacao.forms import (DispositivoDefinidorVigenciaForm,
                                    DispositivoRegistroRevogacaoForm,
                                    DispositivoSearchModalForm, NotaForm,
                                    PublicacaoForm, TaForm,
-                                   TextNotificacoesForm, TipoTaForm, VideForm)
+                                   TextNotificacoesForm, TipoDispositivoForm,
+                                   TipoTaForm, VideForm)
 from sapl.compilacao.models import (STATUS_TA_EDITION, STATUS_TA_PRIVATE,
                                     STATUS_TA_PUBLIC, Dispositivo, Nota,
                                     PerfilEstruturalTextoArticulado,
@@ -85,6 +86,7 @@ class TipoDispositivoCrud(CrudAux):
 
     class UpdateView(CrudAux.UpdateView):
         layout_key = 'TipoDispositivoUpdate'
+        form_class = TipoDispositivoForm
 
     class ListView(CrudAux.ListView):
         paginate_by = 100
@@ -1608,7 +1610,9 @@ class ActionDeleteDispositivoMixin(ActionsCommonsMixin):
                     else:
                         self.set_message(data, 'success', _(
                             'Exclusão efetuada com sucesso!'), modal=True)
-                    ta_base.reagrupar_ordem_de_dispositivos()
+                    # As lacunas deixadas na ordem não são compactadas: só a
+                    # ordem relativa importa, e elas servem de espaço para
+                    # inserções futuras (ver Dispositivo.criar_espaco).
             except Exception as e:
                 data['pk'] = self.kwargs['dispositivo_id']
                 self.set_message(data, 'danger', str(e), modal=True)

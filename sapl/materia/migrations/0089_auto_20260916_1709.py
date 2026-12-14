@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('materia', '0087_update_viewdb_materiaemtramitacao'),
+        ('materia', '0088_fix_view_materiaemtramitacao'),
     ]
 
     operations = [

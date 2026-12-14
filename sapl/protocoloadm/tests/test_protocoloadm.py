@@ -1193,3 +1193,16 @@ def test_tramitacao_lote_documentos_views(admin_client):
     assert documento_principal.tramitacaoadministrativo_set.all().count() == 2
     assert documento_anexado.tramitacaoadministrativo_set.all().count() == 1
     assert documento_anexado_anexado.tramitacaoadministrativo_set.all().count() == 0
+
+@pytest.mark.django_db(transaction=False)
+@pytest.mark.parametrize('url_name, filtros', [
+    ('sapl.protocoloadm:protocolo', 'tipo_protocolo=1&ano=2025'),
+    ('sapl.protocoloadm:pesq_doc_adm', 'ano=2025&numero=1'),
+])
+def test_pesquisa_mantem_filtros_na_paginacao(admin_client, url_name,
+                                              filtros):
+    response = admin_client.get(
+        reverse(url_name) + '?page=1&' + filtros)
+
+    assert response.status_code == 200
+    assert response.context['filter_url'] == '&' + filtros
