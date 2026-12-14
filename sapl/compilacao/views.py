@@ -1374,7 +1374,7 @@ class TextEditView(CompMixin, TemplateView):
 
                     alts = Dispositivo.objects.values_list(
                         'pk', flat=True).order_by(
-                        'ordem_bloco_atualizador').filter(
+                        'ordem_bloco_atualizador', 'pk').filter(
                         Q(dispositivo_pai_id=d.pk) |
                         Q(dispositivo_atualizador_id=d.pk))
 

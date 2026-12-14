@@ -248,3 +248,23 @@ def test_chave_no_bloco_depois_de_e_entre_vizinhos_adjacentes(bloco):
     chave = bloco.chave_no_bloco(depois_de=a.pk)
     assert k(1000) < chave < k(1001)
     assert bloco.chave_no_bloco(depois_de=b.pk) == k(1002)
+
+
+@pytest.mark.django_db(transaction=False)
+def test_exibicao_do_bloco_desempata_por_pk(bloco):
+    """Blocos antigos têm empates herdados: a tela deve mostrá-los na mesma
+    ordem em que ordenar_bloco_alteracao os gravará (por pk)."""
+    from sapl.compilacao.templatetags.compilacao_filters import \
+        get_bloco_atualizador
+
+    a = _filho(bloco, k(1000))
+    b = _filho(bloco, k(1000))
+    c = _filho(bloco, k(1000))
+    # Regravar a e b os põe no fim do heap: sem desempate, o banco tende a
+    # devolvê-los depois de c.
+    for d in (a, b):
+        Dispositivo.objects.filter(pk=d.pk).update(rotulo='x')
+
+    esperado = [a.pk, b.pk, c.pk]
+    assert _ordem_no_bloco(bloco) == esperado
+    assert [d.pk for d in get_bloco_atualizador(bloco.pk)] == esperado
