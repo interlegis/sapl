@@ -1,4 +1,5 @@
 import os
+import re
 
 from django.db import migrations, models
 
@@ -14,29 +15,29 @@ from django.db import migrations, models
 # O AlterField do Django não pode tocar o banco: geraria USING ordem::varchar,
 # e '10000' < '2000'.
 #
-# A migração roda no boot do pod (start.sh). O ALTER reescreve a tabela e
-# reconstrói os 14 índices sob ACCESS EXCLUSIVE; o custo é proporcional ao heap
-# (o maior tenant tem ~1 GB). O statement_timeout faz o próprio PostgreSQL
-# abortar antes que o liveness probe mate o container: sem ele, o backend
-# seguiria reescrevendo com o lock tomado e o migrate do pod reiniciado ficaria
-# preso atrás dele. Num tenant que estoure o limite, rodar o migrate
+# O ALTER reescreve a tabela e reconstrói os índices sob ACCESS EXCLUSIVE; o
+# custo cresce com o tamanho da tabela. Em instalações que rodam o migrate na
+# inicialização do container (start.sh), o statement_timeout faz o PostgreSQL
+# abortar antes que o container seja reiniciado com o ALTER ainda em curso:
+# sem ele, o backend seguiria reescrevendo com o lock tomado e o migrate
+# seguinte ficaria preso atrás dele. Se o limite estourar, rodar o migrate
 # manualmente com SAPL_ORDEM_STATEMENT_TIMEOUT maior (ex.: '0', sem limite).
 STATEMENT_TIMEOUT = os.environ.get('SAPL_ORDEM_STATEMENT_TIMEOUT', '120s')
+if not re.fullmatch(r'\d+(ms|s|min|h)?', STATEMENT_TIMEOUT):
+    raise ValueError(
+        'SAPL_ORDEM_STATEMENT_TIMEOUT inválido: %r (ex.: 120s, 5min, 0)'
+        % STATEMENT_TIMEOUT)
 
+_DIGITOS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
+
+# LANGUAGE sql sem laço, para o PostgreSQL embutir a função no ALTER.
 CREATE_FUNCTION_SQL = """
 CREATE OR REPLACE FUNCTION sapl_ordem_key(n bigint) RETURNS text
-LANGUAGE plpgsql IMMUTABLE STRICT AS $$
-DECLARE
-  digits CONSTANT text :=
-    '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
-  s text := '';
-BEGIN
-  FOR i IN 1..6 LOOP
-    s := substr(digits, (n % 62)::int + 1, 1) || s;
-    n := n / 62;
-  END LOOP;
-  RETURN 'f' || s;
-END $$;
+LANGUAGE sql IMMUTABLE STRICT AS $$
+SELECT 'f'
+""" + ''.join(
+    "  || substr('%s', (n / %d %% 62)::int + 1, 1)\n" % (_DIGITOS, 62 ** i)
+    for i in range(5, -1, -1)) + """$$;
 """
 
 DROP_FUNCTION_SQL = 'DROP FUNCTION IF EXISTS sapl_ordem_key(bigint);'
