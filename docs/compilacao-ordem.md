@@ -21,10 +21,9 @@ Em `/api/compilacao/dispositivo/`, `ordem` e `ordem_bloco_atualizador` agora
 são strings e ficam somente leitura. Um dispositivo criado pela API vai para o
 fim do texto.
 
-Os filtros de intervalo (`ordem__gt`, `ordem__gte`, `ordem__lt`,
-`ordem__lte`) passam a recusar números com 400: comparado como texto, um número
-daria resultado errado sem erro. Eles aceitam o valor de `ordem` de um
-dispositivo:
+Os filtros de intervalo dos dois campos (`__gt`, `__gte`, `__lt`, `__lte`)
+passam a recusar números com 400: comparado como texto, um número daria
+resultado errado sem erro. Eles aceitam o valor do campo em um dispositivo:
 
 | consulta                      | antes                  | agora                  |
 |-------------------------------|------------------------|------------------------|

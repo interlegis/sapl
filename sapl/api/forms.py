@@ -28,20 +28,30 @@ def _chave_de_ordem_nao_numerica(valor):
     # comparado como texto daria resultado errado sem erro.
     if re.fullmatch(r'\s*[+-]?[\d.,]+\s*', valor):
         raise ValidationError(
-            'ordem é uma chave de texto, não um número. Compare com o valor '
-            'de ordem de um dispositivo (ex.: f0000G8) ou ordene com '
-            'o=ordem.')
+            'ordem e ordem_bloco_atualizador são chaves de texto, não '
+            'números. Compare com o valor do campo em um dispositivo '
+            '(ex.: f0000G8) ou ordene com o=ordem.')
+
+
+def _filtro_de_chave(campo, lookup):
+    return CharFilter(field_name=campo, lookup_expr=lookup,
+                      validators=[_chave_de_ordem_nao_numerica])
 
 
 class DispositivoFilterSet(SaplFilterSetMixin):
-    ordem__gt = CharFilter(field_name='ordem', lookup_expr='gt',
-                           validators=[_chave_de_ordem_nao_numerica])
-    ordem__gte = CharFilter(field_name='ordem', lookup_expr='gte',
-                            validators=[_chave_de_ordem_nao_numerica])
-    ordem__lt = CharFilter(field_name='ordem', lookup_expr='lt',
-                           validators=[_chave_de_ordem_nao_numerica])
-    ordem__lte = CharFilter(field_name='ordem', lookup_expr='lte',
-                            validators=[_chave_de_ordem_nao_numerica])
+    ordem__gt = _filtro_de_chave('ordem', 'gt')
+    ordem__gte = _filtro_de_chave('ordem', 'gte')
+    ordem__lt = _filtro_de_chave('ordem', 'lt')
+    ordem__lte = _filtro_de_chave('ordem', 'lte')
+    ordem_bloco_atualizador__gt = _filtro_de_chave(
+        'ordem_bloco_atualizador', 'gt')
+    ordem_bloco_atualizador__gte = _filtro_de_chave(
+        'ordem_bloco_atualizador', 'gte')
+    ordem_bloco_atualizador__lt = _filtro_de_chave(
+        'ordem_bloco_atualizador', 'lt')
+    ordem_bloco_atualizador__lte = _filtro_de_chave(
+        'ordem_bloco_atualizador', 'lte')
+
 
 class AutorFilterSet(SaplFilterSetMixin):
     q = CharFilter(method='filter_q')
