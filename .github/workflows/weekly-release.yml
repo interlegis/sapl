@@ -1,0 +1,139 @@
+name: Weekly release
+
+on:
+  schedule:
+    # Mondays 11:00 UTC (08:00 BRT)
+    - cron: '0 11 * * 1'
+  workflow_dispatch:
+    inputs:
+      release_type:
+        description: 'Release type (rc = next release candidate, major = final version)'
+        type: choice
+        options:
+          - rc
+          - major
+        default: rc
+      force:
+        description: 'rc only: release even without new commits since the last release'
+        type: boolean
+        default: false
+      dry_run:
+        description: 'Only report what would be released'
+        type: boolean
+        default: false
+
+concurrency:
+  group: weekly-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.repository == 'interlegis/sapl'
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TYPE: ${{ inputs.release_type || 'rc' }}
+      FORCE: ${{ inputs.force || false }}
+      DRY_RUN: ${{ inputs.dry_run || false }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 3.1.x
+          fetch-depth: 0
+          fetch-tags: true
+          token: ${{ secrets.RELEASE_TOKEN }}
+
+      - name: Check for new commits since last release
+        id: gate
+        run: |
+          LAST_TAG=$(git describe --tags --abbrev=0 --match '[0-9]*')
+          COMMITS=$(git log "$LAST_TAG"..HEAD --format='%h %s' | grep -Ev '^[0-9a-f]+ Release:' || true)
+          COUNT=$(printf '%s' "$COMMITS" | grep -c . || true)
+
+          SHOULD_RELEASE=false
+          if [ "$RELEASE_TYPE" = major ] || [ "$FORCE" = true ] || [ "$COUNT" -gt 0 ]; then
+            SHOULD_RELEASE=true
+          fi
+
+          {
+            echo "### Release gate"
+            echo "- Type: \`$RELEASE_TYPE\`"
+            echo "- Last release: \`$LAST_TAG\`"
+            echo "- New commits: $COUNT"
+            echo "- Release: $SHOULD_RELEASE (dry run: $DRY_RUN)"
+            if [ "$COUNT" -gt 0 ]; then
+              echo
+              printf '%s\n' "$COMMITS" | sed 's/^/    /'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "last_tag=$LAST_TAG" >> "$GITHUB_OUTPUT"
+          echo "should_release=$SHOULD_RELEASE" >> "$GITHUB_OUTPUT"
+
+      - name: Install git-extras
+        if: steps.gate.outputs.should_release == 'true' && env.DRY_RUN != 'true'
+        run: sudo apt-get update -q && sudo apt-get install -y -q git-extras
+
+      - name: Run release.sh
+        if: steps.gate.outputs.should_release == 'true' && env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          ./release.sh "--$RELEASE_TYPE" --yes
+
+      - name: Collect release notes
+        id: notes
+        if: steps.gate.outputs.should_release == 'true' && env.DRY_RUN != 'true'
+        run: |
+          VERSION=$(git describe --tags --exact-match HEAD)
+          if [ "$VERSION" = '${{ steps.gate.outputs.last_tag }}' ]; then
+            echo "::error::No new release tag was created"
+            exit 1
+          fi
+          # Newest CHANGES.md section: everything before the second version header
+          awk '/^[0-9]+\.[0-9]+\.[0-9]+(-RC[0-9]+)? \/ / { n++ } n == 1' CHANGES.md > release_notes.md
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Released $VERSION"
+            echo
+            cat release_notes.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Notify Teams
+        if: steps.notes.outputs.version != ''
+        env:
+          TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          VERSION: ${{ steps.notes.outputs.version }}
+        run: |
+          if [ -z "$TEAMS_WEBHOOK_URL" ]; then
+            echo "::warning::TEAMS_WEBHOOK_URL not set, skipping notification"
+            exit 0
+          fi
+          URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$VERSION"
+          CHANGES=$(sed -n 's/^ *\* /- /p' release_notes.md)
+          [ -n "$CHANGES" ] || CHANGES='(sem alterações listadas)'
+
+          jq -n --arg version "$VERSION" --arg changes "$CHANGES" --arg url "$URL" '{
+            type: "message",
+            attachments: [{
+              contentType: "application/vnd.microsoft.card.adaptive",
+              contentUrl: null,
+              content: {
+                "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+                type: "AdaptiveCard",
+                version: "1.4",
+                body: [
+                  {type: "TextBlock", size: "Large", weight: "Bolder", text: ("Nova release do SAPL: " + $version)},
+                  {type: "TextBlock", wrap: true, text: $changes}
+                ],
+                actions: [{type: "Action.OpenUrl", title: "Ver no GitHub", url: $url}]
+              }
+            }]
+          }' > card.json
+
+          curl -fsS -H 'Content-Type: application/json' -d @card.json "$TEAMS_WEBHOOK_URL"
