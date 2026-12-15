@@ -53,12 +53,13 @@ from sapl.protocoloadm.models import (Anexado, Protocolo)
 from sapl.relatorios.views import (relatorio_estatisticas_acesso_normas)
 from sapl.sessao.models import (
     Bancada, SessaoPlenaria, restringe_sessoes_visiveis)
-from sapl.settings import EMAIL_SEND_USER, RATE_LIMITER_RATE
+from sapl.settings import EMAIL_SEND_USER
 from sapl.utils import (gerar_hash_arquivo, intervalos_tem_intersecao, mail_service_configured,
                         SEPARADOR_HASH_PROPOSICAO, show_results_filter_set, google_recaptcha_configured,
-                        get_client_ip, sapn_is_enabled, is_weak_password, ratelimit_ip,
+                        sapn_is_enabled, is_weak_password,
                         filter_url_sem_pagina, get_base_url,
                         EnderecoPublicoObrigatorioMixin)
+from sapl.middleware.ratelimit import smart_key, smart_rate
 from .forms import (AlterarSenhaForm, CasaLegislativaForm, ConfiguracoesAppForm, EstatisticasAcessoNormasForm)
 from .models import AppConfig, CasaLegislativa
 
@@ -74,8 +75,8 @@ class IndexView(TemplateView):
         return TemplateView.get(self, request, *args, **kwargs)
 
 
-@method_decorator(ratelimit(key=ratelimit_ip,
-                            rate=RATE_LIMITER_RATE,
+@method_decorator(ratelimit(key=smart_key,
+                            rate=smart_rate,
                             method=ratelimit.UNSAFE,
                             block=True),
                   name='dispatch')
@@ -1432,8 +1433,8 @@ class SaplSearchView(SearchView):
         return context
 
 
-@method_decorator(ratelimit(key=ratelimit_ip,
-                            rate=RATE_LIMITER_RATE,
+@method_decorator(ratelimit(key=smart_key,
+                            rate=smart_rate,
                             block=True),
                   name='dispatch')
 class PesquisarAuditLogView(PermissionRequiredMixin, FilterView):

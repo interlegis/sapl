@@ -25,7 +25,8 @@ from sapl.sessao.models import (ExpedienteMateria, OradorExpediente, OrdemDia,
                                 PresencaOrdemDia, RegistroVotacao,
                                 SessaoPlenaria, SessaoPlenariaPresenca,
                                 VotoParlamentar, RegistroLeitura)
-from sapl.utils import filiacao_data, get_client_ip, sort_lista_chave
+from sapl.middleware.ratelimit import get_client_ip
+from sapl.utils import filiacao_data, sort_lista_chave
 
 from .models import Cronometro
 
