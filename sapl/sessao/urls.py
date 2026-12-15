@@ -44,6 +44,9 @@ from sapl.sessao.views import (AdicionarVariasMateriasExpediente,
 
 from .apps import AppConfig
 
+from sapl.sessao.views_eleicao import (CandidaturaMesaCrud, EleicaoMesaCrud,
+                                       urlpatterns_eleicao)
+
 app_name = AppConfig.name
 
 
@@ -55,7 +58,9 @@ urlpatterns = [
                              MateriaOrdemDiaCrud.get_urls() +
                              OradorOrdemDiaCrud.get_urls() +
                              RetiradaPautaCrud.get_urls() +
-                             CorrespondenciaCrud.get_urls()
+                             CorrespondenciaCrud.get_urls() +
+                             EleicaoMesaCrud.get_urls() +
+                             CandidaturaMesaCrud.get_urls()
                              )),
 
 
@@ -227,4 +232,4 @@ urlpatterns = [
     url(r'^sessao/(?P<pk>\d+)/transf-mat-ordemdia$',
         TransferenciaMateriasOrdemDia.as_view(),
         name="transf_mat_ordemdia"),
-]
+] + urlpatterns_eleicao

@@ -22,6 +22,12 @@ rules_group_sessao = {
         (sessao.RetiradaPauta, __base__, __perms_publicas__),
         (sessao.RegistroLeitura, __base__, __perms_publicas__),
         (sessao.ConsideracoesFinais, __base__, __perms_publicas__),
-        (sessao.Correspondencia, __base__, __perms_publicas__)
+        (sessao.Correspondencia, __base__, __perms_publicas__),
+        (sessao.EleicaoMesa, __base__, __perms_publicas__),
+        (sessao.CandidaturaMesa, __base__, __perms_publicas__),
+        (sessao.IntegranteCandidaturaMesa, __base__, __perms_publicas__),
+        (sessao.RodadaMesa, __base__, __perms_publicas__),
+        (sessao.ResultadoRodadaMesa, __base__, __perms_publicas__),
+        (sessao.VotoEleicaoMesa, __base__, __perms_publicas__),
     ]
 }

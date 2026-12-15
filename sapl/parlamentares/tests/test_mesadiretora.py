@@ -995,11 +995,12 @@ def _migrar(alvo):
     return MigrationExecutor(connection).loader.project_state(alvo).apps
 
 
-def _folhas_parlamentares():
+def _todas_as_folhas():
+    # Voltar parlamentares desfaz também as migrations de outros apps que
+    # dependem das posteriores; reaplicar só as de parlamentares as perderia.
     from django.db import connection
     from django.db.migrations.loader import MigrationLoader
-    return [n for n in MigrationLoader(connection).graph.leaf_nodes()
-            if n[0] == 'parlamentares']
+    return MigrationLoader(connection).graph.leaf_nodes()
 
 
 @pytest.fixture
@@ -1012,7 +1013,7 @@ def estado_antigo():
     serialized_rollback o flush do teardown dispara os post_migrate do SAPL,
     que falham ao recriar permissões (vale para qualquer teste transacional).
     """
-    ultima = _folhas_parlamentares()
+    ultima = _todas_as_folhas()
     try:
         yield _migrar(ANTES_DA_MESA)
     finally:

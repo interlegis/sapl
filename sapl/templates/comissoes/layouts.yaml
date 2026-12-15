@@ -70,3 +70,15 @@ DocumentoAcessorioEdit:
   - autor arquivo
   - indexacao
   - ementa
+
+EleicaoComissao:
+  {% trans 'Eleição da comissão' %}:
+  - titulo:8 situacao:4
+  - modalidade:4 tipo_votacao:4 permite_mais_de_um_cargo:4
+  - maioria_exigida:6 criterio_desempate:6
+  - data_inicio_mandato:4 data_fim_mandato:4 data_proclamacao:4
+  - observacao
+
+CandidaturaComissao:
+  {% trans 'Candidatura' %}:
+  - numero:2 nome:4 cargo:3 parlamentar:3

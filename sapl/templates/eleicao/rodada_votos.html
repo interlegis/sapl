@@ -1,0 +1,35 @@
+{% extends "eleicao/rodada_form.html" %}
+{% load i18n %}
+
+{% block base_content %}
+  <div class="context-actions clearfix">
+    <div class="actions btn-group btn-group-sm" role="group">
+      <a href="{{ url_eleicao }}" class="btn btn-outline-primary">{% trans 'Voltar para a eleição' %}</a>
+      <a href="{{ url_atualizar }}" class="btn btn-outline-primary">{% trans 'Atualizar' %}</a>
+    </div>
+  </div>
+  <p class="text-muted">
+    {% trans 'Os votos dos tablets aparecem aqui. Mude só o que precisar lançar ou corrigir: os demais ficam como estão.' %}
+  </p>
+  <p>{% trans 'Concorrem' %}: {% for c in rodada.participantes %}{{ c }}{% if not forloop.last %}; {% endif %}{% endfor %}</p>
+  <form method="post" id="form-votos">
+    {% csrf_token %}
+    {% if form.non_field_errors %}
+      <div class="alert alert-danger">{{ form.non_field_errors }}</div>
+    {% endif %}
+    <table class="table table-striped">
+      <thead><tr><th>{% trans 'Parlamentar' %}</th><th>{% trans 'Voto' %}</th></tr></thead>
+      <tbody>
+        {% for parlamentar, campo in form.campos %}
+          <tr>
+            <td><label for="{{ campo.id_for_label }}">{{ parlamentar.nome_parlamentar }}</label></td>
+            <td>{{ campo }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="2">{% trans 'Nenhum parlamentar apto a votar. Confira a presença na sessão.' %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <input type="submit" value="{% trans 'Gravar votos' %}" class="btn btn-primary float-right">
+  </form>
+{% endblock base_content %}

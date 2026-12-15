@@ -68,6 +68,50 @@
 
       </br>
       </br>
+      {% if eleicao_rodada %}
+      <h2>
+        <font color="white">
+          <p align="center" style="font-family:Verdana">Voto:
+            <font color="#f0ad4e" id="voto-eleicao">{{ voto_parlamentar|default:'' }}</font>
+          </p>
+        </font>
+      </h2>
+      {% if status_message %}
+        <p align="center" style="font-family:Verdana">
+          <font color="#8fbfe0">{{status_message}}</font>
+        </p>
+      {% endif %}
+      </br>
+      <h2><font color="#459170"><p align="center" style="font-family:Verdana">{{ eleicao.titulo }}</p></font></h2>
+      <h3><font color="white"><p align="center" style="font-family:Verdana">{{ eleicao_rodada.descricao }}</p></font></h3>
+      <br />
+      <form method='POST' id="form-voto-eleicao">
+        {% csrf_token %}
+          <div class="row" align="center">
+            <div class="col-md-12" id="votos-eleicao">
+              {% for c in candidaturas %}
+                <div class="d-inline-block m-2 align-top">
+                  <button type="submit" name="voto_eleicao" value="{{ c.pk }}" class="btn btn-lg btn-success candidatura">{{ c }}</button>
+                  {% for i in c.integrantes.all %}
+                    <br><font color="#eaeaea" size="2">{{ i.cargo }}: {{ i.parlamentar.nome_parlamentar }}</font>
+                  {% endfor %}
+                </div>
+              {% endfor %}
+              <div class="d-inline-block m-2 align-top">
+                <button type="submit" name="voto_eleicao" value="branco" class="btn btn-lg btn-secondary" id="voto-branco">Em branco</button>
+              </div>
+            </div>
+          </div>
+          </br>
+          </br>
+          <center><table style="width:30%">
+            <tr>
+                <td style="text-align:center"><button type="button" class="btn btn-lg btn-primary" onclick="javascript:window.location.reload(true)">Atualizar</button></td>
+                <td style="text-align:center"><button type="button" class="btn btn-lg btn-secondary" onclick="javascript:window.close()">Sair</button></td>
+            </tr>
+          </table></center>
+      </form>
+      {% else %}
       <h2>
         <font color="white">
           <p align="center" style="font-family:Verdana">Voto:
@@ -117,6 +161,7 @@
             </tr>
           </table></center>
       </form>
+      {% endif %}
     </div>
     {% else %}
       <div id="blocoerro" style="display:block">
@@ -210,6 +255,7 @@
   (function() {
     var estadoAtual = {
       materiaId: "{% if materia %}{{ materia.id }}{% endif %}",
+      rodadaId: "{% if eleicao_rodada %}{{ eleicao_rodada.id }}{% endif %}",
       errorMessage: "{{ error_message|default:''|escapejs }}",
       statusMessage: "{{ status_message|default:''|escapejs }}",
       votoParlamentar: "{{ voto_parlamentar|default:''|escapejs }}"
@@ -231,11 +277,13 @@
         .then(function(data) {
           var novo = {
             materiaId: data.materia_id ? String(data.materia_id) : "",
+            rodadaId: data.rodada_id ? String(data.rodada_id) : "",
             errorMessage: data.error_message || "",
             statusMessage: data.status_message || "",
             votoParlamentar: data.voto_parlamentar || ""
           };
           if (novo.materiaId !== estadoAtual.materiaId ||
+              novo.rodadaId !== estadoAtual.rodadaId ||
               novo.errorMessage !== estadoAtual.errorMessage ||
               novo.statusMessage !== estadoAtual.statusMessage ||
               novo.votoParlamentar !== estadoAtual.votoParlamentar) {

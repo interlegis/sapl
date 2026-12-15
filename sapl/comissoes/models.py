@@ -1,9 +1,17 @@
-from django.db import models
+from django.core.exceptions import ValidationError
+from django.db import models, transaction
+from django.db.models import Q
+from django.utils import timezone
 from django.utils.translation import ugettext_lazy as _
 from model_utils import Choices
 
 from sapl.base.models import Autor
-from sapl.parlamentares.models import Parlamentar
+from sapl.eleicao.models import (SITUACAO_CHOICES, AbstractCandidatura,
+                                 AbstractEleicao,
+                                 AbstractIntegranteCandidatura,
+                                 AbstractResultadoRodada, AbstractRodada,
+                                 AbstractVotoEleicao)
+from sapl.parlamentares.models import Legislatura, Parlamentar
 from sapl.utils import (YES_NO_CHOICES, SaplGenericRelation,
                         restringe_tipos_de_arquivo_txt, texto_upload_path,
                         OverwriteStorage)
@@ -371,3 +379,207 @@ class DocumentoAcessorio(models.Model):
                                  force_update=force_update,
                                  using=using,
                                  update_fields=update_fields)
+
+
+# =============================================================================
+# Eleição dos cargos da comissão (Presidente, Vice etc.), numa reunião. As
+# classes abstratas e a apuração estão em sapl.eleicao.
+
+class EleicaoComissao(AbstractEleicao):
+    reuniao = models.ForeignKey(
+        Reuniao, on_delete=models.CASCADE,
+        related_name='eleicaocomissao_set', verbose_name=_('Reunião'))
+
+    cargo_model = CargoComissao
+
+    class Meta(AbstractEleicao.Meta):
+        verbose_name = _('Eleição da comissão')
+        verbose_name_plural = _('Eleições da comissão')
+
+    @property
+    def data_referencia(self):
+        return self.reuniao.data
+
+    @property
+    def legislatura(self):
+        data = self.data_referencia
+        return Legislatura.objects.filter(
+            data_inicio__lte=data, data_fim__gte=data).first()
+
+    def composicao(self):
+        """A composição da comissão no período da reunião."""
+        reuniao = self.reuniao
+        qs = Composicao.objects.filter(comissao=reuniao.comissao)
+        if reuniao.periodo_id:
+            composicao = qs.filter(periodo=reuniao.periodo).first()
+            if composicao:
+                return composicao
+        return qs.filter(periodo__data_inicio__lte=reuniao.data).filter(
+            Q(periodo__data_fim__isnull=True) |
+            Q(periodo__data_fim__gte=reuniao.data)
+        ).order_by('-periodo__data_inicio').first()
+
+    def participacoes(self):
+        composicao = self.composicao()
+        if composicao is None:
+            return Participacao.objects.none()
+        return composicao.participacao_set.filter(
+            Q(data_desligamento__isnull=True) |
+            Q(data_desligamento__gte=self.data_referencia)
+        ).select_related('parlamentar', 'cargo')
+
+    def parlamentares_aptos(self):
+        """Quem compõe a comissão no período."""
+        return Parlamentar.objects.filter(
+            pk__in=self.participacoes().values('parlamentar')
+        ).order_by('nome_parlamentar')
+
+    def votantes_aptos(self):
+        """
+        Os titulares da comissão. Se a composição não marca titulares,
+        votam todos os membros. A reunião não registra presença.
+        """
+        participacoes = self.participacoes()
+        titulares = participacoes.filter(titular=True)
+        base = titulares if titulares.exists() else participacoes
+        return Parlamentar.objects.filter(
+            pk__in=base.values('parlamentar')).order_by('nome_parlamentar')
+
+    def numero_membros(self):
+        return self.votantes_aptos().count()
+
+    def votacao_aberta_no_local(self):
+        if RodadaComissao.objects.filter(eleicao__reuniao=self.reuniao,
+                                         aberta=True).exists():
+            return _('Já há um escrutínio aberto nesta reunião.')
+        return ''
+
+    def bloquear_local(self):
+        Reuniao.objects.select_for_update().get(pk=self.reuniao_id)
+
+    def proclamar(self):
+        """
+        Grava os cargos eleitos na composição da comissão. Num cargo único
+        já ocupado, quem o ocupava passa ao cargo anterior do eleito.
+        """
+        with transaction.atomic():
+            eleicao = EleicaoComissao.objects.select_for_update().get(
+                pk=self.pk)
+            if not eleicao.pode_proclamar():
+                raise ValidationError(_(
+                    'A eleição ainda não pode ser proclamada: falta eleger '
+                    'algum cargo, há rodada aberta ou ela já foi '
+                    'proclamada.'))
+            participacoes = {p.parlamentar_id: p
+                             for p in eleicao.participacoes()}
+            for cargo, parlamentar in eleicao.composicao_eleita():
+                participacao = participacoes.get(parlamentar.pk)
+                if participacao is None:
+                    raise ValidationError(_(
+                        '%(parlamentar)s não faz parte da composição da '
+                        'comissão.') % {'parlamentar': parlamentar})
+                if cargo.unico:
+                    for outra in participacoes.values():
+                        if (outra.pk != participacao.pk and
+                                outra.cargo_id == cargo.pk):
+                            outra.cargo = participacao.cargo
+                            outra.save()
+                participacao.cargo = cargo
+                participacao.save()
+            eleicao.situacao = SITUACAO_CHOICES.proclamada
+            eleicao.data_proclamacao = timezone.now()
+            eleicao.save()
+
+
+class CandidaturaComissao(AbstractCandidatura):
+    eleicao = models.ForeignKey(
+        EleicaoComissao, on_delete=models.CASCADE,
+        related_name='candidaturas', verbose_name=_('Eleição'))
+    cargo = models.ForeignKey(
+        CargoComissao, on_delete=models.PROTECT, null=True, blank=True,
+        verbose_name=_('Cargo'))
+
+    class Meta(AbstractCandidatura.Meta):
+        verbose_name = _('Candidatura em comissão')
+        verbose_name_plural = _('Candidaturas em comissão')
+        constraints = [
+            models.UniqueConstraint(
+                fields=['eleicao', 'numero'],
+                name='comissoes_candidaturacomissao_unique_numero'),
+        ]
+
+
+class IntegranteCandidaturaComissao(AbstractIntegranteCandidatura):
+    candidatura = models.ForeignKey(
+        CandidaturaComissao, on_delete=models.CASCADE,
+        related_name='integrantes', verbose_name=_('Chapa'))
+    cargo = models.ForeignKey(
+        CargoComissao, on_delete=models.PROTECT, verbose_name=_('Cargo'))
+
+    class Meta(AbstractIntegranteCandidatura.Meta):
+        verbose_name = _('Integrante de chapa em comissão')
+        verbose_name_plural = _('Integrantes de chapa em comissão')
+        constraints = [
+            models.UniqueConstraint(
+                fields=['candidatura', 'parlamentar'],
+                name='comissoes_integrantecandidatura_unique_parlamentar'),
+        ]
+
+
+class RodadaComissao(AbstractRodada):
+    eleicao = models.ForeignKey(
+        EleicaoComissao, on_delete=models.CASCADE, related_name='rodadas',
+        verbose_name=_('Eleição'))
+    cargo = models.ForeignKey(
+        CargoComissao, on_delete=models.PROTECT, null=True, blank=True,
+        verbose_name=_('Cargo'))
+    vencedora = models.ForeignKey(
+        CandidaturaComissao, on_delete=models.SET_NULL, null=True,
+        blank=True, related_name='rodadas_vencidas',
+        verbose_name=_('Vencedora'))
+
+    class Meta(AbstractRodada.Meta):
+        verbose_name = _('Escrutínio da eleição da comissão')
+        verbose_name_plural = _('Escrutínios da eleição da comissão')
+        constraints = [
+            models.UniqueConstraint(
+                fields=['eleicao'], condition=Q(aberta=True),
+                name='comissoes_rodadacomissao_unique_aberta'),
+        ]
+
+
+class ResultadoRodadaComissao(AbstractResultadoRodada):
+    rodada = models.ForeignKey(
+        RodadaComissao, on_delete=models.CASCADE,
+        related_name='resultados', verbose_name=_('Escrutínio'))
+    candidatura = models.ForeignKey(
+        CandidaturaComissao, on_delete=models.CASCADE,
+        related_name='resultados', verbose_name=_('Candidatura'))
+
+    class Meta(AbstractResultadoRodada.Meta):
+        verbose_name = _('Resultado de escrutínio da comissão')
+        verbose_name_plural = _('Resultados de escrutínio da comissão')
+        constraints = [
+            models.UniqueConstraint(
+                fields=['rodada', 'candidatura'],
+                name='comissoes_resultadorodada_unique_candidatura'),
+        ]
+
+
+class VotoEleicaoComissao(AbstractVotoEleicao):
+    rodada = models.ForeignKey(
+        RodadaComissao, on_delete=models.CASCADE, related_name='votos',
+        verbose_name=_('Escrutínio'))
+    candidatura = models.ForeignKey(
+        CandidaturaComissao, on_delete=models.CASCADE, null=True,
+        blank=True, related_name='votos', verbose_name=_('Candidatura'),
+        help_text=_('Vazia quando o voto é em branco.'))
+
+    class Meta(AbstractVotoEleicao.Meta):
+        verbose_name = _('Voto na eleição da comissão')
+        verbose_name_plural = _('Votos na eleição da comissão')
+        constraints = [
+            models.UniqueConstraint(
+                fields=['rodada', 'parlamentar'],
+                name='comissoes_votoeleicaocomissao_unique_parlamentar'),
+        ]

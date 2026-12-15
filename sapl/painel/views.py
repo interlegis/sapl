@@ -25,6 +25,9 @@ from sapl.sessao.models import (ExpedienteMateria, OradorExpediente, OrdemDia,
                                 PresencaOrdemDia, RegistroVotacao,
                                 SessaoPlenaria, SessaoPlenariaPresenca,
                                 VotoParlamentar, RegistroLeitura)
+from sapl.sessao.views_eleicao import (contexto_tablet, dados_eleicao_painel,
+                                       rodada_do_tablet, rodada_no_painel,
+                                       votar_pelo_tablet)
 from sapl.utils import filiacao_data, get_client_ip, sort_lista_chave
 
 from .models import Cronometro
@@ -219,6 +222,14 @@ def can_vote(context, context_vars, request):
     return context, context_vars
 
 
+def _votante_do_usuario(request):
+    votante = Votante.objects.filter(user=request.user).select_related(
+        'parlamentar').first()
+    if votante is None:
+        raise PermissionDenied
+    return votante
+
+
 def _resolve_votante_context(request):
     """
     Resolve o estado atual de votação para o Votante autenticado — usado
@@ -250,10 +261,23 @@ def votante_status(request):
     permissão do módulo painel (check_permission), que uma conta só-Votante
     não necessariamente tem.
     """
+    rodada = rodada_do_tablet()
+    if rodada is not None:
+        votante = _votante_do_usuario(request)
+        context = contexto_tablet(rodada, votante.parlamentar)
+        return JsonResponse({
+            'materia_id': None,
+            'rodada_id': rodada.id,
+            'error_message': context.get('error_message'),
+            'status_message': context.get('status_message'),
+            'voto_parlamentar': context.get('voto_parlamentar'),
+        })
+
     context, context_vars = _resolve_votante_context(request)
     materia = context.get('materia')
     return JsonResponse({
         'materia_id': materia.id if materia else None,
+        'rodada_id': None,
         'error_message': context.get('error_message'),
         'status_message': context.get('status_message'),
         'voto_parlamentar': context.get('voto_parlamentar'),
@@ -268,6 +292,21 @@ def votante_view(request):
     username = request.user.username
 
     template_name = 'painel/voto_individual.html'
+
+    # Escrutínio nominal da eleição da Mesa aberto: o tablet mostra as
+    # candidaturas no lugar de Sim, Não e Abstenção.
+    rodada = rodada_do_tablet()
+    if rodada is not None:
+        votante = _votante_do_usuario(request)
+        if request.method == 'POST':
+            erro = votar_pelo_tablet(request, rodada, votante.parlamentar)
+            if erro:
+                messages.error(request, erro)
+            return HttpResponseRedirect(reverse('sapl.painel:voto_individual'))
+        context = {'head_title': str(_('Votação Individual'))}
+        context.update(contexto_tablet(rodada, votante.parlamentar))
+        return render(request, template_name, context)
+
     context, context_vars = _resolve_votante_context(request)
 
     # Salva o voto
@@ -594,6 +633,14 @@ def get_dados_painel(request, pk):
         'mostrar_voto': app_config.mostrar_voto
     }
 
+    # Escrutínio aberto da eleição da Mesa: não convive com matéria em
+    # votação, e o painel mostra a eleição.
+    rodada = rodada_no_painel(sessao)
+    if rodada is not None and rodada.aberta:
+        return JsonResponse(dados_eleicao_painel(
+            get_presentes(pk, response, None), rodada,
+            app_config.mostrar_voto))
+
     ordem_dia = get_materia_aberta(pk)
     expediente = get_materia_expediente_aberta(pk)
 
@@ -638,6 +685,15 @@ def get_dados_painel(request, pk):
             (not ultimo_timestamp and last_expediente_leitura):
         ordem_expediente = last_expediente_leitura.expediente
         ultimo_timestamp = last_expediente_leitura.data_hora
+
+    # O último escrutínio encerrado aparece se for mais recente que a
+    # última matéria votada ou lida.
+    if rodada is not None and (
+            ultimo_timestamp is None or
+            rodada.data_hora_encerramento > ultimo_timestamp):
+        return JsonResponse(dados_eleicao_painel(
+            get_presentes(pk, response, None), rodada,
+            app_config.mostrar_voto))
 
     if ordem_expediente:
         return JsonResponse(get_votos(

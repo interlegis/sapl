@@ -483,7 +483,9 @@ def principal(rodape_dic, imagem, inf_basicas_dic, cont_mult_dic, lst_mesa, lst_
         'oradores_o_d': oradores_ordemdia(lst_oradores_ordemdia),
         'oradores_expli': oradores(lst_oradores),
         'ocorr_sessao': ocorrencias(lst_ocorrencias),
-        'cons_finais': consideracoes(lst_consideracoes)
+        'cons_finais': consideracoes(lst_consideracoes),
+        # A eleição da Mesa não entra no PDF antigo.
+        'eleicao_mesa': ''
     }
     
     if ordenacao:
@@ -504,6 +506,7 @@ def principal(rodape_dic, imagem, inf_basicas_dic, cont_mult_dic, lst_mesa, lst_
             tmp += dict_ord_template[ordenacao.decimo_quarto]
             tmp += dict_ord_template[ordenacao.decimo_quinto]
             tmp += dict_ord_template[ordenacao.decimo_sexto]
+            tmp += dict_ord_template[ordenacao.decimo_setimo]
         except KeyError as e:
             logger.error("KeyError: " + str(e) + ". Erro ao tentar utilizar "
                               "configuração de ordenação. Utilizando ordenação padrão.")

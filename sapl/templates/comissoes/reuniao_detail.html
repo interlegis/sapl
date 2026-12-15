@@ -56,4 +56,24 @@
         {% endif %}
     {% endif %}
     <br /><br />
+    {% if eleicao_ativa %}
+        <h2 class="legend">{% trans 'Eleições dos cargos da comissão' %}</h2>
+        {% if eleicoes %}
+            <table class="table table-striped table-hover" id="eleicoes-comissao">
+                <thead><tr><th>{% trans 'Eleição' %}</th><th>{% trans 'Situação' %}</th></tr></thead>
+                <tbody>
+                    {% for e in eleicoes %}
+                        <tr>
+                            <td><a href="{% url 'sapl.comissoes:eleicaocomissao_detail' e.pk %}">{{ e.titulo }}</a></td>
+                            <td>{{ e.get_situacao_display }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% endif %}
+        {% if perms.comissoes.add_eleicaocomissao %}
+            <a href="{% url 'sapl.comissoes:eleicaocomissao_create' reuniao_pk %}" class="btn btn-outline-primary" id="nova-eleicao-comissao">{% trans 'Nova eleição' %}</a>
+        {% endif %}
+        <br /><br />
+    {% endif %}
 {% endblock detail_content %}

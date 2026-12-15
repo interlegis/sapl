@@ -48,6 +48,8 @@ from sapl.sessao.apps import AppConfig
 from sapl.sessao.forms import ExpedienteMateriaForm, OrdemDiaForm, OrdemExpedienteLeituraForm, \
     CorrespondenciaForm, CorrespondenciaEmLoteFilterSet
 from sapl.sessao.models import Correspondencia
+from sapl.eleicao.views import eleicao_ativa
+from sapl.sessao.views_eleicao import get_eleicoes_mesa
 from sapl.settings import TIME_ZONE, RATE_LIMITER_RATE
 from sapl.utils import show_results_filter_set, remover_acentos, get_client_ip, \
     filter_url_sem_pagina, \
@@ -67,7 +69,8 @@ from .models import (Bancada, CargoBancada, CargoMesa,
                      SessaoPlenaria, SessaoPlenariaPresenca, TipoExpediente,
                      TipoResultadoVotacao, TipoSessaoPlenaria, VotoParlamentar, TipoRetiradaPauta,
                      RetiradaPauta, TipoJustificativa, JustificativaAusencia, OradorOrdemDia,
-                     ORDENACAO_RESUMO, RegistroLeitura, restringe_sessoes_visiveis)
+                     ORDENACAO_RESUMO, RegistroLeitura, RodadaMesa,
+                     restringe_sessoes_visiveis)
 
 TipoSessaoCrud = CrudAux.build(TipoSessaoPlenaria, 'tipo_sessao_plenaria')
 TipoJustificativaCrud = CrudAux.build(TipoJustificativa, 'tipo_justificativa')
@@ -169,6 +172,25 @@ def verifica_votacoes_abertas(request, mensagens):
     return True
 
 
+def verifica_escrutinio_aberto(request):
+    """
+    Não abre votação de matéria com um escrutínio da eleição da Mesa aberto:
+    os tablets e o painel mostram uma votação por vez. Com o switch
+    desligado, o painel e os tablets ignoram a eleição, e aqui também.
+    """
+    if not eleicao_ativa():
+        return True
+    rodada = RodadaMesa.objects.filter(aberta=True).select_related(
+        'eleicao__sessao_plenaria').first()
+    if rodada is None:
+        return True
+    messages.add_message(request, messages.ERROR, _(
+        'Há um escrutínio da eleição da Mesa aberto na %(sessao)s. Encerre-o '
+        'antes de abrir a votação.') % {
+        'sessao': rodada.eleicao.sessao_plenaria})
+    return False
+
+
 def verifica_sessao_iniciada(request, spk, is_leitura=False):
     logger = logging.getLogger(__name__)
     sessao = SessaoPlenaria.objects.get(id=spk)
@@ -232,7 +254,8 @@ def abrir_votacao(request, pk, spk):
             # OUTRAS matérias concorrentes, e sua mensagem ("já existem
             # votações abertas... foram fechadas") não faz sentido quando a
             # única "conflitante" é ela mesma.
-            if (verifica_presenca(request, presenca_model, spk, is_leitura) and
+            if (verifica_escrutinio_aberto(request) and
+                    verifica_presenca(request, presenca_model, spk, is_leitura) and
                     (ja_aberta or verifica_votacoes_abertas(request, mensagens)) and
                     verifica_sessao_iniciada(request, spk, is_leitura)):
                 materia_votacao.votacao_aberta = True
@@ -1892,7 +1915,8 @@ class ResumoOrdenacaoView(PermissionRequiredMixin, FormView):
             'decimo_terceiro': self.get_tupla(ordenacao.decimo_terceiro),
             'decimo_quarto': self.get_tupla(ordenacao.decimo_quarto),
             'decimo_quinto': self.get_tupla(ordenacao.decimo_quinto),
-            'decimo_sexto': self.get_tupla(ordenacao.decimo_sexto)
+            'decimo_sexto': self.get_tupla(ordenacao.decimo_sexto),
+            'decimo_setimo': self.get_tupla(ordenacao.decimo_setimo)
         }
 
         return initial
@@ -2503,6 +2527,9 @@ class ResumoView(DetailView):
         # Consideracoes Finais da Sessão
         context.update(get_consideracoes_finais(self.object))
         # =====================================================================
+        # Eleição da Mesa
+        context.update(get_eleicoes_mesa(self.object))
+        # =====================================================================
         # Indica a ordem com a qual o template será renderizado
         dict_ord_template = {
             'cont_mult': 'conteudo_multimidia.html',
@@ -2520,7 +2547,8 @@ class ResumoView(DetailView):
             'oradores_o_d': 'oradores_ordemdia.html',
             'oradores_expli': 'oradores_explicacoes.html',
             'ocorr_sessao': 'ocorrencias_da_sessao.html',
-            'cons_finais': 'consideracoes_finais.html'
+            'cons_finais': 'consideracoes_finais.html',
+            'eleicao_mesa': 'eleicao_mesa.html'
         }
 
         ordenacao = ResumoOrdenacao.objects.get_or_create()[0]
@@ -2541,7 +2569,8 @@ class ResumoView(DetailView):
                 'decimo_terceiro_ordenacao': dict_ord_template[ordenacao.decimo_terceiro],
                 'decimo_quarto_ordenacao': dict_ord_template[ordenacao.decimo_quarto],
                 'decimo_quinto_ordenacao': dict_ord_template[ordenacao.decimo_quinto],
-                'decimo_sexto_ordenacao': dict_ord_template[ordenacao.decimo_sexto]
+                'decimo_sexto_ordenacao': dict_ord_template[ordenacao.decimo_sexto],
+                'decimo_setimo_ordenacao': dict_ord_template[ordenacao.decimo_setimo]
             })
         except KeyError as e:
             self.logger.error("KeyError: " + str(e) + ". Erro ao tentar utilizar "
@@ -2562,7 +2591,8 @@ class ResumoView(DetailView):
                 'decimo_terceiro_ordenacao': 'oradores_ordemdia.html',
                 'decimo_quarto_ordenacao': 'oradores_explicacoes.html',
                 'decimo_quinto_ordenacao': 'ocorrencias_da_sessao.html',
-                'decimo_sexto_ordenacao': 'consideracoes_finais.html'
+                'decimo_sexto_ordenacao': 'consideracoes_finais.html',
+                'decimo_setimo_ordenacao': 'eleicao_mesa.html'
             })
 
         sessao = context['object']

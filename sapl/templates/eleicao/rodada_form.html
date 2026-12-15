@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% load i18n crispy_forms_tags %}
+
+{% block base_content %}
+  <div class="context-actions clearfix">
+    <div class="actions btn-group btn-group-sm" role="group">
+      <a href="{{ url_eleicao }}" class="btn btn-outline-primary">{% trans 'Voltar para a eleição' %}</a>
+    </div>
+  </div>
+  {% block antes_do_form %}{% endblock %}
+  {% crispy form %}
+{% endblock base_content %}

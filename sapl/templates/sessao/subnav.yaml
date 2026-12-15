@@ -1,4 +1,4 @@
-{% load i18n common_tags %}
+{% load i18n common_tags waffle_tags %}
 
 - title: {% trans 'Abertura' %}
   children:
@@ -48,6 +48,11 @@
       url: presencaordemdia
     - title: {% trans 'Oradores da Ordem do Dia' %}
       url: oradorordemdia_list
+{% switch 'eleicao_mesa' %}
+    - title: {% trans 'Eleição da Mesa' %}
+      url: eleicaomesa_list
+      urls_extras: eleicaomesa_detail eleicaomesa_create eleicaomesa_edit eleicaomesa_delete
+{% endswitch %}
     - title: {% trans 'Votação em Bloco' %}
       url: votacao_bloco_ordemdia
       check_permission: sessao.add_sessaoplenaria

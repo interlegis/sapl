@@ -12,5 +12,12 @@ rules_group_comissoes = {
         (materia.Relatoria, __base__, __perms_publicas__),
         (comissoes.Reuniao, __base__, __perms_publicas__),
         (comissoes.DocumentoAcessorio, __base__, __perms_publicas__),
+        (comissoes.EleicaoComissao, __base__, __perms_publicas__),
+        (comissoes.CandidaturaComissao, __base__, __perms_publicas__),
+        (comissoes.IntegranteCandidaturaComissao, __base__,
+         __perms_publicas__),
+        (comissoes.RodadaComissao, __base__, __perms_publicas__),
+        (comissoes.ResultadoRodadaComissao, __base__, __perms_publicas__),
+        (comissoes.VotoEleicaoComissao, __base__, __perms_publicas__),
     ]
 }

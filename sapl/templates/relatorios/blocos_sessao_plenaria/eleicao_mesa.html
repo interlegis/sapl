@@ -1,0 +1,13 @@
+{% if eleicoes_mesa %}
+    <h2 class="gray-title">Eleição da Mesa</h2>
+    {% for e in eleicoes_mesa %}
+        <p><b>{{ e.eleicao.titulo }}</b></p>
+        {% for r in e.rodadas %}
+            <p><b>{{ r.descricao }}{% if r.aclamacao %} (aclamação){% endif %}:</b>
+            {% if not r.aclamacao %}{% for nome, votos in r.resultados %}{{ nome }}: {{ votos }}; {% endfor %}em branco: {{ r.brancos }}{% if e.eleicao.secreta %}; nulos: {{ r.nulos }}{% endif %}. {% endif %}{{ r.resultado }}</p>
+        {% endfor %}
+        {% for cargo, parlamentar in e.composicao %}
+            <p><b>{{ cargo }}:</b> {{ parlamentar.nome_parlamentar }}</p>
+        {% endfor %}
+    {% endfor %}
+{% endif %}

@@ -1,0 +1,17 @@
+{% if eleicoes_mesa %}
+<fieldset>
+  {% for e in eleicoes_mesa %}
+    <p align="justify">
+      <strong>{{ e.eleicao.titulo }}: </strong>
+      {% for r in e.rodadas %}
+        {{ r.descricao }}{% if r.aclamacao %}, por aclamação{% endif %}:
+        {% if not r.aclamacao %}{% for nome, votos in r.resultados %}{{ nome }}, {{ votos }} votos; {% endfor %}em branco, {{ r.brancos }}{% if e.eleicao.secreta %}; nulos, {{ r.nulos }}{% endif %}. {% endif %}{{ r.resultado }}
+      {% endfor %}
+      {% if e.composicao %}
+        {% if e.eleicao.proclamada %}Mesa proclamada:{% else %}Composição eleita:{% endif %}
+        {% for cargo, parlamentar in e.composicao %}{{ cargo }}, {{ parlamentar.nome_parlamentar }}{% if not forloop.last %}; {% else %}.{% endif %}{% endfor %}
+      {% endif %}
+    </p>
+  {% endfor %}
+</fieldset>
+{% endif %}

@@ -135,3 +135,15 @@ CorrespondenciaDetail:
   - numero_ordem:2 tipo:3 sessao_plenaria
   - documento|fk_urlify_for_detail
   - observacao
+EleicaoMesa:
+  {% trans 'Eleição da Mesa' %}:
+  - titulo:8 situacao:4
+  - modalidade:4 tipo_votacao:4 permite_mais_de_um_cargo:4
+  - maioria_exigida:6 criterio_desempate:6
+  - data_inicio_mandato:4 data_fim_mandato:4 data_proclamacao:4
+  - mesa_diretora
+  - observacao
+
+CandidaturaMesa:
+  {% trans 'Candidatura' %}:
+  - numero:2 nome:4 cargo:3 parlamentar:3
