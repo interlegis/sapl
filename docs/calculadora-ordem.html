@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calculadora de Ordem</title>
+<style>
+:root { --bg:#fbfaf8; --fg:#1d1d1b; --muted:#66645e; --border:#dedbd3; --panel:#f2f0eb; --accent:#1f6f5c;
+  --bad:#a63d2f; --code:#ece9e2; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#141413; --fg:#ecebe6; --muted:#a3a199;
+  --border:#34332f; --panel:#1d1c1a; --accent:#5fb49c; --bad:#e07a6a; --code:#26251f; } }
+:root[data-theme="dark"] { --bg:#141413; --fg:#ecebe6; --muted:#a3a199; --border:#34332f; --panel:#1d1c1a;
+  --accent:#5fb49c; --bad:#e07a6a; --code:#26251f; }
+* { box-sizing:border-box }
+body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 -apple-system,"Segoe UI",Helvetica,sans-serif }
+main { max-width:860px; margin:0 auto; padding:40px 16px 64px }
+h1 { font-size:26px; margin:0 0 4px } .sub { color:var(--muted); margin:0 0 28px }
+h2 { font-size:13px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:36px 0 10px }
+.grid { display:grid; grid-template-columns:1fr 1fr; gap:16px }
+@media (max-width:640px) { .grid { grid-template-columns:1fr } }
+.card { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:16px }
+label { display:block; font-weight:600; font-size:14px; margin-bottom:6px }
+input, textarea { width:100%; font:15px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--fg);
+  background:var(--bg); border:1px solid var(--border); border-radius:6px; padding:9px 10px }
+input:focus, textarea:focus { outline:2px solid var(--accent); outline-offset:-1px }
+.out { margin-top:12px; font:15px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace; word-break:break-all; min-height:1.5em }
+.out .big { font-size:20px; color:var(--accent); font-weight:600 }
+.err { color:var(--bad); font-family:-apple-system,"Segoe UI",sans-serif; font-size:14px }
+.note { color:var(--muted); font-size:13px; font-family:-apple-system,"Segoe UI",sans-serif; margin-top:6px }
+.parts span { padding:1px 4px; border-radius:4px }
+.p-head { background:color-mix(in srgb, var(--accent) 25%, transparent) }
+.p-int { background:var(--code) }
+.p-frac { background:color-mix(in srgb, #c98a1a 28%, transparent) }
+table { border-collapse:collapse; width:100%; font-size:14px }
+th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--border) }
+th { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em }
+td.m { font-family:ui-monospace,SFMono-Regular,Menlo,monospace }
+code { font:13px ui-monospace,SFMono-Regular,Menlo,monospace; background:var(--code); padding:1px 5px; border-radius:4px }
+textarea { min-height:140px; resize:vertical }
+</style>
+</head>
+<body>
+<main>
+<h1>Calculadora de ordem</h1>
+<p class="sub">Inteiro positivo ⇄ chave fracionária de <code>Dispositivo.ordem</code>, com a mesma codificação da
+migração 0020: <code>'f'</code> + 6 dígitos base 62 (<code>0-9A-Za-z</code>).</p>
+
+<div class="grid">
+  <div class="card">
+    <label for="inteiro">Inteiro → chave</label>
+    <input id="inteiro" inputmode="numeric" value="1000" autocomplete="off">
+    <div class="out" id="outChave"></div>
+  </div>
+  <div class="card">
+    <label for="chave">Chave → inteiro</label>
+    <input id="chave" value="f0000G8V" autocomplete="off" spellcheck="false">
+    <div class="out" id="outInteiro"></div>
+  </div>
+</div>
+
+<h2>Chave entre dois vizinhos</h2>
+<div class="card">
+  <div class="grid">
+    <div><label for="esq">Anterior (vazio = início do texto)</label>
+      <input id="esq" value="f0000G8" autocomplete="off" spellcheck="false"></div>
+    <div><label for="dir">Seguinte (vazio = fim do texto)</label>
+      <input id="dir" value="f0000G9" autocomplete="off" spellcheck="false"></div>
+  </div>
+  <div style="margin-top:12px; max-width:200px"><label for="qtd">Quantas chaves</label>
+    <input id="qtd" type="number" min="1" max="200" value="3"></div>
+  <p class="note">Mesmo algoritmo de <code>chave_entre</code> / <code>chaves_entre</code> em
+  <code>sapl/compilacao/ordem.py</code>: usa o próximo inteiro livre quando há lacuna; senão, o ponto médio da fração.</p>
+  <table style="margin-top:8px"><thead><tr><th>#</th><th>Chave</th><th>Valor</th></tr></thead>
+  <tbody id="outEntre"></tbody></table>
+</div>
+
+<h2>Vários de uma vez</h2>
+<div class="card">
+  <label for="lote">Um valor por linha (inteiros ou chaves, detectado automaticamente)</label>
+  <textarea id="lote" spellcheck="false">1000
+2000
+f0000G8V
+f0000WG</textarea>
+  <table style="margin-top:12px"><thead><tr><th>Entrada</th><th>Resultado</th><th>Observação</th></tr></thead>
+  <tbody id="outLote"></tbody></table>
+</div>
+
+<h2>Formato</h2>
+<p class="note" style="font-size:14px">
+<span class="parts"><span class="p-head">cabeça</span><span class="p-int">parte inteira</span><span class="p-frac">fração</span></span>
+— a cabeça <code>a</code>..<code>z</code> indica quantos dígitos tem a parte inteira (<code>a</code> = 1, …,
+<code>f</code> = 6). A fração, opcional, é lida como 0.d₁d₂… em base 62 e nunca termina em <code>0</code>.
+Chaves com cabeça <code>a</code>..<code>e</code> ordenam antes de <code>f000000</code> (inserções antes do primeiro
+dispositivo); nesse caso o valor mostrado é a posição relativa abaixo de 0.</p>
+</main>
+
+<script>
+const D = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+const HEADS = 'abcdefghijklmnopqrstuvwxyz';
+const W = 6, MAX = 62 ** W - 1;
+
+function paraChave(n) {
+  let s = '';
+  for (let i = 0; i < W; i++) { s = D[n % 62] + s; n = Math.floor(n / 62); }
+  return 'f' + s;
+}
+
+function parseInteiro(txt) {
+  const t = txt.trim().replace(/[._\s]/g, '');
+  if (!/^\d+$/.test(t)) throw new Error('não é um inteiro positivo');
+  const n = Number(t);
+  if (n > MAX) throw new Error(`fora do intervalo (máx. ${MAX.toLocaleString('pt-BR')})`);
+  return n;
+}
+
+function digitos(s) { let v = 0; for (const c of s) v = v * 62 + D.indexOf(c); return v; }
+
+function parseChave(k) {
+  k = k.trim();
+  if (!k) throw new Error('chave vazia');
+  const h = HEADS.indexOf(k[0]);
+  if (h < 0) throw new Error(`cabeça inválida: '${k[0]}'`);
+  const w = h + 2;
+  if (k.length < w) throw new Error(`a cabeça '${k[0]}' exige ${h + 1} dígito(s) inteiros`);
+  for (const c of k.slice(1)) if (D.indexOf(c) < 0) throw new Error(`caractere inválido: '${c}'`);
+  if (k === 'a0') throw new Error("'a0' não é uma chave válida");
+  const inteiro = k.slice(1, w), frac = k.slice(w);
+  if (frac.endsWith('0')) throw new Error('a fração não pode terminar em 0');
+  let f = 0;
+  for (let i = 0; i < frac.length; i++) f += D.indexOf(frac[i]) / 62 ** (i + 1);
+  // posição relativa: inteiros abaixo de 'f' contam para baixo a partir de 0
+  let base;
+  if (h === 5) base = digitos(inteiro);
+  else if (h < 5) {
+    let abaixo = 0;                      // quantos inteiros existem entre esta chave e f000000
+    for (let j = h + 1; j < 5; j++) abaixo += 62 ** (j + 1);
+    base = -(abaixo + (62 ** (h + 1) - digitos(inteiro)));
+  } else base = null;
+  return { head: k[0], inteiro, frac, f, base, valor: base === null ? null : base + f };
+}
+
+function fmt(n) {
+  if (Number.isInteger(n)) return n.toLocaleString('pt-BR');
+  return n.toLocaleString('pt-BR', { maximumFractionDigits: 8 });
+}
+
+function esc(s) { return s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
+
+function descreveChave(p) {
+  const partes = `<span class="parts"><span class="p-head">${p.head}</span><span class="p-int">${esc(p.inteiro)}</span>` +
+    (p.frac ? `<span class="p-frac">${esc(p.frac)}</span>` : '') + '</span>';
+  let nota;
+  if (p.valor === null) nota = `cabeça '${p.head}': ${p.inteiro.length} dígitos, acima de qualquer chave migrada`;
+  else if (p.head !== 'f') nota = 'antes de f000000 (inserida antes do primeiro dispositivo)';
+  else if (p.frac) nota = `entre ${fmt(p.base)} e ${fmt(p.base + 1)}: inserida sem inteiro livre na lacuna`;
+  else nota = 'inteiro exato';
+  return { partes, nota };
+}
+
+
+// --- porte de sapl/compilacao/ordem.py ---
+const ZERO = D[0], ULT = D[D.length - 1], MENOR = 'a0', INICIAL = 'f000000';
+const V = c => D.indexOf(c);
+
+function meio(a, b) {
+  if (b !== null && a >= b) throw new Error(`${a} >= ${b}`);
+  if (a.endsWith(ZERO) || (b && b.endsWith(ZERO))) throw new Error('zero à direita');
+  if (b) {
+    let n = 0;
+    while ((n < a.length ? a[n] : ZERO) === b[n]) n++;
+    if (n) return b.slice(0, n) + meio(a.slice(n), b.slice(n));
+  }
+  const da = a ? V(a[0]) : 0, db = b !== null ? V(b[0]) : D.length;
+  if (db - da > 1) return D[Math.floor((da + db + 1) / 2)];
+  if (b && b.length > 1) return b[0];
+  return D[da] + meio(a.slice(1), null);
+}
+const largura = h => { const i = HEADS.indexOf(h); if (i < 0) throw new Error(`cabeça inválida: '${h}'`); return i + 2; };
+function parteInteira(k) {
+  const n = largura(k[0]); if (n > k.length) throw new Error(`chave inválida: '${k}'`); return k.slice(0, n);
+}
+function validar(k) { parseChave(k); }
+function incrementar(x) {
+  const h = x[0]; let zeros = '';
+  for (let i = x.length - 1; i > 0; i--) {
+    const d = V(x[i]) + 1;
+    if (d === D.length) zeros = ZERO + zeros; else return h + x.slice(1, i) + D[d] + zeros;
+  }
+  const i = HEADS.indexOf(h); if (i === HEADS.length - 1) return null;
+  return HEADS[i + 1] + zeros + ZERO;
+}
+function decrementar(x) {
+  const h = x[0]; let max = '';
+  for (let i = x.length - 1; i > 0; i--) {
+    const d = V(x[i]) - 1;
+    if (d === -1) max = ULT + max; else return h + x.slice(1, i) + D[d] + max;
+  }
+  const i = HEADS.indexOf(h); if (i === 0) return null;
+  return HEADS[i - 1] + max.slice(1);
+}
+function chaveEntre(a, b) {
+  if (a !== null) validar(a);
+  if (b !== null) validar(b);
+  if (a !== null && b !== null && a >= b) throw new Error(`'${a}' >= '${b}'`);
+  if (a === null) {
+    if (b === null) return INICIAL;
+    const ib = parteInteira(b), fb = b.slice(ib.length);
+    if (ib === MENOR) return ib + meio('', fb);
+    if (ib < b) return ib;
+    const r = decrementar(ib);
+    return r === MENOR ? r + meio('', null) : r;
+  }
+  const ia = parteInteira(a), fa = a.slice(ia.length);
+  if (b === null) { const i = incrementar(ia); return i === null ? ia + meio(fa, null) : i; }
+  const ib = parteInteira(b), fb = b.slice(ib.length);
+  if (ia === ib) return ia + meio(fa, fb);
+  const i = incrementar(ia);
+  if (i === null) throw new Error('não é possível incrementar');
+  return i < b ? i : ia + meio(fa, null);
+}
+function chavesEntre(a, b, n) {
+  if (n === 0) return [];
+  if (n === 1) return [chaveEntre(a, b)];
+  if (b === null) { const r = [chaveEntre(a, null)]; for (let i = 1; i < n; i++) r.push(chaveEntre(r[r.length - 1], null)); return r; }
+  if (a === null) { const r = [chaveEntre(null, b)]; for (let i = 1; i < n; i++) r.push(chaveEntre(null, r[r.length - 1])); return r.reverse(); }
+  const m = Math.floor(n / 2), c = chaveEntre(a, b);
+  return [...chavesEntre(a, c, m), c, ...chavesEntre(c, b, n - m - 1)];
+}
+// aceita um inteiro no lugar de uma chave nos campos de vizinho
+const vizinho = t => { t = t.trim(); return !t ? null : /^[\d._]+$/.test(t) ? paraChave(parseInteiro(t)) : t; };
+
+function atualizaEntre() {
+  const o = $('outEntre');
+  try {
+    const n = Math.max(1, Math.min(200, parseInt($('qtd').value, 10) || 1));
+    o.innerHTML = chavesEntre(vizinho($('esq').value), vizinho($('dir').value), n).map((k, i) => {
+      const p = parseChave(k);
+      return `<tr><td>${i + 1}</td><td class="m">${descreveChave(p).partes}</td>` +
+        `<td class="m">${p.valor === null ? '—' : fmt(p.valor)}</td></tr>`;
+    }).join('');
+  } catch (e) { o.innerHTML = `<tr><td colspan="3" class="err">${esc(e.message)}</td></tr>`; }
+}
+
+const $ = id => document.getElementById(id);
+
+function atualizaInteiro() {
+  const o = $('outChave');
+  try {
+    const n = parseInteiro($('inteiro').value), k = paraChave(n);
+    o.innerHTML = `<div class="big">${k}</div><div class="note">${descreveChave(parseChave(k)).partes}</div>`;
+  } catch (e) { o.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+
+function atualizaChave() {
+  const o = $('outInteiro');
+  try {
+    const p = parseChave($('chave').value), d = descreveChave(p);
+    const v = p.valor === null ? '—' : fmt(p.valor);
+    o.innerHTML = `<div class="big">${v}</div><div class="note">${d.partes}</div><div class="note">${esc(d.nota)}</div>`;
+  } catch (e) { o.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+
+function atualizaLote() {
+  const linhas = $('lote').value.split('\n').map(l => l.trim()).filter(Boolean);
+  $('outLote').innerHTML = linhas.map(l => {
+    try {
+      if (/^[\d._]+$/.test(l)) {
+        const k = paraChave(parseInteiro(l));
+        return `<tr><td class="m">${esc(l)}</td><td class="m">${k}</td><td></td></tr>`;
+      }
+      const p = parseChave(l), d = descreveChave(p);
+      return `<tr><td class="m">${d.partes}</td><td class="m">${p.valor === null ? '—' : fmt(p.valor)}</td>` +
+        `<td>${esc(d.nota)}</td></tr>`;
+    } catch (e) {
+      return `<tr><td class="m">${esc(l)}</td><td class="err" colspan="2">${esc(e.message)}</td></tr>`;
+    }
+  }).join('');
+}
+
+$('inteiro').addEventListener('input', atualizaInteiro);
+$('chave').addEventListener('input', atualizaChave);
+$('lote').addEventListener('input', atualizaLote);
+for (const id of ['esq', 'dir', 'qtd']) $(id).addEventListener('input', atualizaEntre);
+atualizaInteiro(); atualizaChave(); atualizaLote(); atualizaEntre();
+</script>
+
+
+</body></html>

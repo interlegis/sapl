@@ -2,7 +2,7 @@ from django.contrib import messages
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
 from django.db import models, transaction
-from django.db.models import F, Q
+from django.db.models import Q
 from django.db.models.aggregates import Max
 from django.db.models.deletion import PROTECT
 from django.http.response import Http404
@@ -13,6 +13,7 @@ from django.utils.encoding import force_text
 from django.utils.translation import ugettext_lazy as _
 from image_cropping.fields import ImageCropField, ImageRatioField
 
+from sapl.compilacao.ordem import chave_entre, chaves_entre
 from sapl.compilacao.utils import (get_integrations_view_names, int_to_letter,
                                    int_to_roman)
 from sapl.utils import YES_NO_CHOICES, get_settings_auth_user_model,\
@@ -501,55 +502,6 @@ class TextoArticulado(TimestampedMixin):
                 d.save()
         return destino
 
-    def reagrupar_ordem_de_dispositivos(self):
-
-        dpts = Dispositivo.objects.filter(ta=self)
-
-        if not dpts.exists():
-            return
-
-        ordem_max = dpts.last().ordem
-        dpts.update(ordem=F('ordem') + ordem_max)
-
-        dpts = Dispositivo.objects.filter(
-            ta=self).values_list('pk', flat=True).order_by('ordem')
-
-        count = 0
-        for d in dpts:
-            count += Dispositivo.INTERVALO_ORDEM
-            Dispositivo.objects.filter(pk=d).update(ordem=count)
-
-    def reordenar_dispositivos(self):
-
-        dpts = Dispositivo.objects.filter(ta=self)
-
-        if not dpts.exists():
-            return
-
-        ordem_max = dpts.last().ordem
-        dpts.update(ordem=F('ordem') + ordem_max)
-
-        raizes = Dispositivo.objects.filter(
-            ta=self,
-            dispositivo_pai__isnull=True).values_list(
-                'pk', flat=True).order_by('ordem')
-
-        count = []
-        count.append(Dispositivo.INTERVALO_ORDEM)
-
-        def update(dpk):
-            Dispositivo.objects.filter(pk=dpk).update(ordem=count[0])
-            count[0] = count[0] + Dispositivo.INTERVALO_ORDEM
-            filhos = Dispositivo.objects.filter(
-                dispositivo_pai_id=dpk).values_list(
-                'pk', flat=True).order_by('ordem')
-
-            for dpk in filhos:
-                update(dpk)
-
-        for dpk in raizes:
-            update(dpk)
-
 
 class TipoNota(models.Model):
     sigla = models.CharField(
@@ -947,15 +899,21 @@ def imagem_upload_path(instance, filename):
 
 class Dispositivo(BaseModel, TimestampedMixin):
     TEXTO_PADRAO_DISPOSITIVO_REVOGADO = force_text(_('(Revogado)'))
-    INTERVALO_ORDEM = 1000
 
-    ordem = models.PositiveIntegerField(
-        default=0,
+    # Chave fracionária (ver sapl.compilacao.ordem). A coluna usa
+    # COLLATE "C", definido na migração 0020: com a collation pt_BR do banco,
+    # maiúsculas e minúsculas não seguem a ordem dos bytes.
+    ordem = models.CharField(
+        max_length=255,
         verbose_name=_('Ordem de Renderização')
     )
 
-    ordem_bloco_atualizador = models.PositiveIntegerField(
-        default=0,
+    # Chave fracionária, como ordem, mas só comparada entre os filhos de um
+    # mesmo bloco de alteração. '' = fora de bloco, ou ainda sem posição.
+    ordem_bloco_atualizador = models.CharField(
+        max_length=255,
+        default='',
+        blank=True,
         verbose_name=_('Ordem de Renderização no Bloco Atualizador')
     )
 
@@ -1581,6 +1539,7 @@ class Dispositivo(BaseModel, TimestampedMixin):
         return result
 
     def criar_espaco(self, espaco_a_criar, local=None):
+        """Lista com espaco_a_criar chaves de ordem livres, crescentes."""
 
         if local == 'json_add_next':
             proximo_bloco = Dispositivo.objects.filter(
@@ -1603,48 +1562,21 @@ class Dispositivo(BaseModel, TimestampedMixin):
                 ta_id=self.ta_id).first()
 
         if proximo_bloco:
-            ordem = proximo_bloco.ordem
+            # Os novos dispositivos ficam imediatamente antes do próximo
+            # bloco. Nenhum outro dispositivo é regravado.
+            anterior = Dispositivo.objects.filter(
+                ta_id=self.ta_id,
+                ordem__lt=proximo_bloco.ordem).aggregate(
+                Max('ordem'))['ordem__max']
+            return chaves_entre(anterior, proximo_bloco.ordem, espaco_a_criar)
 
-            if espaco_a_criar == 1:
-                # Se houver lacuna entre o próximo bloco e o dispositivo
-                # imediatamente anterior a ele, o novo dispositivo ocupa o
-                # meio dela e nenhum outro precisa ser deslocado. Deslocar o
-                # restante do texto a cada inserção regrava milhares de linhas
-                # (e todos os seus índices) em textos grandes, como na
-                # revogação de um código inteiro, dispositivo a dispositivo.
-                anterior = Dispositivo.objects.filter(
-                    ta_id=self.ta_id,
-                    ordem__lt=ordem).aggregate(Max('ordem'))['ordem__max']
-                if anterior is None:
-                    anterior = 0
-                if ordem - anterior >= 2:
-                    return anterior + (ordem - anterior) // 2
-
-            seguintes = Dispositivo.objects.filter(
-                ordem__gte=ordem,
-                ta_id=self.ta_id)
-
-            # O PostgreSQL confere a unicidade de (ta, ordem) linha a linha
-            # durante o UPDATE. Para nenhuma linha cair sobre outra ainda não
-            # deslocada, os seguintes primeiro saltam para depois do maior
-            # valor atual e só então descem para a posição final.
-            deslocamento = Dispositivo.INTERVALO_ORDEM * espaco_a_criar
-            ordem_max = seguintes.aggregate(Max('ordem'))['ordem__max']
-            salto = ordem_max - ordem + deslocamento + 1
-
-            seguintes.update(ordem=F('ordem') + salto)
-            seguintes.update(ordem=F('ordem') - (salto - deslocamento))
-        else:
-            # inserção no fim do ta
-            ordem_max = Dispositivo.objects.order_by(
-                'ordem').filter(
-                ta_id=self.ta_id).aggregate(
-                Max('ordem'))
-            if ordem_max['ordem__max'] is None:
-                raise Exception(
-                    _('Não existem registros base neste Texto Articulado'))
-            ordem = ordem_max['ordem__max'] + Dispositivo.INTERVALO_ORDEM
-        return ordem
+        # inserção no fim do ta
+        ultimo = Dispositivo.objects.filter(
+            ta_id=self.ta_id).aggregate(Max('ordem'))['ordem__max']
+        if ultimo is None:
+            raise Exception(
+                _('Não existem registros base neste Texto Articulado'))
+        return chaves_entre(ultimo, None, espaco_a_criar)
 
     def organizar_niveis(self):
         if self.dispositivo_pai is None:
@@ -1844,9 +1776,11 @@ class Dispositivo(BaseModel, TimestampedMixin):
         dp.ta_publicado = b.ta_publicado
         dp.dispositivo_atualizador = b.dispositivo_atualizador
 
-        if dp.ta_publicado:
-            dp.ordem_bloco_atualizador = b.ordem_bloco_atualizador + \
-                Dispositivo.INTERVALO_ORDEM
+        if dp.ta_publicado and b.dispositivo_atualizador_id:
+            dp.ordem_bloco_atualizador = \
+                b.dispositivo_atualizador.chave_no_bloco(depois_de=b.pk)
+            # chave_no_bloco pode ter dado posição a b, que pode ser salvo
+            b.refresh_from_db(fields=['ordem_bloco_atualizador'])
 
         dp.dispositivo_vigencia = dispositivo_base.dispositivo_vigencia
         if dp.dispositivo_vigencia:
@@ -1899,31 +1833,74 @@ class Dispositivo(BaseModel, TimestampedMixin):
             else:
                 dispositivo.set_numero_completo([1, 0, 0, 0, 0, 0, ])
 
+    def filhos_do_bloco(self):
+        return Dispositivo.objects.filter(
+            Q(dispositivo_pai_id=self.pk) |
+            Q(dispositivo_atualizador_id=self.pk)).order_by(
+            'ordem_bloco_atualizador', 'pk')
+
     def ordenar_bloco_alteracao(self):
+        """Dá posição aos filhos do bloco sem chave ou empatados.
+
+        Com chaves fracionárias o bloco não precisa ser renumerado: só os
+        filhos sem chave ('', que ficam no início, como o antigo 0) ou com a
+        mesma chave do anterior recebem uma chave entre seus vizinhos.
+        """
         if not self.tipo_dispositivo.dispositivo_de_articulacao or\
            not self.tipo_dispositivo.dispositivo_de_alteracao:
             return
 
-        filhos = Dispositivo.objects.order_by(
-            'ordem_bloco_atualizador').filter(
-            Q(dispositivo_pai_id=self.pk) |
-            Q(dispositivo_atualizador_id=self.pk))
+        novos = []
+        pendentes = []
+        anterior = None
+        for pk, chave in self.filhos_do_bloco().values_list(
+                'pk', 'ordem_bloco_atualizador'):
+            if chave and (anterior is None or chave > anterior):
+                novos += zip(pendentes, chaves_entre(
+                    anterior, chave, len(pendentes)))
+                pendentes = []
+                anterior = chave
+            else:
+                pendentes.append(pk)
+        novos += zip(pendentes, chaves_entre(
+            anterior, None, len(pendentes)))
 
-        if not filhos.exists():
-            return
+        if novos:
+            Dispositivo.objects.bulk_update(
+                [Dispositivo(pk=pk, ordem_bloco_atualizador=chave)
+                 for pk, chave in novos],
+                ['ordem_bloco_atualizador'], batch_size=500)
 
-        ordem_max = filhos.last().ordem_bloco_atualizador
-        filhos.update(
-            ordem_bloco_atualizador=F('ordem_bloco_atualizador') + ordem_max)
+    def chave_no_bloco(self, posicao=None, depois_de=None, exceto_pk=None):
+        """Chave de ordem_bloco_atualizador para um novo filho deste bloco.
 
-        filhos = filhos.values_list(
-            'pk', flat=True).order_by('ordem_bloco_atualizador')
+        posicao: índice entre os filhos (sem exceto_pk); None = no fim.
+        depois_de: pk do filho imediatamente anterior (substitui posicao).
+        """
+        self.ordenar_bloco_alteracao()
+        filhos = [(pk, chave or None) for pk, chave in
+                  self.filhos_do_bloco().values_list(
+                      'pk', 'ordem_bloco_atualizador')
+                  if pk != exceto_pk]
+        pks = [pk for pk, _ in filhos]
+        chaves = [chave for _, chave in filhos]
 
-        count = 0
-        for d in filhos:
-            count += Dispositivo.INTERVALO_ORDEM
-            Dispositivo.objects.filter(pk=d).update(
-                ordem_bloco_atualizador=count)
+        if depois_de is not None:
+            posicao = pks.index(depois_de) + 1 if depois_de in pks else None
+        if posicao is None or posicao >= len(chaves):
+            return chave_entre(chaves[-1] if chaves else None, None)
+        posicao = max(posicao, 0)
+        return chave_entre(
+            chaves[posicao - 1] if posicao else None, chaves[posicao])
+
+    def chave_apos_os_alterados(self, exceto_pk=None):
+        """Chave logo após o último dispositivo alterado por este bloco, ou
+        no início do bloco se ainda não há nenhum."""
+        ultimo = self.dispositivos_alterados_set.exclude(
+            pk=exceto_pk).order_by('ordem_bloco_atualizador', 'pk').last()
+        if ultimo is None:
+            return self.chave_no_bloco(posicao=0, exceto_pk=exceto_pk)
+        return self.chave_no_bloco(depois_de=ultimo.pk, exceto_pk=exceto_pk)
 
 
 class Vide(TimestampedMixin):
