@@ -1,3 +1,4 @@
+import copy
 import logging
 
 from django.conf import settings
@@ -14,6 +15,8 @@ from sapl.base.models import Autor, CasaLegislativa, Metadata
 from sapl.compilacao.models import Dispositivo
 from sapl.compilacao.ordem import chave_entre
 from sapl.parlamentares.models import Parlamentar, Mandato, Legislatura
+from sapl.parlamentares.models import (ComposicaoMesa, Legislatura, Mandato,
+                                      MesaDiretora, Parlamentar)
 from sapl.sessao.models import ExpedienteMateria, OrdemDia, SessaoPlenaria
 
 
@@ -420,3 +423,38 @@ class DispositivoSerializer(SaplSerializerMixin):
             'ordem', flat=True).first()
         validated_data['ordem'] = chave_entre(ultima, None)
         return super().create(validated_data)
+class ModelCleanMixin:
+    """
+    O ModelSerializer do DRF não chama Model.clean(). Este mixin aplica as
+    regras de negócio do model também nas escritas pela API; a
+    ValidationError do Django vira resposta 400 no run_validation do DRF.
+
+    Fica fora do SaplSerializerMixin de propósito: aplicado a todos os
+    models, passaria a rodar clean() que nunca foram validados pela API.
+    O nome não termina em "Serializer" para o drfautoapi não tomá-lo como
+    serializer de um model.
+    """
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        instance = copy.copy(self.instance) if self.instance \
+            else self.Meta.model()
+        for campo, valor in attrs.items():
+            setattr(instance, campo, valor)
+        instance.clean()
+        return attrs
+
+
+class MesaDiretoraSerializer(ModelCleanMixin, SaplSerializerMixin):
+    class Meta:
+        model = MesaDiretora
+        fields = '__all__'
+        # titulo tem default '' no model, e o DRF o tornaria opcional; o
+        # formulário exige o título, e a API passa a exigir também.
+        extra_kwargs = {'titulo': {'required': True, 'allow_blank': False}}
+
+
+class ComposicaoMesaSerializer(ModelCleanMixin, SaplSerializerMixin):
+    class Meta:
+        model = ComposicaoMesa
+        fields = '__all__'
