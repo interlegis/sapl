@@ -1,9 +1,9 @@
 import pytest
-from django.core.cache import cache
+from django.core.cache import caches
 from django.test import RequestFactory
 
+from sapl.middleware.ratelimit import get_client_ip
 from sapl.settings import RATE_LIMITER_RATE
-from sapl.utils import get_client_ip
 
 
 @pytest.fixture
@@ -49,7 +49,7 @@ def test_x_forwarded_for_forjado_nao_renova_o_limite_do_login(client,
                                                                num_proxies):
     num_proxies(1)
     limite = int(RATE_LIMITER_RATE.split('/')[0])
-    cache.clear()
+    caches['ratelimit'].clear()
     try:
         status = [client.post('/login/', {'username': 'x', 'password': 'y'},
                               HTTP_X_FORWARDED_FOR=f'10.0.{i // 250}.'
@@ -57,7 +57,7 @@ def test_x_forwarded_for_forjado_nao_renova_o_limite_do_login(client,
                               ).status_code
                   for i in range(limite + 1)]
     finally:
-        cache.clear()
+        caches['ratelimit'].clear()
 
     assert 200 in status[:limite]
     assert status[-1] in (403, 429)
