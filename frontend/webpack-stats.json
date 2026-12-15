@@ -26,30 +26,85 @@
       "path": "/app/sapl/static/sapl/frontend/css/compilacao.84d2df71.css.gz",
       "publicPath": "/static/sapl/frontend/css/compilacao.84d2df71.css.gz"
     },
-    "css/global.042f6737.css": {
-      "name": "css/global.042f6737.css",
-      "path": "/app/sapl/static/sapl/frontend/css/global.042f6737.css",
-      "publicPath": "/static/sapl/frontend/css/global.042f6737.css"
+    "css/global.0a8b770f.css": {
+      "name": "css/global.0a8b770f.css",
+      "path": "/app/sapl/static/sapl/frontend/css/global.0a8b770f.css",
+      "publicPath": "/static/sapl/frontend/css/global.0a8b770f.css"
     },
-    "css/global.042f6737.css.gz": {
-      "name": "css/global.042f6737.css.gz",
-      "path": "/app/sapl/static/sapl/frontend/css/global.042f6737.css.gz",
-      "publicPath": "/static/sapl/frontend/css/global.042f6737.css.gz"
+    "css/global.0a8b770f.css.gz": {
+      "name": "css/global.0a8b770f.css.gz",
+      "path": "/app/sapl/static/sapl/frontend/css/global.0a8b770f.css.gz",
+      "publicPath": "/static/sapl/frontend/css/global.0a8b770f.css.gz"
     },
-    "css/painel.e2b9504e.css": {
-      "name": "css/painel.e2b9504e.css",
-      "path": "/app/sapl/static/sapl/frontend/css/painel.e2b9504e.css",
-      "publicPath": "/static/sapl/frontend/css/painel.e2b9504e.css"
+    "css/leitura-materia.fc544ce7.css": {
+      "name": "css/leitura-materia.fc544ce7.css",
+      "path": "/app/sapl/static/sapl/frontend/css/leitura-materia.fc544ce7.css",
+      "publicPath": "/static/sapl/frontend/css/leitura-materia.fc544ce7.css"
     },
-    "css/painel.e2b9504e.css.gz": {
-      "name": "css/painel.e2b9504e.css.gz",
-      "path": "/app/sapl/static/sapl/frontend/css/painel.e2b9504e.css.gz",
-      "publicPath": "/static/sapl/frontend/css/painel.e2b9504e.css.gz"
+    "css/leitura-materia.fc544ce7.css.gz": {
+      "name": "css/leitura-materia.fc544ce7.css.gz",
+      "path": "/app/sapl/static/sapl/frontend/css/leitura-materia.fc544ce7.css.gz",
+      "publicPath": "/static/sapl/frontend/css/leitura-materia.fc544ce7.css.gz"
+    },
+    "css/painel-controle.3799868e.css": {
+      "name": "css/painel-controle.3799868e.css",
+      "path": "/app/sapl/static/sapl/frontend/css/painel-controle.3799868e.css",
+      "publicPath": "/static/sapl/frontend/css/painel-controle.3799868e.css"
+    },
+    "css/painel-controle.3799868e.css.gz": {
+      "name": "css/painel-controle.3799868e.css.gz",
+      "path": "/app/sapl/static/sapl/frontend/css/painel-controle.3799868e.css.gz",
+      "publicPath": "/static/sapl/frontend/css/painel-controle.3799868e.css.gz"
+    },
+    "css/painel.37ade1fd.css": {
+      "name": "css/painel.37ade1fd.css",
+      "path": "/app/sapl/static/sapl/frontend/css/painel.37ade1fd.css",
+      "publicPath": "/static/sapl/frontend/css/painel.37ade1fd.css"
+    },
+    "css/painel.37ade1fd.css.gz": {
+      "name": "css/painel.37ade1fd.css.gz",
+      "path": "/app/sapl/static/sapl/frontend/css/painel.37ade1fd.css.gz",
+      "publicPath": "/static/sapl/frontend/css/painel.37ade1fd.css.gz"
     },
     "css/parlamentar.cd5dc5a8.css": {
       "name": "css/parlamentar.cd5dc5a8.css",
       "path": "/app/sapl/static/sapl/frontend/css/parlamentar.cd5dc5a8.css",
       "publicPath": "/static/sapl/frontend/css/parlamentar.cd5dc5a8.css"
+    },
+    "css/votacao-nominal-bloco.cd5dc5a8.css": {
+      "name": "css/votacao-nominal-bloco.cd5dc5a8.css",
+      "path": "/app/sapl/static/sapl/frontend/css/votacao-nominal-bloco.cd5dc5a8.css",
+      "publicPath": "/static/sapl/frontend/css/votacao-nominal-bloco.cd5dc5a8.css"
+    },
+    "css/votacao-simbolica.fc544ce7.css": {
+      "name": "css/votacao-simbolica.fc544ce7.css",
+      "path": "/app/sapl/static/sapl/frontend/css/votacao-simbolica.fc544ce7.css",
+      "publicPath": "/static/sapl/frontend/css/votacao-simbolica.fc544ce7.css"
+    },
+    "css/votacao-simbolica.fc544ce7.css.gz": {
+      "name": "css/votacao-simbolica.fc544ce7.css.gz",
+      "path": "/app/sapl/static/sapl/frontend/css/votacao-simbolica.fc544ce7.css.gz",
+      "publicPath": "/static/sapl/frontend/css/votacao-simbolica.fc544ce7.css.gz"
+    },
+    "css/votacao.fc544ce7.css": {
+      "name": "css/votacao.fc544ce7.css",
+      "path": "/app/sapl/static/sapl/frontend/css/votacao.fc544ce7.css",
+      "publicPath": "/static/sapl/frontend/css/votacao.fc544ce7.css"
+    },
+    "css/votacao.fc544ce7.css.gz": {
+      "name": "css/votacao.fc544ce7.css.gz",
+      "path": "/app/sapl/static/sapl/frontend/css/votacao.fc544ce7.css.gz",
+      "publicPath": "/static/sapl/frontend/css/votacao.fc544ce7.css.gz"
+    },
+    "css/voto-individual.e3e45ce9.css": {
+      "name": "css/voto-individual.e3e45ce9.css",
+      "path": "/app/sapl/static/sapl/frontend/css/voto-individual.e3e45ce9.css",
+      "publicPath": "/static/sapl/frontend/css/voto-individual.e3e45ce9.css"
+    },
+    "css/voto-individual.e3e45ce9.css.gz": {
+      "name": "css/voto-individual.e3e45ce9.css.gz",
+      "path": "/app/sapl/static/sapl/frontend/css/voto-individual.e3e45ce9.css.gz",
+      "publicPath": "/static/sapl/frontend/css/voto-individual.e3e45ce9.css.gz"
     },
     "fonts/fa-brands-400.5d18d427.ttf": {
       "name": "fonts/fa-brands-400.5d18d427.ttf",
@@ -115,6 +170,11 @@
       "name": "img/authenticated.png",
       "path": "/app/sapl/static/sapl/frontend/img/authenticated.png",
       "publicPath": "/static/sapl/frontend/img/authenticated.png"
+    },
+    "img/avatar.f8e1e628.png": {
+      "name": "img/avatar.f8e1e628.png",
+      "path": "/app/sapl/static/sapl/frontend/img/avatar.f8e1e628.png",
+      "publicPath": "/static/sapl/frontend/img/avatar.f8e1e628.png"
     },
     "img/avatar.png": {
       "name": "img/avatar.png",
@@ -271,70 +331,90 @@
       "path": "/app/sapl/static/sapl/frontend/img/user.png",
       "publicPath": "/static/sapl/frontend/img/user.png"
     },
-    "js/chunk-vendors.1cab9c72.js": {
-      "name": "js/chunk-vendors.1cab9c72.js",
-      "path": "/app/sapl/static/sapl/frontend/js/chunk-vendors.1cab9c72.js",
-      "publicPath": "/static/sapl/frontend/js/chunk-vendors.1cab9c72.js"
+    "js/chunk-vendors.e6d64a93.js": {
+      "name": "js/chunk-vendors.e6d64a93.js",
+      "path": "/app/sapl/static/sapl/frontend/js/chunk-vendors.e6d64a93.js",
+      "publicPath": "/static/sapl/frontend/js/chunk-vendors.e6d64a93.js"
     },
-    "js/chunk-vendors.1cab9c72.js.gz": {
-      "name": "js/chunk-vendors.1cab9c72.js.gz",
-      "path": "/app/sapl/static/sapl/frontend/js/chunk-vendors.1cab9c72.js.gz",
-      "publicPath": "/static/sapl/frontend/js/chunk-vendors.1cab9c72.js.gz"
+    "js/chunk-vendors.e6d64a93.js.gz": {
+      "name": "js/chunk-vendors.e6d64a93.js.gz",
+      "path": "/app/sapl/static/sapl/frontend/js/chunk-vendors.e6d64a93.js.gz",
+      "publicPath": "/static/sapl/frontend/js/chunk-vendors.e6d64a93.js.gz"
     },
-    "js/chunk-vendors.1cab9c72.js.LICENSE.txt": {
-      "name": "js/chunk-vendors.1cab9c72.js.LICENSE.txt",
-      "path": "/app/sapl/static/sapl/frontend/js/chunk-vendors.1cab9c72.js.LICENSE.txt",
-      "publicPath": "/static/sapl/frontend/js/chunk-vendors.1cab9c72.js.LICENSE.txt"
+    "js/chunk-vendors.e6d64a93.js.LICENSE.txt": {
+      "name": "js/chunk-vendors.e6d64a93.js.LICENSE.txt",
+      "path": "/app/sapl/static/sapl/frontend/js/chunk-vendors.e6d64a93.js.LICENSE.txt",
+      "publicPath": "/static/sapl/frontend/js/chunk-vendors.e6d64a93.js.LICENSE.txt"
     },
-    "js/chunk-vendors.1cab9c72.js.LICENSE.txt.gz": {
-      "name": "js/chunk-vendors.1cab9c72.js.LICENSE.txt.gz",
-      "path": "/app/sapl/static/sapl/frontend/js/chunk-vendors.1cab9c72.js.LICENSE.txt.gz",
-      "publicPath": "/static/sapl/frontend/js/chunk-vendors.1cab9c72.js.LICENSE.txt.gz"
+    "js/chunk-vendors.e6d64a93.js.LICENSE.txt.gz": {
+      "name": "js/chunk-vendors.e6d64a93.js.LICENSE.txt.gz",
+      "path": "/app/sapl/static/sapl/frontend/js/chunk-vendors.e6d64a93.js.LICENSE.txt.gz",
+      "publicPath": "/static/sapl/frontend/js/chunk-vendors.e6d64a93.js.LICENSE.txt.gz"
     },
-    "js/compilacao.1d4df98e.js": {
-      "name": "js/compilacao.1d4df98e.js",
-      "path": "/app/sapl/static/sapl/frontend/js/compilacao.1d4df98e.js",
-      "publicPath": "/static/sapl/frontend/js/compilacao.1d4df98e.js"
+    "js/compilacao.cd1fd8f1.js": {
+      "name": "js/compilacao.cd1fd8f1.js",
+      "path": "/app/sapl/static/sapl/frontend/js/compilacao.cd1fd8f1.js",
+      "publicPath": "/static/sapl/frontend/js/compilacao.cd1fd8f1.js"
     },
-    "js/compilacao.1d4df98e.js.gz": {
-      "name": "js/compilacao.1d4df98e.js.gz",
-      "path": "/app/sapl/static/sapl/frontend/js/compilacao.1d4df98e.js.gz",
-      "publicPath": "/static/sapl/frontend/js/compilacao.1d4df98e.js.gz"
+    "js/compilacao.cd1fd8f1.js.gz": {
+      "name": "js/compilacao.cd1fd8f1.js.gz",
+      "path": "/app/sapl/static/sapl/frontend/js/compilacao.cd1fd8f1.js.gz",
+      "publicPath": "/static/sapl/frontend/js/compilacao.cd1fd8f1.js.gz"
     },
-    "js/global.478e3816.js": {
-      "name": "js/global.478e3816.js",
-      "path": "/app/sapl/static/sapl/frontend/js/global.478e3816.js",
-      "publicPath": "/static/sapl/frontend/js/global.478e3816.js"
+    "js/global.2d9c3cd8.js": {
+      "name": "js/global.2d9c3cd8.js",
+      "path": "/app/sapl/static/sapl/frontend/js/global.2d9c3cd8.js",
+      "publicPath": "/static/sapl/frontend/js/global.2d9c3cd8.js"
     },
-    "js/global.478e3816.js.gz": {
-      "name": "js/global.478e3816.js.gz",
-      "path": "/app/sapl/static/sapl/frontend/js/global.478e3816.js.gz",
-      "publicPath": "/static/sapl/frontend/js/global.478e3816.js.gz"
+    "js/global.2d9c3cd8.js.gz": {
+      "name": "js/global.2d9c3cd8.js.gz",
+      "path": "/app/sapl/static/sapl/frontend/js/global.2d9c3cd8.js.gz",
+      "publicPath": "/static/sapl/frontend/js/global.2d9c3cd8.js.gz"
     },
-    "js/global.478e3816.js.LICENSE.txt": {
-      "name": "js/global.478e3816.js.LICENSE.txt",
-      "path": "/app/sapl/static/sapl/frontend/js/global.478e3816.js.LICENSE.txt",
-      "publicPath": "/static/sapl/frontend/js/global.478e3816.js.LICENSE.txt"
+    "js/global.2d9c3cd8.js.LICENSE.txt": {
+      "name": "js/global.2d9c3cd8.js.LICENSE.txt",
+      "path": "/app/sapl/static/sapl/frontend/js/global.2d9c3cd8.js.LICENSE.txt",
+      "publicPath": "/static/sapl/frontend/js/global.2d9c3cd8.js.LICENSE.txt"
     },
-    "js/painel.ca339421.js": {
-      "name": "js/painel.ca339421.js",
-      "path": "/app/sapl/static/sapl/frontend/js/painel.ca339421.js",
-      "publicPath": "/static/sapl/frontend/js/painel.ca339421.js"
+    "js/leitura-materia.5a7339c3.js": {
+      "name": "js/leitura-materia.5a7339c3.js",
+      "path": "/app/sapl/static/sapl/frontend/js/leitura-materia.5a7339c3.js",
+      "publicPath": "/static/sapl/frontend/js/leitura-materia.5a7339c3.js"
     },
-    "js/painel.ca339421.js.gz": {
-      "name": "js/painel.ca339421.js.gz",
-      "path": "/app/sapl/static/sapl/frontend/js/painel.ca339421.js.gz",
-      "publicPath": "/static/sapl/frontend/js/painel.ca339421.js.gz"
+    "js/leitura-materia.5a7339c3.js.gz": {
+      "name": "js/leitura-materia.5a7339c3.js.gz",
+      "path": "/app/sapl/static/sapl/frontend/js/leitura-materia.5a7339c3.js.gz",
+      "publicPath": "/static/sapl/frontend/js/leitura-materia.5a7339c3.js.gz"
     },
-    "js/parlamentar.3cec4825.js": {
-      "name": "js/parlamentar.3cec4825.js",
-      "path": "/app/sapl/static/sapl/frontend/js/parlamentar.3cec4825.js",
-      "publicPath": "/static/sapl/frontend/js/parlamentar.3cec4825.js"
+    "js/painel-controle.13ab3071.js": {
+      "name": "js/painel-controle.13ab3071.js",
+      "path": "/app/sapl/static/sapl/frontend/js/painel-controle.13ab3071.js",
+      "publicPath": "/static/sapl/frontend/js/painel-controle.13ab3071.js"
     },
-    "js/parlamentar.3cec4825.js.gz": {
-      "name": "js/parlamentar.3cec4825.js.gz",
-      "path": "/app/sapl/static/sapl/frontend/js/parlamentar.3cec4825.js.gz",
-      "publicPath": "/static/sapl/frontend/js/parlamentar.3cec4825.js.gz"
+    "js/painel-controle.13ab3071.js.gz": {
+      "name": "js/painel-controle.13ab3071.js.gz",
+      "path": "/app/sapl/static/sapl/frontend/js/painel-controle.13ab3071.js.gz",
+      "publicPath": "/static/sapl/frontend/js/painel-controle.13ab3071.js.gz"
+    },
+    "js/painel.6a97dc78.js": {
+      "name": "js/painel.6a97dc78.js",
+      "path": "/app/sapl/static/sapl/frontend/js/painel.6a97dc78.js",
+      "publicPath": "/static/sapl/frontend/js/painel.6a97dc78.js"
+    },
+    "js/painel.6a97dc78.js.gz": {
+      "name": "js/painel.6a97dc78.js.gz",
+      "path": "/app/sapl/static/sapl/frontend/js/painel.6a97dc78.js.gz",
+      "publicPath": "/static/sapl/frontend/js/painel.6a97dc78.js.gz"
+    },
+    "js/parlamentar.8599eda5.js": {
+      "name": "js/parlamentar.8599eda5.js",
+      "path": "/app/sapl/static/sapl/frontend/js/parlamentar.8599eda5.js",
+      "publicPath": "/static/sapl/frontend/js/parlamentar.8599eda5.js"
+    },
+    "js/parlamentar.8599eda5.js.gz": {
+      "name": "js/parlamentar.8599eda5.js.gz",
+      "path": "/app/sapl/static/sapl/frontend/js/parlamentar.8599eda5.js.gz",
+      "publicPath": "/static/sapl/frontend/js/parlamentar.8599eda5.js.gz"
     },
     "js/skins/content/dark/content.css": {
       "name": "js/skins/content/dark/content.css",
@@ -995,32 +1075,113 @@
       "name": "js/skins/ui/tinymce-5/skin.shadowdom.min.css.gz",
       "path": "/app/sapl/static/sapl/frontend/js/skins/ui/tinymce-5/skin.shadowdom.min.css.gz",
       "publicPath": "/static/sapl/frontend/js/skins/ui/tinymce-5/skin.shadowdom.min.css.gz"
+    },
+    "js/votacao-nominal-bloco.3ef5609b.js": {
+      "name": "js/votacao-nominal-bloco.3ef5609b.js",
+      "path": "/app/sapl/static/sapl/frontend/js/votacao-nominal-bloco.3ef5609b.js",
+      "publicPath": "/static/sapl/frontend/js/votacao-nominal-bloco.3ef5609b.js"
+    },
+    "js/votacao-nominal-bloco.3ef5609b.js.gz": {
+      "name": "js/votacao-nominal-bloco.3ef5609b.js.gz",
+      "path": "/app/sapl/static/sapl/frontend/js/votacao-nominal-bloco.3ef5609b.js.gz",
+      "publicPath": "/static/sapl/frontend/js/votacao-nominal-bloco.3ef5609b.js.gz"
+    },
+    "js/votacao-simbolica.a6012de4.js": {
+      "name": "js/votacao-simbolica.a6012de4.js",
+      "path": "/app/sapl/static/sapl/frontend/js/votacao-simbolica.a6012de4.js",
+      "publicPath": "/static/sapl/frontend/js/votacao-simbolica.a6012de4.js"
+    },
+    "js/votacao-simbolica.a6012de4.js.gz": {
+      "name": "js/votacao-simbolica.a6012de4.js.gz",
+      "path": "/app/sapl/static/sapl/frontend/js/votacao-simbolica.a6012de4.js.gz",
+      "publicPath": "/static/sapl/frontend/js/votacao-simbolica.a6012de4.js.gz"
+    },
+    "js/votacao.f0e31910.js": {
+      "name": "js/votacao.f0e31910.js",
+      "path": "/app/sapl/static/sapl/frontend/js/votacao.f0e31910.js",
+      "publicPath": "/static/sapl/frontend/js/votacao.f0e31910.js"
+    },
+    "js/votacao.f0e31910.js.gz": {
+      "name": "js/votacao.f0e31910.js.gz",
+      "path": "/app/sapl/static/sapl/frontend/js/votacao.f0e31910.js.gz",
+      "publicPath": "/static/sapl/frontend/js/votacao.f0e31910.js.gz"
+    },
+    "js/voto-individual.d9bcf8ff.js": {
+      "name": "js/voto-individual.d9bcf8ff.js",
+      "path": "/app/sapl/static/sapl/frontend/js/voto-individual.d9bcf8ff.js",
+      "publicPath": "/static/sapl/frontend/js/voto-individual.d9bcf8ff.js"
+    },
+    "js/voto-individual.d9bcf8ff.js.gz": {
+      "name": "js/voto-individual.d9bcf8ff.js.gz",
+      "path": "/app/sapl/static/sapl/frontend/js/voto-individual.d9bcf8ff.js.gz",
+      "publicPath": "/static/sapl/frontend/js/voto-individual.d9bcf8ff.js.gz"
+    },
+    "media/ring.b800be76.mp3": {
+      "name": "media/ring.b800be76.mp3",
+      "path": "/app/sapl/static/sapl/frontend/media/ring.b800be76.mp3",
+      "publicPath": "/static/sapl/frontend/media/ring.b800be76.mp3"
     }
   },
   "chunks": {
     "compilacao": [
       "css/chunk-vendors.045ec640.css",
-      "js/chunk-vendors.1cab9c72.js",
+      "js/chunk-vendors.e6d64a93.js",
       "css/compilacao.84d2df71.css",
-      "js/compilacao.1d4df98e.js"
+      "js/compilacao.cd1fd8f1.js"
     ],
     "global": [
       "css/chunk-vendors.045ec640.css",
-      "js/chunk-vendors.1cab9c72.js",
-      "css/global.042f6737.css",
-      "js/global.478e3816.js"
+      "js/chunk-vendors.e6d64a93.js",
+      "css/global.0a8b770f.css",
+      "js/global.2d9c3cd8.js"
+    ],
+    "leitura-materia": [
+      "css/chunk-vendors.045ec640.css",
+      "js/chunk-vendors.e6d64a93.js",
+      "css/leitura-materia.fc544ce7.css",
+      "js/leitura-materia.5a7339c3.js"
     ],
     "painel": [
       "css/chunk-vendors.045ec640.css",
-      "js/chunk-vendors.1cab9c72.js",
-      "css/painel.e2b9504e.css",
-      "js/painel.ca339421.js"
+      "js/chunk-vendors.e6d64a93.js",
+      "css/painel.37ade1fd.css",
+      "js/painel.6a97dc78.js"
+    ],
+    "painel-controle": [
+      "css/chunk-vendors.045ec640.css",
+      "js/chunk-vendors.e6d64a93.js",
+      "css/painel-controle.3799868e.css",
+      "js/painel-controle.13ab3071.js"
     ],
     "parlamentar": [
       "css/chunk-vendors.045ec640.css",
-      "js/chunk-vendors.1cab9c72.js",
+      "js/chunk-vendors.e6d64a93.js",
       "css/parlamentar.cd5dc5a8.css",
-      "js/parlamentar.3cec4825.js"
+      "js/parlamentar.8599eda5.js"
+    ],
+    "votacao": [
+      "css/chunk-vendors.045ec640.css",
+      "js/chunk-vendors.e6d64a93.js",
+      "css/votacao.fc544ce7.css",
+      "js/votacao.f0e31910.js"
+    ],
+    "votacao-nominal-bloco": [
+      "css/chunk-vendors.045ec640.css",
+      "js/chunk-vendors.e6d64a93.js",
+      "css/votacao-nominal-bloco.cd5dc5a8.css",
+      "js/votacao-nominal-bloco.3ef5609b.js"
+    ],
+    "votacao-simbolica": [
+      "css/chunk-vendors.045ec640.css",
+      "js/chunk-vendors.e6d64a93.js",
+      "css/votacao-simbolica.fc544ce7.css",
+      "js/votacao-simbolica.a6012de4.js"
+    ],
+    "voto-individual": [
+      "css/chunk-vendors.045ec640.css",
+      "js/chunk-vendors.e6d64a93.js",
+      "css/voto-individual.e3e45ce9.css",
+      "js/voto-individual.d9bcf8ff.js"
     ]
   },
   "publicPath": "/static/sapl/frontend/"

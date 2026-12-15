@@ -1,14 +1,14 @@
-import re
 from unittest import mock
 
 import pytest
-from django.contrib.messages import get_messages
+from django.contrib.auth import get_user_model
 from django.db import IntegrityError
 from django.urls import reverse
 from model_bakery import baker
 
 from sapl.base.models import AuditLog
 from sapl.materia.models import MateriaLegislativa, TipoMateriaLegislativa
+from sapl.painel.views import VoteError, _cast_vote, _toggle_registro
 from sapl.parlamentares.models import (Legislatura, Parlamentar,
                                        SessaoLegislativa)
 from sapl.sessao.models import (OrdemDia, PresencaOrdemDia, RegistroVotacao,
@@ -16,6 +16,12 @@ from sapl.sessao.models import (OrdemDia, PresencaOrdemDia, RegistroVotacao,
                                 TipoSessaoPlenaria, VotoParlamentar)
 
 NOMINAL = 2
+
+
+@pytest.fixture(autouse=True)
+def in_memory_channel_layer(settings):
+    settings.CHANNEL_LAYERS = {
+        'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}}
 
 
 def _sessao_plenaria():
@@ -46,393 +52,50 @@ def _presente(sessao):
     return parlamentar
 
 
-def _registrar_url(sessao, ordem):
-    return reverse('sapl.sessao:votacaonominal',
-                   kwargs={'pk': sessao.pk, 'oid': ordem.pk, 'mid': ordem.materia_id})
+# Registro individual de votação nominal (Ordem do Dia e Expediente) é
+# feito hoje pela tela v2 (Vue) — votacaonominal_v2, sem oid/mid na URL, a
+# matéria aberta é resolvida via WebSocket (get_materia_aberta/
+# get_materia_expediente_aberta) — não mais pela tela legada nominal.html/
+# VotacaoNominalAbstract/VotacaoNominalView/VotacaoNominalExpedienteView,
+# removida nesta unificação. bloquear-registro-votacao/reabrir-votacao,
+# que só existiam lá, viraram _toggle_registro() (sapl/painel/views.py),
+# testado abaixo. votacaonominaledit/votacaonominalexpedit (edição de um
+# registro já fechado) usam uma base diferente (VotacaoNominalEditAbstract)
+# e continuam intocados.
 
 
 @pytest.mark.django_db(transaction=False)
-def test_get_registrar_votacao_nao_bloqueia_novos_votos(admin_client):
+def test_toggle_registro_bloqueia_e_reabre_sem_mexer_em_votos():
     """
-    Regressão da causa raiz #1: abrir a tela "Registrar Votação" não pode,
-    sozinho, impedir que vereadores que ainda não votaram continuem votando.
+    Regressão do que test_bloquear_e_reabrir_votacao_nao_mexe_em_votos_
+    existentes (tela legada) cobria: bloquear/reabrir o registro não pode
+    alterar nenhum voto já registrado, só a flag que trava votos novos.
     """
-    sessao, ordem = _ordem_nominal_aberta()
-    _presente(sessao)
-
-    response = admin_client.get(_registrar_url(sessao, ordem))
-
-    assert response.status_code == 200
-    ordem.refresh_from_db()
-    assert ordem.registro_aberto is False
-
-
-@pytest.mark.django_db(transaction=False)
-def test_post_sem_acao_reconhecida_redireciona_para_registro(admin_client):
-    sessao, ordem = _ordem_nominal_aberta()
-    _presente(sessao)
-
-    response = admin_client.post(_registrar_url(sessao, ordem) + '?page=2', {})
-
-    assert response.status_code == 302
-    assert response.url == _registrar_url(sessao, ordem) + '?page=2'
-    ordem.refresh_from_db()
-    assert ordem.registro_aberto is False
-
-
-@pytest.mark.django_db(transaction=False)
-def test_botao_registrar_votacao_nominal_usa_get(admin_client):
-    """
-    A tela de registro não tem efeito colateral no GET; com o botão em GET
-    o ?page vai na URL e é preservado até o redirect final do post().
-    """
-    sessao, ordem = _ordem_nominal_aberta()
-
-    response = admin_client.get(
-        reverse('sapl.sessao:ordemdia_list', kwargs={'pk': sessao.pk}))
-
-    conteudo = response.content.decode()
-    form = re.search(
-        r'<form action="%s"[^>]*>' % re.escape(_registrar_url(sessao, ordem)),
-        conteudo)
-    assert form
-    assert form.group(0) == '<form action="%s">' % _registrar_url(sessao, ordem)
-
-
-@pytest.mark.django_db(transaction=False)
-def test_bloquear_e_reabrir_votacao_nao_mexe_em_votos_existentes(admin_client):
     sessao, ordem = _ordem_nominal_aberta()
     votante = _presente(sessao)
     baker.make(VotoParlamentar, ordem=ordem, parlamentar=votante, voto='Sim')
+    user = baker.make(get_user_model())
 
-    url = _registrar_url(sessao, ordem)
-
-    response = admin_client.post(url, {'bloquear-registro-votacao': '1'})
-    assert response.status_code == 302
+    result = _toggle_registro(user, sessao.pk, True)
     ordem.refresh_from_db()
     assert ordem.registro_aberto is True
+    assert result == {"registro_aberto": True}
 
-    response = admin_client.post(url, {'reabrir-votacao': '1'})
-    assert response.status_code == 302
+    result2 = _toggle_registro(user, sessao.pk, False)
     ordem.refresh_from_db()
     assert ordem.registro_aberto is False
+    assert result2 == {"registro_aberto": False}
 
     voto = VotoParlamentar.objects.get(ordem=ordem, parlamentar=votante)
     assert voto.voto == 'Sim'
 
 
 @pytest.mark.django_db(transaction=False)
-def test_salvar_votacao_nao_sobrescreve_voto_ja_registrado(admin_client):
-    """
-    Regressão do modelo de concorrência (3b): um formulário de "Fechar
-    Votação" com um valor obsoleto para quem já votou pelo tablet não pode
-    sobrescrever esse voto — só preenche quem ainda não tem voto registrado.
-    """
-    sessao, ordem = _ordem_nominal_aberta()
-    ja_votou = _presente(sessao)
-    ainda_nao_votou = _presente(sessao)
-    baker.make(VotoParlamentar, ordem=ordem, parlamentar=ja_votou, voto='Sim')
-
-    tipo_resultado = baker.make(TipoResultadoVotacao, nome='Aprovada', natureza='A')
-
-    url = _registrar_url(sessao, ordem)
-    payload = {
-        'salvar-votacao': '1',
-        'resultado_votacao': str(tipo_resultado.pk),
-        'observacao': '',
-        'voto_parlamentar': [
-            # valor obsoleto: a tela do operador ainda não sabia que este
-            # parlamentar já havia votado "Sim" pelo tablet
-            'Não Votou:{}'.format(ja_votou.pk),
-            'Não:{}'.format(ainda_nao_votou.pk),
-        ],
-    }
-
-    response = admin_client.post(url, payload)
-    assert response.status_code == 302
-
-    voto_ja_votou = VotoParlamentar.objects.get(ordem=ordem, parlamentar=ja_votou)
-    assert voto_ja_votou.voto == 'Sim'
-
-    voto_novo = VotoParlamentar.objects.get(ordem=ordem, parlamentar=ainda_nao_votou)
-    assert voto_novo.voto == 'Não'
-
-    registro = RegistroVotacao.objects.get(ordem=ordem)
-    assert registro.numero_votos_sim == 1
-    assert registro.numero_votos_nao == 1
-
-    ordem.refresh_from_db()
-    assert ordem.votacao_aberta is False
-    assert ordem.registro_aberto is False
-
-    # O 'Não Votou' enviado para quem já votou é só o valor padrão do
-    # <select>, não um conflito — não pode gerar o aviso de não sobrescrito.
-    avisos = [str(m) for m in get_messages(response.wsgi_request)]
-    assert not any('não foram sobrescritos' in a for a in avisos)
-
-
-@pytest.mark.django_db(transaction=False)
-def test_salvar_votacao_avisa_quando_voto_do_tablet_diverge_do_formulario(admin_client):
-    sessao, ordem = _ordem_nominal_aberta()
-    ja_votou = _presente(sessao)
-    baker.make(VotoParlamentar, ordem=ordem, parlamentar=ja_votou, voto='Sim')
-    tipo_resultado = baker.make(TipoResultadoVotacao, nome='Aprovada', natureza='A')
-
-    response = admin_client.post(_registrar_url(sessao, ordem), {
-        'salvar-votacao': '1',
-        'resultado_votacao': str(tipo_resultado.pk),
-        'observacao': '',
-        'voto_parlamentar': ['Não:{}'.format(ja_votou.pk)],
-    })
-
-    assert response.status_code == 302
-    assert VotoParlamentar.objects.get(ordem=ordem, parlamentar=ja_votou).voto == 'Sim'
-    avisos = [str(m) for m in get_messages(response.wsgi_request)]
-    assert any('não foram sobrescritos' in a for a in avisos)
-
-
-@pytest.mark.django_db(transaction=False)
-def test_salvar_votacao_registra_nao_votou_para_presentes_sem_voto(admin_client):
-    """
-    Relatórios, transparência e o painel leem VotoParlamentar por votação:
-    quem estava presente e não votou precisa ficar registrado como
-    'Não Votou', vinculado ao RegistroVotacao.
-    """
-    sessao, ordem = _ordem_nominal_aberta()
-    votou = _presente(sessao)
-    nao_votou = _presente(sessao)
-    tipo_resultado = baker.make(TipoResultadoVotacao, nome='Aprovada', natureza='A')
-
-    response = admin_client.post(_registrar_url(sessao, ordem), {
-        'salvar-votacao': '1',
-        'resultado_votacao': str(tipo_resultado.pk),
-        'observacao': '',
-        'voto_parlamentar': [
-            'Sim:{}'.format(votou.pk),
-            'Não Votou:{}'.format(nao_votou.pk),
-        ],
-    })
-
-    assert response.status_code == 302
-    registro = RegistroVotacao.objects.get(ordem=ordem)
-    assert registro.numero_votos_sim == 1
-    voto = VotoParlamentar.objects.get(ordem=ordem, parlamentar=nao_votou)
-    assert voto.voto == 'Não Votou'
-    assert voto.votacao_id == registro.id
-
-
-@pytest.mark.django_db(transaction=False)
-def test_salvar_votacao_registra_votos_no_auditlog(admin_client):
-    """
-    O AuditLog é gravado por post_save; o vínculo dos votos ao registro e
-    as linhas 'Não Votou' precisam passar por save() para ficarem auditados.
-    """
-    sessao, ordem = _ordem_nominal_aberta()
-    votou = _presente(sessao)
-    nao_votou = _presente(sessao)
-    tipo_resultado = baker.make(TipoResultadoVotacao, nome='Aprovada', natureza='A')
-
-    admin_client.post(_registrar_url(sessao, ordem), {
-        'salvar-votacao': '1',
-        'resultado_votacao': str(tipo_resultado.pk),
-        'observacao': '',
-        'voto_parlamentar': [
-            'Sim:{}'.format(votou.pk),
-            'Não Votou:{}'.format(nao_votou.pk),
-        ],
-    })
-
-    registro = RegistroVotacao.objects.get(ordem=ordem)
-    voto_sim = VotoParlamentar.objects.get(ordem=ordem, parlamentar=votou)
-    voto_nao_votou = VotoParlamentar.objects.get(ordem=ordem, parlamentar=nao_votou)
-    logs = AuditLog.objects.filter(model_name='VotoParlamentar')
-    vinculo = logs.filter(operation='U', object_id=voto_sim.pk).first()
-    assert vinculo is not None
-    assert vinculo.data['fields']['votacao'] == registro.pk
-    criacao = logs.get(operation='C', object_id=voto_nao_votou.pk)
-    assert criacao.data['fields']['voto'] == 'Não Votou'
-    assert criacao.data['fields']['votacao'] == registro.pk
-
-
-@pytest.mark.django_db(transaction=False)
-def test_salvar_votacao_ignora_parlamentar_inativo_presente(admin_client):
-    """
-    O formulário da Mesa só lista parlamentares ativos; um inativo marcado
-    como presente não pode ganhar 'Não Votou' nem entrar no total.
-    """
-    sessao, ordem = _ordem_nominal_aberta()
-    votou = _presente(sessao)
-    inativo = _presente(sessao)
-    inativo.ativo = False
-    inativo.save()
-    tipo_resultado = baker.make(TipoResultadoVotacao, nome='Aprovada', natureza='A')
-
-    response = admin_client.get(_registrar_url(sessao, ordem))
-    assert response.context['total'] == 1
-
-    admin_client.post(_registrar_url(sessao, ordem), {
-        'salvar-votacao': '1',
-        'resultado_votacao': str(tipo_resultado.pk),
-        'observacao': '',
-        'voto_parlamentar': ['Sim:{}'.format(votou.pk)],
-    })
-
-    assert RegistroVotacao.objects.filter(ordem=ordem).exists()
-    assert not VotoParlamentar.objects.filter(
-        ordem=ordem, parlamentar=inativo).exists()
-
-
-@pytest.mark.django_db(transaction=False)
-def test_salvar_votacao_ignora_voto_de_quem_teve_presenca_removida(admin_client):
-    """
-    Parlamentar vota pelo tablet, sai e tem a presença removida antes do
-    encerramento: o voto não entra na contagem e é apagado.
-    """
-    sessao, ordem = _ordem_nominal_aberta()
-    presente = _presente(sessao)
-    saiu = _presente(sessao)
-    baker.make(VotoParlamentar, ordem=ordem, parlamentar=saiu, voto='Sim')
-    PresencaOrdemDia.objects.filter(sessao_plenaria=sessao, parlamentar=saiu).delete()
-    tipo_resultado = baker.make(TipoResultadoVotacao, nome='Rejeitada', natureza='R')
-
-    response = admin_client.post(_registrar_url(sessao, ordem), {
-        'salvar-votacao': '1',
-        'resultado_votacao': str(tipo_resultado.pk),
-        'observacao': '',
-        'voto_parlamentar': ['Não:{}'.format(presente.pk)],
-    })
-
-    assert response.status_code == 302
-    registro = RegistroVotacao.objects.get(ordem=ordem)
-    assert registro.numero_votos_sim == 0
-    assert registro.numero_votos_nao == 1
-    assert not VotoParlamentar.objects.filter(ordem=ordem, parlamentar=saiu).exists()
-
-
-@pytest.mark.django_db(transaction=False)
-def test_salvar_votacao_sem_votos_nao_trava_selects_para_nova_tentativa(admin_client):
-    """
-    Regressão: fechar a votação sem nenhum voto real corretamente mostra um
-    erro, mas antes disso o laço de salvamento em lote criava um
-    VotoParlamentar com voto='Não Votou' para cada parlamentar cujo select
-    não foi tocado (o valor padrão do <select>). Esses registros persistiam
-    mesmo com o fechamento falhando (o bloco atomic não é revertido, já que
-    form_invalid retorna normalmente em vez de lançar), e nominal.html
-    desabilita o <select> de qualquer parlamentar com um VotoParlamentar
-    existente — travando o operador para sempre sem conseguir registrar
-    nenhum voto para essa matéria.
-    """
-    sessao, ordem = _ordem_nominal_aberta()
-    parlamentar = _presente(sessao)
-    tipo_resultado = baker.make(TipoResultadoVotacao, nome='Aprovada', natureza='A')
-
-    url = _registrar_url(sessao, ordem)
-    payload = {
-        'salvar-votacao': '1',
-        'resultado_votacao': str(tipo_resultado.pk),
-        'observacao': '',
-        'voto_parlamentar': ['Não Votou:{}'.format(parlamentar.pk)],
-    }
-
-    response = admin_client.post(url, payload)
-    assert response.status_code == 302
-
-    assert not VotoParlamentar.objects.filter(
-        ordem=ordem, parlamentar=parlamentar).exists()
-
-    ordem.refresh_from_db()
-    assert ordem.votacao_aberta is True
-
-    # O operador consegue tentar de novo, agora com um voto real.
-    response2 = admin_client.post(url, {
-        'salvar-votacao': '1',
-        'resultado_votacao': str(tipo_resultado.pk),
-        'observacao': '',
-        'voto_parlamentar': ['Sim:{}'.format(parlamentar.pk)],
-    })
-    assert response2.status_code == 302
-    ordem.refresh_from_db()
-    assert ordem.votacao_aberta is False
-    assert VotoParlamentar.objects.get(ordem=ordem, parlamentar=parlamentar).voto == 'Sim'
-
-
-@pytest.mark.django_db(transaction=False)
-def test_status_da_votacao_reflete_troca_de_voto_do_parlamentar(admin_client):
-    """
-    Regressão: a tela de registro (nominal.html) não atualizava a linha de
-    um parlamentar que trocou o voto durante a janela de votação — o poll
-    antigo só marcava "já votou" uma vez e nunca revisitava o valor. O poll
-    (?status=1) precisa sempre devolver o voto atual, não só se existe.
-    """
-    sessao, ordem = _ordem_nominal_aberta()
-    parlamentar = _presente(sessao)
-    voto = baker.make(VotoParlamentar, ordem=ordem, parlamentar=parlamentar,
-                      voto='Sim')
-
-    url = _registrar_url(sessao, ordem) + '?status=1'
-    response = admin_client.get(url)
-    assert response.status_code == 200
-    data = response.json()
-    assert data['votos'] == {str(parlamentar.pk): 'Sim'}
-    assert data['votacao_aberta'] is True
-    assert data['registro_aberto'] is False
-    assert data['ja_registrada'] is False
-
-    voto.voto = 'Não'
-    voto.save()
-
-    response2 = admin_client.get(url)
-    assert response2.json()['votos'] == {str(parlamentar.pk): 'Não'}
-
-
-@pytest.mark.django_db(transaction=False)
-def test_status_da_votacao_nao_depende_de_mostrar_voto(admin_client):
-    """
-    O poll da tela de registro é só para a Mesa, não para o público — ao
-    contrário de sapl.painel:dados_painel, ele não pode mascarar o valor
-    real do voto por trás de "Voto Informado" mesmo quando a Casa configura
-    mostrar_voto=False (essa config controla o telão público, não a tela de
-    registro da própria Mesa). Como o endpoint nem consulta essa
-    configuração, isso é garantido por construção — este teste só
-    documenta a expectativa.
-    """
-    sessao, ordem = _ordem_nominal_aberta()
-    parlamentar = _presente(sessao)
-    baker.make(VotoParlamentar, ordem=ordem, parlamentar=parlamentar,
-               voto='Abstenção')
-
-    url = _registrar_url(sessao, ordem) + '?status=1'
-    data = admin_client.get(url).json()
-    assert data['votos'][str(parlamentar.pk)] == 'Abstenção'
-
-
-@pytest.mark.django_db(transaction=False)
-def test_status_da_votacao_nao_redireciona_apos_encerrar_votacao(
-        admin_client):
-    """
-    _get_materia_votacao (usado pelo GET normal) redireciona com uma
-    mensagem quando a matéria já foi votada — comportamento certo para
-    navegação, errado para um poll em background. O branch ?status=1 não
-    pode herdar esse redirect.
-    """
-    sessao, ordem = _ordem_nominal_aberta()
-    parlamentar = _presente(sessao)
-    tipo_resultado = baker.make(TipoResultadoVotacao, nome='Aprovada',
-                                natureza='A')
-
-    url = _registrar_url(sessao, ordem)
-    admin_client.post(url, {
-        'salvar-votacao': '1',
-        'resultado_votacao': str(tipo_resultado.pk),
-        'observacao': '',
-        'voto_parlamentar': ['Sim:{}'.format(parlamentar.pk)],
-    })
-
-    response = admin_client.get(url + '?status=1')
-    assert response.status_code == 200
-    data = response.json()
-    assert data['ja_registrada'] is True
-    assert data['votacao_aberta'] is False
+def test_toggle_registro_falha_sem_materia_nominal_aberta():
+    sessao = _sessao_plenaria()
+    user = baker.make(get_user_model())
+    with pytest.raises(VoteError):
+        _toggle_registro(user, sessao.pk, True)
 
 
 @pytest.mark.django_db(transaction=False)
@@ -797,3 +460,187 @@ def test_api_nao_permite_abrir_votacao_via_patch(admin_client):
     assert response.status_code in (200, 202)
     ordem.refresh_from_db()
     assert ordem.votacao_aberta is False
+
+
+# Regras do #3855 aplicadas ao fluxo v2 (close_voting / _cast_vote /
+# votante_view), que substituiu VotacaoNominalAbstract.
+
+def _close_voting(client, sessao, tipo_resultado):
+    return client.post(
+        reverse('sapl.painel:close_voting', kwargs={'controller_id': sessao.pk}),
+        {'resultado_id': tipo_resultado.pk, 'observacoes': ''})
+
+
+@pytest.mark.django_db(transaction=False)
+def test_close_voting_conta_so_presentes_e_apaga_voto_de_quem_saiu(admin_client):
+    sessao, ordem = _ordem_nominal_aberta()
+    presente = _presente(sessao)
+    saiu = _presente(sessao)
+    baker.make(VotoParlamentar, ordem=ordem, parlamentar=presente, voto='Não')
+    baker.make(VotoParlamentar, ordem=ordem, parlamentar=saiu, voto='Sim')
+    PresencaOrdemDia.objects.filter(sessao_plenaria=sessao, parlamentar=saiu).delete()
+    tipo_resultado = baker.make(TipoResultadoVotacao, nome='Rejeitada', natureza='R')
+
+    response = _close_voting(admin_client, sessao, tipo_resultado)
+
+    assert response.status_code == 200
+    registro = RegistroVotacao.objects.get(ordem=ordem)
+    assert registro.numero_votos_sim == 0
+    assert registro.numero_votos_nao == 1
+    assert not VotoParlamentar.objects.filter(ordem=ordem, parlamentar=saiu).exists()
+
+
+@pytest.mark.django_db(transaction=False)
+def test_close_voting_registra_nao_votou_para_presentes_sem_voto(admin_client):
+    sessao, ordem = _ordem_nominal_aberta()
+    votou = _presente(sessao)
+    nao_votou = _presente(sessao)
+    baker.make(VotoParlamentar, ordem=ordem, parlamentar=votou, voto='Sim')
+    tipo_resultado = baker.make(TipoResultadoVotacao, nome='Aprovada', natureza='A')
+
+    response = _close_voting(admin_client, sessao, tipo_resultado)
+
+    assert response.status_code == 200
+    registro = RegistroVotacao.objects.get(ordem=ordem)
+    voto = VotoParlamentar.objects.get(ordem=ordem, parlamentar=nao_votou)
+    assert voto.voto == 'Não Votou'
+    assert voto.votacao_id == registro.id
+
+
+@pytest.mark.django_db(transaction=False)
+def test_close_voting_sem_votos_nao_grava_nao_votou(admin_client):
+    """O operador precisa poder corrigir e tentar de novo."""
+    sessao, ordem = _ordem_nominal_aberta()
+    parlamentar = _presente(sessao)
+    tipo_resultado = baker.make(TipoResultadoVotacao, nome='Aprovada', natureza='A')
+
+    response = _close_voting(admin_client, sessao, tipo_resultado)
+
+    assert response.status_code == 400
+    assert not VotoParlamentar.objects.filter(ordem=ordem, parlamentar=parlamentar).exists()
+    ordem.refresh_from_db()
+    assert ordem.votacao_aberta is True
+
+
+@pytest.mark.django_db(transaction=False)
+def test_close_voting_preserva_autoria_e_zera_bloqueio(admin_client):
+    sessao, ordem = _ordem_nominal_aberta()
+    ordem.registro_aberto = True
+    ordem.save()
+    parlamentar = _presente(sessao)
+    autor = baker.make(get_user_model())
+    baker.make(VotoParlamentar, ordem=ordem, parlamentar=parlamentar, voto='Sim',
+               user=autor, ip='10.0.0.1', votado_pelo_parlamentar=True)
+    tipo_resultado = baker.make(TipoResultadoVotacao, nome='Aprovada', natureza='A')
+
+    response = _close_voting(admin_client, sessao, tipo_resultado)
+
+    assert response.status_code == 200
+    voto = VotoParlamentar.objects.get(ordem=ordem, parlamentar=parlamentar)
+    assert voto.user_id == autor.pk
+    assert voto.ip == '10.0.0.1'
+    ordem.refresh_from_db()
+    assert ordem.votacao_aberta is False
+    assert ordem.registro_aberto is False
+
+
+@pytest.mark.django_db(transaction=False)
+def test_operador_nao_sobrescreve_voto_do_parlamentar():
+    """O voto registrado pelo próprio parlamentar (tablet) prevalece."""
+    sessao, ordem = _ordem_nominal_aberta()
+    parlamentar = _presente(sessao)
+    baker.make(VotoParlamentar, ordem=ordem, parlamentar=parlamentar, voto='Sim',
+               votado_pelo_parlamentar=True)
+    operador = baker.make(get_user_model())
+
+    with pytest.raises(VoteError):
+        _cast_vote(operador, sessao.pk, parlamentar.pk, 'Não', ip='127.0.0.1')
+
+    voto = VotoParlamentar.objects.get(ordem=ordem, parlamentar=parlamentar)
+    assert voto.voto == 'Sim'
+    assert voto.votado_pelo_parlamentar is True
+
+
+@pytest.mark.django_db(transaction=False)
+def test_operador_pode_corrigir_voto_que_ele_mesmo_registrou():
+    sessao, ordem = _ordem_nominal_aberta()
+    parlamentar = _presente(sessao)
+    operador = baker.make(get_user_model())
+
+    _cast_vote(operador, sessao.pk, parlamentar.pk, 'Sim', ip='127.0.0.1')
+    _cast_vote(operador, sessao.pk, parlamentar.pk, 'Não', ip='127.0.0.1')
+
+    voto = VotoParlamentar.objects.get(ordem=ordem, parlamentar=parlamentar)
+    assert voto.voto == 'Não'
+    assert voto.votado_pelo_parlamentar is False
+
+
+@pytest.mark.django_db(transaction=False)
+@pytest.mark.parametrize('cenario', ['ausente', 'bloqueado'])
+def test_operador_nao_registra_voto_invalido(cenario):
+    sessao, ordem = _ordem_nominal_aberta()
+    parlamentar = _presente(sessao)
+    if cenario == 'ausente':
+        PresencaOrdemDia.objects.filter(sessao_plenaria=sessao).delete()
+    else:
+        ordem.registro_aberto = True
+        ordem.save()
+    operador = baker.make(get_user_model())
+
+    with pytest.raises(VoteError):
+        _cast_vote(operador, sessao.pk, parlamentar.pk, 'Sim', ip='127.0.0.1')
+
+    assert not VotoParlamentar.objects.filter(ordem=ordem, parlamentar=parlamentar).exists()
+
+
+@pytest.mark.django_db(transaction=False)
+def test_operador_nao_votou_desfaz_o_proprio_lancamento_sem_gravar_linha():
+    """
+    'Não Votou' no <select> da Mesa desfaz o lançamento do operador; a
+    linha 'Não Votou' só é criada no encerramento.
+    """
+    sessao, ordem = _ordem_nominal_aberta()
+    parlamentar = _presente(sessao)
+    operador = baker.make(get_user_model())
+
+    _cast_vote(operador, sessao.pk, parlamentar.pk, 'Não Votou', ip='127.0.0.1')
+    assert not VotoParlamentar.objects.filter(ordem=ordem, parlamentar=parlamentar).exists()
+
+    _cast_vote(operador, sessao.pk, parlamentar.pk, 'Sim', ip='127.0.0.1')
+    _cast_vote(operador, sessao.pk, parlamentar.pk, 'Não Votou', ip='127.0.0.1')
+    assert not VotoParlamentar.objects.filter(ordem=ordem, parlamentar=parlamentar).exists()
+
+
+@pytest.mark.django_db(transaction=False)
+def test_operador_nao_desfaz_voto_do_parlamentar():
+    sessao, ordem = _ordem_nominal_aberta()
+    parlamentar = _presente(sessao)
+    baker.make(VotoParlamentar, ordem=ordem, parlamentar=parlamentar, voto='Sim',
+               votado_pelo_parlamentar=True)
+    operador = baker.make(get_user_model())
+
+    with pytest.raises(VoteError):
+        _cast_vote(operador, sessao.pk, parlamentar.pk, 'Não Votou', ip='127.0.0.1')
+
+    assert VotoParlamentar.objects.get(ordem=ordem, parlamentar=parlamentar).voto == 'Sim'
+
+
+@pytest.mark.django_db(transaction=False)
+def test_toggle_registro_nao_regrava_outros_campos():
+    sessao, ordem = _ordem_nominal_aberta()
+    user = baker.make(get_user_model())
+    # Outra operação altera a matéria depois que _toggle_registro a leu.
+    original = _toggle_registro.__globals__['get_materia_aberta']
+
+    def get_materia_aberta_obsoleta(pk):
+        materia = original(pk)
+        OrdemDia.objects.filter(pk=materia.pk).update(resultado='Aprovada')
+        return materia
+
+    with mock.patch.dict(_toggle_registro.__globals__,
+                         {'get_materia_aberta': get_materia_aberta_obsoleta}):
+        _toggle_registro(user, sessao.pk, True)
+
+    ordem.refresh_from_db()
+    assert ordem.registro_aberto is True
+    assert ordem.resultado == 'Aprovada'

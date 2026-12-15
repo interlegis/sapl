@@ -1,6 +1,10 @@
+import datetime
+from enum import Enum
 from operator import xor
 
+from django.contrib.postgres.fields.jsonb import JSONField
 from django.core.exceptions import ValidationError
+from django.contrib.postgres.fields.jsonb import JSONField
 from django.db import models
 from django.db.models import Q, F
 from django.utils import timezone, formats
@@ -729,6 +733,12 @@ class VotoParlamentar(models.Model):  # RegistroVotacaoParlamentar
                           max_length=60,
                           blank=True,
                           default='')
+    votado_pelo_parlamentar = models.BooleanField(
+        verbose_name=_('Votado pelo parlamentar'),
+        default=False,
+        help_text=_('Marca se este voto foi lançado pelo próprio parlamentar '
+                    '(voto individual/tablet) — distinto de um registro feito '
+                    'pela Mesa/operador em nome dele.'))
     data_hora = models.DateTimeField(
         verbose_name=_('Data/Hora'),
         auto_now=True,
@@ -1113,3 +1123,55 @@ class Correspondencia(models.Model):
 
     def __str__(self):
         return _('Correspondência: {}').format(self.documento)
+
+
+class SessaoPresencasView(models.Model):
+    '''
+    Backed by the `sessao_presencas_view` Postgres view (migration 0073) —
+    pré-agrega presença + mandato ativo + filiação partidária, evitando o
+    N+1 que sapl/painel/views.py::get_presentes() fazia consultando
+    mandato_set/filiacao_data() por parlamentar presente. `id` não é
+    globalmente único entre as duas etapas (expediente/ordemdia usam
+    tabelas de presença diferentes, cujas PKs podem colidir numericamente)
+    — sempre filtrar também por etapa_sessao, nunca só por id.
+    '''
+    sessao_plenaria_id = models.IntegerField()
+    etapa_sessao = models.CharField(max_length=20)
+    parlamentar_id = models.IntegerField()
+    nome_parlamentar = models.TextField()
+    filiacao = models.TextField()
+    ativo = models.BooleanField()
+
+    class Meta:
+        managed = False
+        db_table = 'sessao_presencas_view'
+
+
+class SessaoMateriasVotacoesView(models.Model):
+    '''
+    Backed by the `sessao_materias_votacoes_view` Postgres view
+    (migration 0073) — pré-agrega o resultado da votação e os votos de
+    cada parlamentar (`votos_parlamentares`, JSONB, chaves string) numa
+    única linha, evitando o N+1 que
+    sapl/painel/views.py::get_votos() fazia consultando VotoParlamentar
+    por parlamentar presente. `id` não é globalmente único entre as duas
+    etapas (ExpedienteMateria/OrdemDia têm PKs independentes) — sempre
+    filtrar também por etapa_sessao.
+    '''
+    sessao_plenaria_id = models.IntegerField()
+    etapa_sessao = models.CharField(max_length=20)
+    numero_ordem = models.IntegerField()
+    materia_id = models.IntegerField()
+    materia_texto = models.TextField()
+    materia_ementa = models.TextField()
+    tipo_votacao = models.IntegerField()
+    tipo_votacao_descricao = models.CharField(max_length=20)
+    resultado_votacao = models.TextField(null=True, blank=True)
+    resultado = models.TextField(null=True, blank=True)
+    numero_votos = JSONField(null=True, blank=True)
+    votos_parlamentares = JSONField(null=True, blank=True)
+    votacao_aberta = models.NullBooleanField()
+
+    class Meta:
+        managed = False
+        db_table = 'sessao_materias_votacoes_view'

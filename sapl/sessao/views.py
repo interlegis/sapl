@@ -1,36 +1,35 @@
 from collections import OrderedDict, defaultdict
-from datetime import datetime
 import json
 import logging
+from datetime import datetime
+from enum import IntEnum
 from re import sub
 
-from django.conf import settings
+import pytz
 from django.contrib import messages
-from django.contrib.auth.decorators import permission_required
+from django.contrib.auth.decorators import permission_required, user_passes_test
 from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import IntegrityError, transaction
 from django.db.models import Max, Prefetch, Q
-from django.http import JsonResponse
+from django.http import JsonResponse, QueryDict
 from django.http.response import Http404, HttpResponseRedirect
+from django.shortcuts import render
 from django.urls import reverse
-from django.urls.base import reverse_lazy
 from django.utils import timezone
 from django.utils.datastructures import MultiValueDictKeyError
 from django.utils.decorators import method_decorator
 from django.utils.encoding import force_text
 from django.utils.html import strip_tags
 from django.utils.translation import ugettext_lazy as _
+from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.generic import (FormView, ListView, TemplateView)
 from django.views.generic.base import RedirectView
 from django.views.generic.detail import DetailView
 from django.views.generic.edit import FormMixin
 from django_filters.views import FilterView
-import pytz
-
 from ratelimit.decorators import ratelimit
-from django.utils.decorators import method_decorator
 
 from sapl.base.models import AppConfig as AppsAppConfig
 from sapl.crud.base import (RP_DETAIL, RP_LIST, Crud, CrudAux,
@@ -40,10 +39,10 @@ from sapl.materia.forms import filtra_tramitacao_status
 from sapl.materia.models import (Autoria, TipoMateriaLegislativa,
                                  Tramitacao, MateriaEmTramitacao)
 from sapl.materia.views import MateriaLegislativaPesquisaView
+from sapl.painel.views import broadcast_dados_painel
 from sapl.parlamentares.models import (Filiacao, Legislatura, Mandato,
                                        Parlamentar, SessaoLegislativa)
-from sapl.protocoloadm.models import TipoDocumentoAdministrativo, \
-    DocumentoAdministrativo
+from sapl.protocoloadm.models import DocumentoAdministrativo
 from sapl.sessao.apps import AppConfig
 from sapl.sessao.forms import ExpedienteMateriaForm, OrdemDiaForm, OrdemExpedienteLeituraForm, \
     CorrespondenciaForm, CorrespondenciaEmLoteFilterSet
@@ -76,11 +75,17 @@ TipoResultadoVotacaoCrud = CrudAux.build(
     TipoResultadoVotacao, 'tipo_resultado_votacao')
 TipoRetiradaPautaCrud = CrudAux.build(TipoRetiradaPauta, 'tipo_retirada_pauta')
 
-# constantes
-SIMBOLICA = 1
-NOMINAL = 2
-SECRETA = 3
-LEITURA = 4
+
+class TipoVotacao(IntEnum):
+    # IntEnum, não Enum puro: obj.tipo_votacao vem do banco como int (o
+    # campo é IntegerField) — um Enum comum nunca é igual a nem convertível
+    # para o int equivalente (TipoVotacao.NOMINAL == 2 é False), o que
+    # quebra toda comparação abaixo e todo filtro do ORM
+    # (tipo_votacao=TipoVotacao.LEITURA). IntEnum resolve os dois.
+    SIMBOLICA = 1
+    NOMINAL = 2
+    SECRETA = 3  # not supported, by design
+    LEITURA = 4
 
 
 def reordena_materias(request, pk, tipo, ordenacao):
@@ -178,7 +183,7 @@ def verifica_sessao_iniciada(request, spk, is_leitura=False):
         aux_text = 'leitura' if is_leitura else 'votação'
         logger.info('user=' + username + '. Não é possível abrir matérias para {}. '
                                          'Esta SessaoPlenaria (id={}) não foi iniciada ou está finalizada.'.format(
-                                             aux_text, spk))
+            aux_text, spk))
         msg = _('Não é possível abrir matérias para {}. '
                 'Esta Sessão Plenária não foi iniciada ou está finalizada.'
                 ' Vá em "Abertura"->"Dados Básicos" e altere os valores dos campos necessários.'.format(aux_text))
@@ -254,27 +259,53 @@ def abrir_votacao(request, pk, spk):
             'Outra votação foi aberta simultaneamente. Tente novamente.'))
 
     if opened:
+        broadcast_dados_painel(request, spk)
+
         # Leva direto para a tela de registro do tipo de votação recém
         # aberta, em vez de voltar para a lista — sem isso, o usuário
         # precisa de um segundo clique em "Registrar Votação"/"Registrar
         # Leitura" (que só aparece depois que a lista recarrega) para
         # chegar aonde queria.
         registro_view_names_ordem = {
-            SIMBOLICA: 'votacaosimbolica', NOMINAL: 'votacaonominal',
-            SECRETA: 'votacaosecreta', LEITURA: 'leituraod',
+            # Simbólica e Leitura (Ordem do Dia) vão para as telas de
+            # registro v2 (Vue) — mesmo raciocínio do NOMINAL abaixo.
+            # Secreta fica na legada: não tem tela v2, por decisão de
+            # design (VotacaoView/votacao.html atende Simbólica e Secreta
+            # hoje; só Simbólica ganhou uma tela v2 dedicada, Secreta
+            # nunca vai ganhar). NOMINAL aqui não é usado — tratado à
+            # parte logo abaixo (única URL v2 sem oid/mid, unificada para
+            # Ordem e Expediente).
+            TipoVotacao.SIMBOLICA: 'votacaosimbolica_v2', TipoVotacao.NOMINAL: 'votacaonominal',
+            TipoVotacao.SECRETA: 'votacaosecreta', TipoVotacao.LEITURA: 'leituraod_v2',
         }
         registro_view_names_expediente = {
-            SIMBOLICA: 'votacaosimbolicaexp', NOMINAL: 'votacaonominalexp',
-            SECRETA: 'votacaosecretaexp', LEITURA: 'leituraexp',
+            # Simbólica e Leitura de Expediente também vão para telas v2
+            # (Vue), mesma unificação do NOMINAL abaixo — só Secreta
+            # continua na legada, para os dois lados.
+            TipoVotacao.SIMBOLICA: 'votacaosimbolicaexp_v2', TipoVotacao.NOMINAL: 'votacaonominalexp',
+            TipoVotacao.SECRETA: 'votacaosecretaexp', TipoVotacao.LEITURA: 'leituraexp_v2',
         }
         registro_view_names = (registro_view_names_expediente if is_expediente
                                else registro_view_names_ordem)
-        registro_view_name = registro_view_names[materia_votacao.tipo_votacao]
-        success_url = reverse('sapl.sessao:' + registro_view_name, kwargs={
-            'pk': spk, 'oid': materia_votacao.pk,
-            'mid': materia_votacao.materia_id})
-        if 'page' in request.GET:
-            success_url += '?page={}'.format(request.GET['page'])
+
+        if materia_votacao.tipo_votacao == TipoVotacao.NOMINAL:
+            # Votação Nominal (Ordem do Dia OU Expediente) vai para a tela
+            # de registro v2 (Vue) em vez da legada — é a única com
+            # submissão por parlamentar (VotacaoVotos.vue -> WS "vote",
+            # salva e transmite a cada troca de voto, sem esperar o
+            # "Encerrar Votação" em lote). votacaonominal_v2 não tem
+            # oid/mid na URL — a matéria aberta é resolvida via o broadcast
+            # do WebSocket (get_materia_aberta/get_materia_expediente_aberta,
+            # que já checam os dois lados), não por parâmetro de rota — daí
+            # a mesma URL servir os dois casos.
+            success_url = reverse('sapl.sessao:votacaonominal_v2', kwargs={'pk': spk})
+        else:
+            registro_view_name = registro_view_names[materia_votacao.tipo_votacao]
+            success_url = reverse('sapl.sessao:' + registro_view_name, kwargs={
+                'pk': spk, 'oid': materia_votacao.pk,
+                'mid': materia_votacao.materia_id})
+            if 'page' in request.GET:
+                success_url += '?page={}'.format(request.GET['page'])
     else:
         query_params = "?"
         if 'page' in request.GET:
@@ -359,57 +390,60 @@ def customize_link_materia(context, pk, has_permission, is_expediente):
         exist_retirada = bool(retiradas)
         exist_leitura = bool(leituras)
 
-        if (obj.tipo_votacao != LEITURA and not exist_resultado and not exist_retirada) or \
-                (obj.tipo_votacao == LEITURA and not exist_leitura):
+        if (obj.tipo_votacao != TipoVotacao.LEITURA and not exist_resultado and not exist_retirada) or \
+                (obj.tipo_votacao == TipoVotacao.LEITURA and not exist_leitura):
             if obj.votacao_aberta:
                 url = ''
                 if is_expediente:
-                    if obj.tipo_votacao == SIMBOLICA:
-                        url = reverse('sapl.sessao:votacaosimbolicaexp',
+                    if obj.tipo_votacao == TipoVotacao.SIMBOLICA:
+                        url = reverse('sapl.sessao:votacaosimbolicaexp_v2',
                                       kwargs={
                                           'pk': obj.sessao_plenaria_id,
                                           'oid': obj.pk,
                                           'mid': obj.materia_id})
-                    elif obj.tipo_votacao == NOMINAL:
-                        url = reverse('sapl.sessao:votacaonominalexp',
-                                      kwargs={
-                                          'pk': obj.sessao_plenaria_id,
-                                          'oid': obj.pk,
-                                          'mid': obj.materia_id})
-                    elif obj.tipo_votacao == SECRETA:
+                    elif obj.tipo_votacao == TipoVotacao.NOMINAL:
+                        # Nominal (Ordem do Dia e Expediente) unificado na
+                        # mesma tela v2 sem oid/mid — mesmo raciocínio do
+                        # branch "else" (Ordem do Dia) logo abaixo.
+                        url = reverse('sapl.sessao:votacaonominal_v2',
+                                      kwargs={'pk': obj.sessao_plenaria_id})
+                    elif obj.tipo_votacao == TipoVotacao.SECRETA:
                         url = reverse('sapl.sessao:votacaosecretaexp',
                                       kwargs={
                                           'pk': obj.sessao_plenaria_id,
                                           'oid': obj.pk,
                                           'mid': obj.materia_id})
-                    elif obj.tipo_votacao == LEITURA:
-                        url = reverse('sapl.sessao:leituraexp',
+                    elif obj.tipo_votacao == TipoVotacao.LEITURA:
+                        url = reverse('sapl.sessao:leituraexp_v2',
                                       kwargs={
                                           'pk': obj.sessao_plenaria_id,
                                           'oid': obj.pk,
                                           'mid': obj.materia_id})
 
                 else:
-                    if obj.tipo_votacao == SIMBOLICA:
-                        url = reverse('sapl.sessao:votacaosimbolica',
+                    # Ordem do Dia: Simbólica/Nominal/Leitura têm tela de
+                    # registro v2 (Vue) — mesmo link que abrir_votacao()
+                    # usa para redirecionar direto após abrir. Secreta
+                    # continua na legada (sem tela v2). votacaonominal_v2
+                    # não tem oid/mid na URL (matéria resolvida via o
+                    # broadcast do WebSocket).
+                    if obj.tipo_votacao == TipoVotacao.SIMBOLICA:
+                        url = reverse('sapl.sessao:votacaosimbolica_v2',
                                       kwargs={
                                           'pk': obj.sessao_plenaria_id,
                                           'oid': obj.pk,
                                           'mid': obj.materia_id})
-                    elif obj.tipo_votacao == NOMINAL:
-                        url = reverse('sapl.sessao:votacaonominal',
-                                      kwargs={
-                                          'pk': obj.sessao_plenaria_id,
-                                          'oid': obj.pk,
-                                          'mid': obj.materia_id})
-                    elif obj.tipo_votacao == SECRETA:
+                    elif obj.tipo_votacao == TipoVotacao.NOMINAL:
+                        url = reverse('sapl.sessao:votacaonominal_v2',
+                                      kwargs={'pk': obj.sessao_plenaria_id})
+                    elif obj.tipo_votacao == TipoVotacao.SECRETA:
                         url = reverse('sapl.sessao:votacaosecreta',
                                       kwargs={
                                           'pk': obj.sessao_plenaria_id,
                                           'oid': obj.pk,
                                           'mid': obj.materia_id})
-                    elif obj.tipo_votacao == LEITURA:
-                        url = reverse('sapl.sessao:leituraod',
+                    elif obj.tipo_votacao == TipoVotacao.LEITURA:
+                        url = reverse('sapl.sessao:leituraod_v2',
                                       kwargs={
                                           'pk': obj.sessao_plenaria_id,
                                           'oid': obj.pk,
@@ -421,7 +455,7 @@ def customize_link_materia(context, pk, has_permission, is_expediente):
                     page_number = "<input type='hidden' name='page' value='%s' />" % context['page']
 
                 if has_permission:
-                    if obj.tipo_votacao != LEITURA:
+                    if obj.tipo_votacao != TipoVotacao.LEITURA:
                         btn_registrar = '''
                                         <form action="%s">
                                         <input type="submit" class="btn btn-primary"
@@ -461,7 +495,7 @@ def customize_link_materia(context, pk, has_permission, is_expediente):
                         url += '&page=' + context['page']
 
                 if has_permission:
-                    if not obj.tipo_votacao == LEITURA:
+                    if not obj.tipo_votacao == TipoVotacao.LEITURA:
                         btn_abrir = '''
                                             Matéria não votada<br />
                                             <a href="%s"
@@ -490,7 +524,7 @@ def customize_link_materia(context, pk, has_permission, is_expediente):
                           retirada_observacao))
 
         else:
-            if obj.tipo_votacao == LEITURA:
+            if obj.tipo_votacao == TipoVotacao.LEITURA:
                 resultado = leituras[-1]
                 resultado_descricao = "Matéria lida"
                 resultado_observacao = resultado.observacao
@@ -502,51 +536,51 @@ def customize_link_materia(context, pk, has_permission, is_expediente):
             if has_permission:
                 url = ''
                 if is_expediente:
-                    if obj.tipo_votacao == SIMBOLICA:
+                    if obj.tipo_votacao == TipoVotacao.SIMBOLICA:
                         url = reverse(
                             'sapl.sessao:votacaosimbolicaexpedit',
                             kwargs={
                                 'pk': obj.sessao_plenaria_id,
                                 'oid': obj.pk,
                                 'mid': obj.materia_id})
-                    elif obj.tipo_votacao == NOMINAL:
+                    elif obj.tipo_votacao == TipoVotacao.NOMINAL:
                         url = reverse('sapl.sessao:votacaonominalexpedit',
                                       kwargs={
                                           'pk': obj.sessao_plenaria_id,
                                           'oid': obj.pk,
                                           'mid': obj.materia_id})
-                    elif obj.tipo_votacao == SECRETA:
+                    elif obj.tipo_votacao == TipoVotacao.SECRETA:
                         url = reverse('sapl.sessao:votacaosecretaexpedit',
                                       kwargs={
                                           'pk': obj.sessao_plenaria_id,
                                           'oid': obj.pk,
                                           'mid': obj.materia_id})
-                    elif obj.tipo_votacao == LEITURA:
+                    elif obj.tipo_votacao == TipoVotacao.LEITURA:
                         url = reverse('sapl.sessao:leituraexp',
                                       kwargs={
                                           'pk': obj.sessao_plenaria_id,
                                           'oid': obj.pk,
                                           'mid': obj.materia_id})
                 else:
-                    if obj.tipo_votacao == SIMBOLICA:
+                    if obj.tipo_votacao == TipoVotacao.SIMBOLICA:
                         url = reverse('sapl.sessao:votacaosimbolicaedit',
                                       kwargs={
                                           'pk': obj.sessao_plenaria_id,
                                           'oid': obj.pk,
                                           'mid': obj.materia_id})
-                    elif obj.tipo_votacao == NOMINAL:
+                    elif obj.tipo_votacao == TipoVotacao.NOMINAL:
                         url = reverse('sapl.sessao:votacaonominaledit',
                                       kwargs={
                                           'pk': obj.sessao_plenaria_id,
                                           'oid': obj.pk,
                                           'mid': obj.materia_id})
-                    elif obj.tipo_votacao == SECRETA:
+                    elif obj.tipo_votacao == TipoVotacao.SECRETA:
                         url = reverse('sapl.sessao:votacaosecretaedit',
                                       kwargs={
                                           'pk': obj.sessao_plenaria_id,
                                           'oid': obj.pk,
                                           'mid': obj.materia_id})
-                    elif obj.tipo_votacao == LEITURA:
+                    elif obj.tipo_votacao == TipoVotacao.LEITURA:
                         url = reverse('sapl.sessao:leituraod',
                                       kwargs={
                                           'pk': obj.sessao_plenaria_id,
@@ -554,14 +588,14 @@ def customize_link_materia(context, pk, has_permission, is_expediente):
                                           'mid': obj.materia_id})
 
                 resultado = (
-                    '<a href="%s?page=%s">%s<br/><br/>%s</a>' % (
-                        url,
-                        context.get('page', 1),
-                        resultado_descricao,
-                        resultado_observacao))
+                        '<a href="%s?page=%s">%s<br/><br/>%s</a>' % (
+                    url,
+                    context.get('page', 1),
+                    resultado_descricao,
+                    resultado_observacao))
             else:
 
-                if obj.tipo_votacao == NOMINAL:
+                if obj.tipo_votacao == TipoVotacao.NOMINAL:
                     if is_expediente:
                         url = reverse(
                             'sapl.sessao:votacao_nominal_transparencia',
@@ -569,7 +603,7 @@ def customize_link_materia(context, pk, has_permission, is_expediente):
                                 'pk': obj.sessao_plenaria_id,
                                 'oid': obj.pk,
                                 'mid': obj.materia_id}) + \
-                            '?&materia=expediente'
+                              '?&materia=expediente'
                     else:
                         url = reverse(
                             'sapl.sessao:votacao_nominal_transparencia',
@@ -577,14 +611,14 @@ def customize_link_materia(context, pk, has_permission, is_expediente):
                                 'pk': obj.sessao_plenaria_id,
                                 'oid': obj.pk,
                                 'mid': obj.materia_id}) + \
-                            '?&materia=ordem'
+                              '?&materia=ordem'
 
                     resultado = ('<a href="%s">%s<br/>%s</a>' %
                                  (url,
                                   resultado_descricao,
                                   resultado_observacao))
 
-                elif obj.tipo_votacao == SIMBOLICA:
+                elif obj.tipo_votacao == TipoVotacao.SIMBOLICA:
                     if is_expediente:
                         url = reverse(
                             'sapl.sessao:votacao_simbolica_transparencia',
@@ -592,7 +626,7 @@ def customize_link_materia(context, pk, has_permission, is_expediente):
                                 'pk': obj.sessao_plenaria_id,
                                 'oid': obj.pk,
                                 'mid': obj.materia_id}) + \
-                            '?&materia=expediente'
+                              '?&materia=expediente'
                     else:
                         url = reverse(
                             'sapl.sessao:votacao_simbolica_transparencia',
@@ -600,7 +634,7 @@ def customize_link_materia(context, pk, has_permission, is_expediente):
                                 'pk': obj.sessao_plenaria_id,
                                 'oid': obj.pk,
                                 'mid': obj.materia_id}) + \
-                            '?&materia=ordem'
+                              '?&materia=ordem'
 
                     resultado = ('<a href="%s">%s<br/>%s</a>' %
                                  (url,
@@ -864,7 +898,7 @@ class MateriaOrdemDiaCrud(MasterDetailCrud):
                 sessao_plenaria=self.kwargs['pk']).aggregate(
                 Max('numero_ordem'))['numero_ordem__max']
             self.initial['numero_ordem'] = (
-                max_numero_ordem if max_numero_ordem else 0) + 1
+                                               max_numero_ordem if max_numero_ordem else 0) + 1
             return self.initial
 
         def get_success_url(self):
@@ -1005,7 +1039,7 @@ class ExpedienteMateriaCrud(MasterDetailCrud):
                 sessao_plenaria=self.kwargs['pk']).aggregate(
                 Max('numero_ordem'))['numero_ordem__max']
             initial['numero_ordem'] = (
-                max_numero_ordem if max_numero_ordem else 0) + 1
+                                          max_numero_ordem if max_numero_ordem else 0) + 1
             return initial
 
         def get_success_url(self):
@@ -1043,6 +1077,35 @@ class ExpedienteMateriaCrud(MasterDetailCrud):
         layout_key = 'ExpedienteMateriaDetail'
 
 
+class BroadcastPainelOnSaveMixin:
+    """
+    Oradores entram no payload do painel (oradores[]) — sem WS polling como
+    rede de segurança, a fila de oradores só chega ao painel se create/
+    update/delete avisarem explicitamente.
+
+    Não usa self.kwargs['pk']: em MasterDetailCrud isso só é o pk da
+    SessaoPlenaria pai em CreateView (nested direto sob a URL do pai) — em
+    UpdateView/DeleteView 'pk' é o pk do próprio Orador sendo editado ou
+    apagado (ver MasterDetailCrud.DeleteView.get_url_regex(), que usa o
+    mesmo padrão de URL "<model>/<pk>/delete"; get_success_url() já
+    resolve o pai via self.object, não via kwargs, pelo mesmo motivo).
+    form_valid() sempre tem self.object populado (form.save()) depois do
+    super(); delete() precisa capturar o pai antes de apagar, senão não há
+    mais o que ler.
+    """
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        broadcast_dados_painel(self.request, self.object.sessao_plenaria_id)
+        return response
+
+    def delete(self, request, *args, **kwargs):
+        sessao_pk = self.get_object().sessao_plenaria_id
+        response = super().delete(request, *args, **kwargs)
+        broadcast_dados_painel(request, sessao_pk)
+        return response
+
+
 # Orador das Explicações Pessoais
 class OradorCrud(MasterDetailCrud):
     model = Orador
@@ -1063,7 +1126,7 @@ class OradorCrud(MasterDetailCrud):
                     {'subnav_template_name': 'sessao/subnav-solene.yaml'})
             return context
 
-    class CreateView(MasterDetailCrud.CreateView):
+    class CreateView(BroadcastPainelOnSaveMixin, MasterDetailCrud.CreateView):
 
         form_class = OradorForm
         template_name = 'sessao/oradores_create.html'
@@ -1100,7 +1163,7 @@ class OradorCrud(MasterDetailCrud):
                     {'subnav_template_name': 'sessao/subnav-solene.yaml'})
             return context
 
-    class UpdateView(MasterDetailCrud.UpdateView):
+    class UpdateView(BroadcastPainelOnSaveMixin, MasterDetailCrud.UpdateView):
 
         form_class = OradorForm
 
@@ -1120,7 +1183,7 @@ class OradorCrud(MasterDetailCrud):
                     {'subnav_template_name': 'sessao/subnav-solene.yaml'})
             return context
 
-    class DeleteView(MasterDetailCrud.DeleteView):
+    class DeleteView(BroadcastPainelOnSaveMixin, MasterDetailCrud.DeleteView):
 
         def get_context_data(self, **kwargs):
             context = super().get_context_data(**kwargs)
@@ -1136,7 +1199,7 @@ class OradorCrud(MasterDetailCrud):
 class OradorExpedienteCrud(OradorCrud):
     model = OradorExpediente
 
-    class CreateView(MasterDetailCrud.CreateView):
+    class CreateView(BroadcastPainelOnSaveMixin, MasterDetailCrud.CreateView):
 
         form_class = OradorExpedienteForm
         template_name = 'sessao/oradores_create.html'
@@ -1161,7 +1224,7 @@ class OradorExpedienteCrud(OradorCrud):
             return reverse('sapl.sessao:oradorexpediente_list',
                            kwargs={'pk': self.kwargs['pk']})
 
-    class UpdateView(MasterDetailCrud.UpdateView):
+    class UpdateView(BroadcastPainelOnSaveMixin, MasterDetailCrud.UpdateView):
         form_class = OradorExpedienteForm
 
         def get_initial(self):
@@ -1203,7 +1266,7 @@ class OradorExpedienteCrud(OradorCrud):
                     {'subnav_template_name': 'sessao/subnav-solene.yaml'})
             return context
 
-    class DeleteView(MasterDetailCrud.DeleteView):
+    class DeleteView(BroadcastPainelOnSaveMixin, MasterDetailCrud.DeleteView):
 
         def get_context_data(self, **kwargs):
             context = super().get_context_data(**kwargs)
@@ -1219,7 +1282,7 @@ class OradorExpedienteCrud(OradorCrud):
 class OradorOrdemDiaCrud(OradorCrud):
     model = OradorOrdemDia
 
-    class CreateView(MasterDetailCrud.CreateView):
+    class CreateView(BroadcastPainelOnSaveMixin, MasterDetailCrud.CreateView):
         form_class = OradorOrdemDiaForm
         template_name = 'sessao/oradores_create.html'
 
@@ -1237,7 +1300,7 @@ class OradorOrdemDiaCrud(OradorCrud):
             context["ultima_ordem"] = ultimo_orador.numero_ordem if ultimo_orador else 0
             return context
 
-    class UpdateView(MasterDetailCrud.UpdateView):
+    class UpdateView(BroadcastPainelOnSaveMixin, MasterDetailCrud.UpdateView):
         form_class = OradorOrdemDiaForm
 
         def get_initial(self):
@@ -1516,6 +1579,11 @@ class PresencaView(FormMixin, PresencaMixin, DetailView):
             msg = _('Presença em Sessão salva com sucesso!')
             messages.add_message(request, messages.SUCCESS, msg)
 
+            # Presença entra no payload do painel (presentes[]) — sem WS
+            # polling como rede de segurança, o painel só sabe que alguém
+            # chegou/saiu se este POST avisar.
+            broadcast_dados_painel(request, self.object.id)
+
             return self.form_valid(form)
         else:
             return self.form_invalid(form)
@@ -1532,7 +1600,12 @@ class PainelView(PermissionRequiredForAppCrudMixin, TemplateView):
 
     def get(self, request, *args, **kwargs):
         if request.user.is_anonymous:
-            self.template_name = 'painel/index.html'
+            # painel/index.html foi removido nesta branch; o telão público
+            # é servido por painel_v2.html (sapl.painel:painel_principal).
+            # Ramo inalcançável hoje (has_module_perms é sempre False para
+            # AnonymousUser, PermissionRequiredForAppCrudMixin barra antes
+            # de chegar aqui) — mantido por segurança caso isso mude.
+            self.template_name = 'painel/painel_v2.html'
 
         request.session['discurso'] = 'stop'
         request.session['aparte'] = 'stop'
@@ -1568,6 +1641,16 @@ class PainelView(PermissionRequiredForAppCrudMixin, TemplateView):
         sessao_pk = kwargs['pk']
         sessao = SessaoPlenaria.objects.get(pk=sessao_pk)
         context = TemplateView.get_context_data(self, **kwargs)
+
+        from django.core.cache import cache
+        from sapl.painel.views import CRONOMETRO_CACHE_KEY
+        cronometros_status = {
+            'discurso': cache.get(CRONOMETRO_CACHE_KEY.format('discurso')),
+            'aparte': cache.get(CRONOMETRO_CACHE_KEY.format('aparte')),
+            'ordem': cache.get(CRONOMETRO_CACHE_KEY.format('ordem')),
+            'consideracoes': cache.get(CRONOMETRO_CACHE_KEY.format('consideracoes')),
+        }
+
         context.update({
             'head_title': str(_('Painel Plenário')),
             'sessao_id': sessao_pk,
@@ -1576,7 +1659,8 @@ class PainelView(PermissionRequiredForAppCrudMixin, TemplateView):
             'cronometro_discurso': cronometro_discurso,
             'cronometro_aparte': cronometro_aparte,
             'cronometro_ordem': cronometro_ordem,
-            'cronometro_consideracoes': cronometro_consideracoes})
+            'cronometro_consideracoes': cronometro_consideracoes,
+            'cronometros_status_json': json.dumps(cronometros_status)})
 
         tipo_sessao = sessao.tipo
         if tipo_sessao.nome == "Solene":
@@ -1634,6 +1718,8 @@ class PresencaOrdemDiaView(FormMixin, PresencaMixin, DetailView):
 
             msg = _('Presença em Ordem do Dia salva com sucesso!')
             messages.add_message(request, messages.SUCCESS, msg)
+
+            broadcast_dados_painel(request, self.object.id)
 
             return self.form_valid(form)
         else:
@@ -1771,7 +1857,7 @@ def insere_parlamentar_composicao(request):
     username = request.user.username
     if request.user.has_perm(
             '%s.add_%s' % (
-                AppConfig.label, IntegranteMesa._meta.model_name)):
+                    AppConfig.label, IntegranteMesa._meta.model_name)):
 
         composicao = IntegranteMesa()
 
@@ -1835,7 +1921,7 @@ def remove_parlamentar_composicao(request):
     username = request.user.username
     if request.POST and request.user.has_perm(
             '%s.delete_%s' % (
-                AppConfig.label, IntegranteMesa._meta.model_name)):
+                    AppConfig.label, IntegranteMesa._meta.model_name)):
 
         if 'composicao_mesa' in request.POST:
             try:
@@ -2841,9 +2927,9 @@ class VotacaoEditView(SessaoPermissionMixin):
 
         url = request.get_full_path()
 
-        if "votsimb" in url:
+        if "votacao/simbolica" in url:
             titulo = _("Votação Simbólica")
-        elif "votsec" in url:
+        elif "votacao/secreta" in url:
             titulo = _("Votação Secreta")
         else:
             titulo = _("Não definida")
@@ -2883,6 +2969,64 @@ class VotacaoEditView(SessaoPermissionMixin):
                        kwargs={'pk': pk}) + page
 
 
+def _check_sessao_permission(user):
+    return user.has_module_perms(AppConfig.label)
+
+
+@never_cache
+@user_passes_test(_check_sessao_permission)
+def votacao_nominal_v2_view(request, pk):
+    """
+    Shell da página Vue de votação nominal. tipos_resultado nunca vem do
+    broadcast do painel (build_dados_painel() não o inclui) — renderizado
+    aqui, uma vez, no contexto inicial, e lido pelo Vue no mount (ver GAP
+    3 do plano de merge). A rota anterior era um TemplateView puro, sem
+    nenhuma checagem de permissão — fechado aqui, mesmo padrão de
+    sapl.painel.views.check_permission.
+    """
+    context = {
+        'pk': pk,
+        'tipos_resultado': list(TipoResultadoVotacao.objects.all().values('id', 'nome')),
+    }
+    return render(request, 'sessao/votacao/votacao_v2.html', context)
+
+
+@never_cache
+@user_passes_test(_check_sessao_permission)
+def votacao_simbolica_v2_view(request, pk, oid, mid, fase='ordem'):
+    """
+    Shell da página Vue de votação simbólica — mesmo racional de
+    votacao_nominal_v2_view acima. Uma só view/template pra Ordem do Dia e
+    Expediente (mesma unificação do Nominal); `fase` só afeta qual tabela
+    de presença conta ('ordem' -> PresencaOrdemDia, 'expediente' ->
+    SessaoPlenariaPresenca — mesmo par usado em sessao_votacao() e
+    get_presentes()). total_presentes/total_votantes seguem o mesmo
+    cálculo de VotacaoView.get()/VotacaoExpedienteView.get() (contagem de
+    presentes ativos/inativos) — não vêm de build_dados_painel(), cujo
+    num_presentes reflete a etapa como um todo, não necessariamente a
+    mesma contagem "com/sem presidente" que esta tela usa.
+    """
+    presenca_model = PresencaOrdemDia if fase == 'ordem' else SessaoPlenariaPresenca
+    presentes_id = [
+        presente.parlamentar_id for presente in presenca_model.objects.filter(
+            sessao_plenaria_id=pk)
+    ]
+    total_presentes = len(presentes_id)
+    total_votantes = Parlamentar.objects.filter(
+        id__in=presentes_id, ativo=True).count()
+
+    context = {
+        'pk': pk,
+        'oid': oid,
+        'mid': mid,
+        'fase': fase,
+        'total_presentes': total_presentes,
+        'total_votantes': total_votantes,
+        'tipos_resultado': list(TipoResultadoVotacao.objects.all().values('id', 'nome')),
+    }
+    return render(request, 'sessao/votacao/votacao_simbolica_v2.html', context)
+
+
 class VotacaoView(SessaoPermissionMixin):
     """
         Votação Simbólica e Secreta
@@ -2899,9 +3043,9 @@ class VotacaoView(SessaoPermissionMixin):
         url = request.get_full_path()
 
         # TODO: HACK, VERIFICAR MELHOR FORMA DE FAZER ISSO
-        if "votsimb" in url:
+        if "votacao/simbolica" in url:
             titulo = _("Votação Simbólica")
-        elif "votsec" in url:
+        elif "votacao/secreta" in url:
             titulo = _("Votação Secreta")
         else:
             titulo = _("Não definida")
@@ -2931,14 +3075,30 @@ class VotacaoView(SessaoPermissionMixin):
 
     def post(self, request, *args, **kwargs):
         self.object = self.get_object()
-        form = VotacaoForm(request.POST)
+
+        # Branch JSON usada pela página Vue de votação simbólica — gated
+        # em content_type pra não afetar em nada os posts HTML normais
+        # (votacaosecreta e votacaosimbolicabloco, que também passam por
+        # esta view e nunca mandam application/json).
+        wants_json = request.content_type == 'application/json'
+        if wants_json:
+            try:
+                body = json.loads(request.body)
+            except json.JSONDecodeError:
+                return JsonResponse({"ok": False, "message": "JSON inválido."}, status=400)
+            post_data = QueryDict('', mutable=True)
+            post_data.update({k: str(v) for k, v in body.items()})
+        else:
+            post_data = request.POST
+
+        form = VotacaoForm(post_data)
         context = self.get_context_data(object=self.object)
         url = request.get_full_path()
 
         # ====================================================
-        if "votsimb" in url:
+        if "votacao/simbolica" in url:
             titulo = _("Votação Simbólica")
-        elif "votsec" in url:
+        elif "votacao/secreta" in url:
             titulo = _("Votação Secreta")
         else:
             titulo = _("Não definida")
@@ -2966,38 +3126,45 @@ class VotacaoView(SessaoPermissionMixin):
         context.update({'form': form})
         # ====================================================
 
-        if 'cancelar-votacao' in request.POST:
+        if 'cancelar-votacao' in post_data:
             ordem.votacao_aberta = False
             ordem.save()
+            # Faltava aqui: fechar/cancelar a votação nunca notificava o
+            # painel via WebSocket, só no próximo poll (ver plano de merge).
+            broadcast_dados_painel(request, self.kwargs['pk'])
+            if wants_json:
+                return JsonResponse({"ok": True, "redirect_url": self.get_success_url()})
             return self.form_valid(form)
 
         if form.is_valid():
             materia_id = kwargs['mid']
             ordem_id = kwargs['oid']
 
-            qtde_votos = (int(request.POST['votos_sim']) +
-                          int(request.POST['votos_nao']) +
-                          int(request.POST['abstencoes']))
+            qtde_votos = (int(post_data['votos_sim']) +
+                          int(post_data['votos_nao']) +
+                          int(post_data['abstencoes']))
 
-            if (int(request.POST['voto_presidente']) == 0):
+            if (int(post_data['voto_presidente']) == 0):
                 qtde_ativos -= 1
 
             if qtde_votos != qtde_ativos:
                 msg = _(
                     'O total de votos não corresponde com a quantidade de votantes!')
+                if wants_json:
+                    return JsonResponse({"ok": False, "message": str(msg)}, status=400)
                 messages.add_message(request, messages.ERROR, msg)
                 return self.render_to_response(context)
             else:
                 try:
                     votacao = RegistroVotacao()
-                    votacao.numero_votos_sim = int(request.POST['votos_sim'])
-                    votacao.numero_votos_nao = int(request.POST['votos_nao'])
-                    votacao.numero_abstencoes = int(request.POST['abstencoes'])
-                    votacao.observacao = request.POST['observacao']
+                    votacao.numero_votos_sim = int(post_data['votos_sim'])
+                    votacao.numero_votos_nao = int(post_data['votos_nao'])
+                    votacao.numero_abstencoes = int(post_data['abstencoes'])
+                    votacao.observacao = post_data['observacao']
                     votacao.materia_id = materia_id
                     votacao.ordem_id = ordem_id
                     votacao.tipo_resultado_votacao_id = int(
-                        request.POST['resultado_votacao'])
+                        post_data['resultado_votacao'])
                     votacao.user = request.user
                     votacao.ip = get_client_ip(request)
                     votacao.save()
@@ -3005,18 +3172,29 @@ class VotacaoView(SessaoPermissionMixin):
                     username = request.user.username
                     self.logger.error('user=' + username + '. Problemas ao salvar RegistroVotacao da materia de id={} '
                                                            'e da ordem de id={}. '.format(materia_id, ordem_id) + str(
-                                                               e))
+                        e))
+                    if wants_json:
+                        return JsonResponse({"ok": False, "message": "Erro ao salvar o registro de votação."},
+                                            status=400)
                     return self.form_invalid(form)
                 else:
                     ordem = OrdemDia.objects.get(id=ordem_id)
                     resultado = TipoResultadoVotacao.objects.get(
-                        id=request.POST['resultado_votacao'])
+                        id=post_data['resultado_votacao'])
                     ordem.resultado = resultado.nome
                     ordem.votacao_aberta = False
                     ordem.save()
+                    # Idem: fechar a votação com resultado nunca notificava
+                    # o painel via WebSocket.
+                    broadcast_dados_painel(request, self.kwargs['pk'])
 
+                if wants_json:
+                    return JsonResponse({"ok": True, "redirect_url": self.get_success_url()})
                 return self.form_valid(form)
         else:
+            if wants_json:
+                errors = {f: e[0] for f, e in form.errors.items()}
+                return JsonResponse({"ok": False, "message": "Formulário inválido.", "errors": errors}, status=400)
             return self.render_to_response(context)
 
     def get_tipos_votacao(self):
@@ -3047,388 +3225,6 @@ def fechar_votacao_materia(materia):
     materia.votacao_aberta = False
     materia.registro_aberto = False
     materia.save()
-
-
-class VotacaoNominalAbstract(SessaoPermissionMixin):
-    template_name = 'sessao/votacao/nominal.html'
-    ordem = None
-    expediente = None
-    form_class = VotacaoNominalForm
-
-    logger = logging.getLogger(__name__)
-
-    def _get_materia_votacao(self, request, kwargs):
-        """
-        Resolve a OrdemDia/ExpedienteMateria sendo registrada, sem nenhum
-        efeito colateral (não altera registro_aberto nem qualquer outro
-        estado) — apenas consulta. Retorna
-        (materia_votacao, presentes, total, redirect); quando a matéria não
-        pode ser exibida (já votada ou com a votação fechada), os três
-        primeiros valores são None e `redirect` é a resposta a devolver.
-        """
-        username = request.user.username
-        if self.ordem:
-            ordem_id = kwargs['oid']
-            if RegistroVotacao.objects.filter(ordem_id=ordem_id).exists():
-                msg = _('Esta matéria já foi votada!')
-                messages.add_message(request, messages.ERROR, msg)
-                self.logger.info(
-                    'user=' + username + '. Matéria (ordem_id={}) já votada!'.format(ordem_id))
-                return None, None, None, HttpResponseRedirect(reverse(
-                    'sapl.sessao:ordemdia_list', kwargs={'pk': kwargs['pk']}))
-
-            try:
-                materia_votacao = OrdemDia.objects.get(id=ordem_id)
-            except ObjectDoesNotExist:
-                self.logger.error(
-                    'user=' + username + '. Objeto OrdemDia (pk={}) não existe.'.format(ordem_id))
-                raise Http404()
-
-            presentes = PresencaOrdemDia.objects.filter(
-                sessao_plenaria_id=materia_votacao.sessao_plenaria_id,
-                parlamentar__ativo=True)
-
-            if not materia_votacao.votacao_aberta:
-                self.logger.error(
-                    'user=' + username + '. A votação para esta OrdemDia (id={}) encontra-se fechada!'.format(ordem_id))
-                msg = _('A votação para esta matéria encontra-se fechada!')
-                messages.add_message(request, messages.ERROR, msg)
-                return None, None, None, HttpResponseRedirect(reverse(
-                    'sapl.sessao:ordemdia_list', kwargs={'pk': kwargs['pk']}))
-
-        elif self.expediente:
-            expediente_id = kwargs['oid']
-            if (RegistroVotacao.objects.filter(
-                    expediente_id=expediente_id).exists()):
-                self.logger.error(
-                    "user=" + username + ". RegistroVotacao (expediente_id={}) já existe.".format(expediente_id))
-                msg = _('Esta matéria já foi votada!')
-                messages.add_message(request, messages.ERROR, msg)
-                return None, None, None, HttpResponseRedirect(reverse(
-                    'sapl.sessao:expedientemateria_list',
-                    kwargs={'pk': kwargs['pk']}))
-
-            try:
-                self.logger.debug(
-                    "user=" + username + ". Tentando obter Objeto ExpedienteMateria com id={}.".format(expediente_id))
-                materia_votacao = ExpedienteMateria.objects.get(id=expediente_id)
-            except ObjectDoesNotExist:
-                self.logger.error(
-                    'user=' + username + '. Objeto ExpedienteMateria com id={} não existe.'.format(expediente_id))
-                raise Http404()
-
-            presentes = SessaoPlenariaPresenca.objects.filter(
-                sessao_plenaria_id=materia_votacao.sessao_plenaria_id,
-                parlamentar__ativo=True)
-
-            if not materia_votacao.votacao_aberta:
-                msg = _(
-                    'A votação para este ExpedienteMateria (id={}) encontra-se fechada!'.format(expediente_id))
-                messages.add_message(request, messages.ERROR, msg)
-                return None, None, None, HttpResponseRedirect(reverse(
-                    'sapl.sessao:expedientemateria_list',
-                    kwargs={'pk': kwargs['pk']}))
-
-        total = presentes.count()
-        return materia_votacao, presentes, total, None
-
-    def _build_registro_context(self, materia_votacao, presentes, total):
-        materia = {'materia': materia_votacao.materia,
-                   'ementa': sub(
-                       '&nbsp;', ' ', strip_tags(
-                           materia_votacao.materia.ementa))}
-        return {'materia': materia, 'object': self.get_object(),
-                'parlamentares': self.get_parlamentares(presentes),
-                'form': self.get_form(),
-                'total': total,
-                'registro_aberto': materia_votacao.registro_aberto}
-
-    def _redirect_same_registro(self, kwargs, page):
-        view = ('sapl.sessao:votacaonominal' if self.ordem
-                else 'sapl.sessao:votacaonominalexp')
-        return HttpResponseRedirect(reverse(view, kwargs={
-            'pk': kwargs['pk'], 'oid': kwargs['oid'], 'mid': kwargs['mid']}) + page)
-
-    def _redirect_lista(self, kwargs, page):
-        view = ('sapl.sessao:ordemdia_list' if self.ordem
-                else 'sapl.sessao:expedientemateria_list')
-        return HttpResponseRedirect(
-            reverse(view, kwargs={'pk': kwargs['pk']}) + page +
-            "#id{}".format(kwargs['mid']))
-
-    def get(self, request, *args, **kwargs):
-        if request.GET.get('status') == '1':
-            return self._status_json(kwargs)
-        materia_votacao, presentes, total, redirect = self._get_materia_votacao(
-            request, kwargs)
-        if redirect:
-            return redirect
-        context = self._build_registro_context(materia_votacao, presentes, total)
-        return self.render_to_response(context)
-
-    def _status_json(self, kwargs):
-        """
-        Poll leve para a tela de registro (nominal.html) acompanhar, em tempo
-        real, os votos que chegam pelos tablets — sem os efeitos colaterais
-        de _get_materia_votacao (mensagens, redirect quando já votada) e sem
-        a máscara de mostrar_voto do sapl.painel:dados_painel (que é para o
-        telão público; aqui é a tela da própria Mesa, que precisa do valor
-        real para não sobrescrever por engano um voto que mudou).
-        """
-        model = OrdemDia if self.ordem else ExpedienteMateria
-        lookup_field = 'ordem_id' if self.ordem else 'expediente_id'
-        try:
-            materia_votacao = model.objects.get(id=kwargs['oid'])
-        except ObjectDoesNotExist:
-            raise Http404()
-
-        votos = dict(VotoParlamentar.objects.filter(
-            **{lookup_field: materia_votacao.id}).values_list(
-            'parlamentar_id', 'voto'))
-
-        return JsonResponse({
-            'votacao_aberta': materia_votacao.votacao_aberta,
-            'registro_aberto': materia_votacao.registro_aberto,
-            'ja_registrada': RegistroVotacao.objects.filter(
-                **{lookup_field: materia_votacao.id}).exists(),
-            'votos': votos,
-        })
-
-    def _lock_materia_votacao(self, materia_votacao):
-        model = OrdemDia if self.ordem else ExpedienteMateria
-        return model.objects.select_for_update().get(pk=materia_votacao.pk)
-
-    def post(self, request, *args, **kwargs):
-        self.object = self.get_object()
-        username = request.user.username
-
-        page = ''
-        if 'page' in self.request.GET:
-            page = '?page={}'.format(self.request.GET['page'])
-
-        materia_votacao, presentes, total, redirect = self._get_materia_votacao(
-            request, kwargs)
-        if redirect:
-            return redirect
-
-        fase_sessao_field = 'ordem_id' if self.ordem else 'expediente_id'
-        fase_sessao_value = kwargs['oid']
-
-        if 'reabrir-votacao' in request.POST:
-            with transaction.atomic():
-                materia_votacao = self._lock_materia_votacao(materia_votacao)
-                materia_votacao.registro_aberto = False
-                materia_votacao.save(update_fields=['registro_aberto'])
-            self.logger.info(
-                'user=' + username + '. Reabriu a matéria (id={}) para novos votos.'.format(fase_sessao_value))
-            return self._redirect_same_registro(kwargs, page)
-
-        if 'bloquear-registro-votacao' in request.POST:
-            with transaction.atomic():
-                materia_votacao = self._lock_materia_votacao(materia_votacao)
-                materia_votacao.registro_aberto = True
-                materia_votacao.save(update_fields=['registro_aberto'])
-            self.logger.info(
-                'user=' + username + '. Bloqueou novos votos para a matéria (id={}).'.format(fase_sessao_value))
-            return self._redirect_same_registro(kwargs, page)
-
-        if 'cancelar-votacao' in request.POST:
-            with transaction.atomic():
-                materia_votacao = self._lock_materia_votacao(materia_votacao)
-                fechar_votacao_materia(materia_votacao)
-            return self._redirect_lista(kwargs, page)
-
-        if 'salvar-votacao' in request.POST:
-            form = self.get_form()
-            if not form.is_valid():
-                return self.form_invalid(form)
-
-            if form.cleaned_data['resultado_votacao'] is None:
-                form.add_error(None, _('Não é possível finalizar a votação sem '
-                                       'nenhum resultado da votação'))
-                return self.form_invalid(form)
-
-            votos_submetidos = []
-            for voto_codificado in request.POST.getlist('voto_parlamentar'):
-                try:
-                    voto_submetido, parlamentar_id = voto_codificado.split(':', 1)
-                except ValueError:
-                    form.add_error(None, _('Formato de voto inválido.'))
-                    return self.form_invalid(form)
-                if voto_submetido not in ('Sim', 'Não', 'Abstenção', 'Não Votou'):
-                    form.add_error(None, _('Voto inválido.'))
-                    return self.form_invalid(form)
-                votos_submetidos.append((voto_submetido, parlamentar_id))
-
-            skipped_parlamentares = []
-            with transaction.atomic():
-                materia_votacao = self._lock_materia_votacao(materia_votacao)
-                if (not materia_votacao.votacao_aberta or
-                        RegistroVotacao.objects.filter(
-                            **{fase_sessao_field: fase_sessao_value}).exists()):
-                    messages.error(
-                        request, _('A votação já foi encerrada por outra operação.'))
-                    return self._redirect_lista(kwargs, page)
-
-                for voto_submetido, parlamentar_id in votos_submetidos:
-                    if voto_submetido == 'Não Votou':
-                        # "Não Votou" é só o valor padrão do <select> para
-                        # quem o operador não escolheu nada — não é um voto
-                        # de fato. Gravá-lo agora travaria a linha desse
-                        # parlamentar (nominal.html desabilita o <select>
-                        # sempre que existe um VotoParlamentar) mesmo quando
-                        # o fechamento falha por falta de votos reais. Os
-                        # presentes que continuarem sem voto recebem
-                        # 'Não Votou' só depois que o RegistroVotacao existe.
-                        continue
-                    voto_parlamentar, created = VotoParlamentar.objects.select_for_update().get_or_create(
-                        parlamentar_id=parlamentar_id,
-                        **{fase_sessao_field: fase_sessao_value})
-                    if created:
-                        voto_parlamentar.voto = voto_submetido
-                        voto_parlamentar.user = request.user
-                        voto_parlamentar.ip = get_client_ip(request)
-                        voto_parlamentar.save()
-                    elif voto_parlamentar.voto != voto_submetido:
-                        # Alguém (tipicamente via tablet) já registrou um
-                        # voto diferente do valor deste formulário desde que
-                        # a tela de registro foi carregada. O voto já
-                        # registrado prevalece — não sobrescrevemos com um
-                        # valor obsoleto do formulário em lote.
-                        skipped_parlamentares.append(voto_parlamentar.parlamentar)
-
-                votos_atuais = VotoParlamentar.objects.filter(
-                    **{fase_sessao_field: fase_sessao_value},
-                    parlamentar_id__in=presentes.values('parlamentar_id'))
-                votos_sim = votos_atuais.filter(voto='Sim').count()
-                votos_nao = votos_atuais.filter(voto='Não').count()
-                abstencoes = votos_atuais.filter(voto='Abstenção').count()
-
-                if votos_sim + votos_nao + abstencoes == 0:
-                    self.logger.error('user=' + username + '. Não é possível finalizar a votação sem '
-                                                           'nenhum voto')
-                    form.add_error(None, _('Não é possível finalizar a votação sem '
-                                           'nenhum voto'))
-                    return self.form_invalid(form)
-
-                votacao = RegistroVotacao(
-                    numero_votos_sim=votos_sim,
-                    numero_votos_nao=votos_nao,
-                    numero_abstencoes=abstencoes,
-                    observacao=request.POST.get('observacao', None),
-                    user=request.user,
-                    ip=get_client_ip(request),
-                    materia_id=materia_votacao.materia.id,
-                    tipo_resultado_votacao=form.cleaned_data['resultado_votacao'])
-                setattr(votacao, fase_sessao_field, fase_sessao_value)
-                votacao.save()
-
-                # save()/create() em vez de update()/bulk_create(): só
-                # eles disparam os sinais que gravam o AuditLog.
-                for voto in votos_atuais:
-                    voto.votacao = votacao
-                    voto.save(update_fields=['votacao'])
-                for presenca in presentes.exclude(
-                        parlamentar_id__in=votos_atuais.values('parlamentar_id')):
-                    VotoParlamentar.objects.create(
-                        parlamentar_id=presenca.parlamentar_id,
-                        voto='Não Votou',
-                        votacao=votacao,
-                        user=request.user,
-                        ip=get_client_ip(request),
-                        **{fase_sessao_field: fase_sessao_value})
-
-                materia_votacao.resultado = form.cleaned_data['resultado_votacao'].nome
-                materia_votacao.votacao_aberta = False
-                materia_votacao.registro_aberto = False
-                materia_votacao.save()
-
-                # Verifica se existe algum VotoParlamentar sem RegistroVotacao
-                # Por exemplo, se algum parlamentar votar e sua presença for
-                # removida da ordem do dia/expediente antes da conclusão da
-                # votação
-                VotoParlamentar.objects.filter(
-                    **{fase_sessao_field: fase_sessao_value}, votacao__isnull=True).delete()
-
-            if skipped_parlamentares:
-                nomes = ', '.join(p.nome_parlamentar for p in skipped_parlamentares)
-                messages.add_message(
-                    request, messages.WARNING,
-                    _('O(s) voto(s) de %(nomes)s já haviam sido registrados '
-                      'e não foram sobrescritos.') % {'nomes': nomes})
-
-            return self.form_valid(form)
-
-        # Nenhuma ação reconhecida: volta para a tela de registro (GET).
-        return self._redirect_same_registro(kwargs, page)
-
-    def form_invalid(self, form):
-        errors_tuple = [(form[e].label, form.errors[e])
-                        for e in form.errors if e in form.fields]
-        error_message = '''<ul>'''
-        for e in errors_tuple:
-            error_message += '''<li><b>%s</b>: %s</li>''' % (e[0], e[1][0])
-        for e in form.non_field_errors():
-            error_message += '''<li>%s</li>''' % e
-        error_message += '''</ul>'''
-
-        messages.add_message(self.request, messages.ERROR, error_message)
-
-        if self.ordem:
-            view = 'sapl.sessao:votacaonominal'
-        elif self.expediente:
-            view = 'sapl.sessao:votacaonominalexp'
-        else:
-            view = None
-
-        return HttpResponseRedirect(reverse(
-            view,
-            kwargs={'pk': self.kwargs['pk'],
-                    'oid': self.kwargs['oid'],
-                    'mid': self.kwargs['mid']}))
-
-    def get_parlamentares(self, presencas):
-        self.object = self.get_object()
-
-        presentes = [p.parlamentar for p in presencas]
-
-        if self.ordem:
-            voto_parlamentar = VotoParlamentar.objects.filter(
-                ordem=self.kwargs['oid'])
-        elif self.expediente:
-            voto_parlamentar = VotoParlamentar.objects.filter(
-                expediente=self.kwargs['oid'])
-
-        for parlamentar in Parlamentar.objects.filter(ativo=True):
-            if parlamentar in presentes:
-                try:
-                    voto = voto_parlamentar.get(
-                        parlamentar=parlamentar)
-                except ObjectDoesNotExist:
-                    username = self.request.user.username
-                    self.logger.warning('User={}. Objeto voto_parlamentar do parlamentar de id={} não existe.'
-                                        .format(username, parlamentar.pk))
-                    yield [parlamentar, None]
-                else:
-                    yield [parlamentar, voto.voto]
-
-    def get_success_url(self):
-        page = ''
-        if 'page' in self.request.GET:
-            page = '?page={}'.format(self.request.GET['page'])
-
-        pk = self.kwargs['pk']
-
-        if self.ordem:
-            return reverse(
-                'sapl.sessao:ordemdia_list',
-                kwargs={'pk': pk}
-            ) + page + "#id{}".format(self.kwargs['mid'])
-        elif self.expediente:
-            return reverse(
-                'sapl.sessao:expedientemateria_list',
-                kwargs={'pk': pk}
-            ) + page + "#id{}".format(self.kwargs['mid'])
 
 
 class VotacaoNominalEditAbstract(SessaoPermissionMixin):
@@ -3563,16 +3359,6 @@ class VotacaoNominalEditAbstract(SessaoPermissionMixin):
                 'sapl.sessao:expedientemateria_list',
                 kwargs={'pk': pk}
             ) + page + "#id{}".format(self.kwargs['mid'])
-
-
-class VotacaoNominalView(VotacaoNominalAbstract):
-    ordem = True
-    expediente = False
-
-
-class VotacaoNominalExpedienteView(VotacaoNominalAbstract):
-    expediente = True
-    ordem = False
 
 
 class VotacaoNominalEditView(VotacaoNominalEditAbstract):
@@ -3727,9 +3513,9 @@ class VotacaoExpedienteView(SessaoPermissionMixin):
         url = request.get_full_path()
 
         # TODO: HACK, VERIFICAR MELHOR FORMA DE FAZER ISSO
-        if "votsimb" in url:
+        if "votacao/simbolica" in url:
             titulo = _("Votação Simbólica")
-        elif "votsec" in url:
+        elif "votacao/secreta" in url:
             titulo = _("Votação Secreta")
         else:
             titulo = _("Não definida")
@@ -3760,14 +3546,30 @@ class VotacaoExpedienteView(SessaoPermissionMixin):
 
     def post(self, request, *args, **kwargs):
         self.object = self.get_object()
-        form = VotacaoForm(request.POST)
+
+        # Branch JSON usada pela página Vue de votação simbólica (mesma de
+        # VotacaoView.post, agora também para Expediente) — gated em
+        # content_type pra não afetar os posts HTML normais (secreta e
+        # simbólicabloco, que também passam por esta view).
+        wants_json = request.content_type == 'application/json'
+        if wants_json:
+            try:
+                body = json.loads(request.body)
+            except json.JSONDecodeError:
+                return JsonResponse({"ok": False, "message": "JSON inválido."}, status=400)
+            post_data = QueryDict('', mutable=True)
+            post_data.update({k: str(v) for k, v in body.items()})
+        else:
+            post_data = request.POST
+
+        form = VotacaoForm(post_data)
         context = self.get_context_data(object=self.object)
         url = request.get_full_path()
 
         # ====================================================
-        if "votsimb" in url:
+        if "votacao/simbolica" in url:
             titulo = _("Votação Simbólica")
-        elif "votsec" in url:
+        elif "votacao/secreta" in url:
             titulo = _("Votação Secreta")
         else:
             titulo = _("Não definida")
@@ -3796,56 +3598,73 @@ class VotacaoExpedienteView(SessaoPermissionMixin):
         context.update({'form': form})
         # ====================================================
 
-        if 'cancelar-votacao' in request.POST:
+        if 'cancelar-votacao' in post_data:
             expediente.votacao_aberta = False
             expediente.save()
+            # Mesmo gap de VotacaoView.post: cancelar não notificava o
+            # painel via WebSocket, só no próximo poll (removido).
+            broadcast_dados_painel(request, self.kwargs['pk'])
+            if wants_json:
+                return JsonResponse({"ok": True, "redirect_url": self.get_success_url()})
             return self.form_valid(form)
 
         if form.is_valid():
             materia_id = kwargs['mid']
             expediente_id = kwargs['oid']
 
-            qtde_votos = (int(request.POST['votos_sim']) +
-                          int(request.POST['votos_nao']) +
-                          int(request.POST['abstencoes']))
+            qtde_votos = (int(post_data['votos_sim']) +
+                          int(post_data['votos_nao']) +
+                          int(post_data['abstencoes']))
 
-            if (int(request.POST['voto_presidente']) == 0):
+            if (int(post_data['voto_presidente']) == 0):
                 qtde_ativos -= 1
 
             if qtde_votos != qtde_ativos:
                 msg = _(
                     'O total de votos não corresponde com a quantidade de votantes!')
+                if wants_json:
+                    return JsonResponse({"ok": False, "message": str(msg)}, status=400)
                 messages.add_message(request, messages.ERROR, msg)
                 return self.render_to_response(context)
             else:
                 try:
                     votacao = RegistroVotacao()
-                    votacao.numero_votos_sim = int(request.POST['votos_sim'])
-                    votacao.numero_votos_nao = int(request.POST['votos_nao'])
-                    votacao.numero_abstencoes = int(request.POST['abstencoes'])
-                    votacao.observacao = request.POST['observacao']
+                    votacao.numero_votos_sim = int(post_data['votos_sim'])
+                    votacao.numero_votos_nao = int(post_data['votos_nao'])
+                    votacao.numero_abstencoes = int(post_data['abstencoes'])
+                    votacao.observacao = post_data['observacao']
                     votacao.materia_id = materia_id
                     votacao.expediente_id = expediente_id
                     votacao.tipo_resultado_votacao_id = int(
-                        request.POST['resultado_votacao'])
+                        post_data['resultado_votacao'])
                     votacao.user = request.user
                     votacao.ip = get_client_ip(request)
                     votacao.save()
                 except Exception as e:
                     username = request.user.username
                     self.logger.error("user=" + username + ". " + str(e))
+                    if wants_json:
+                        return JsonResponse({"ok": False, "message": "Erro ao salvar o registro de votação."},
+                                            status=400)
                     return self.form_invalid(form)
                 else:
                     expediente = ExpedienteMateria.objects.get(
                         id=expediente_id)
                     resultado = TipoResultadoVotacao.objects.get(
-                        id=request.POST['resultado_votacao'])
+                        id=post_data['resultado_votacao'])
                     expediente.resultado = resultado.nome
                     expediente.votacao_aberta = False
                     expediente.save()
+                    # Idem: fechar com resultado não notificava o painel.
+                    broadcast_dados_painel(request, self.kwargs['pk'])
 
+                if wants_json:
+                    return JsonResponse({"ok": True, "redirect_url": self.get_success_url()})
                 return self.form_valid(form)
         else:
+            if wants_json:
+                errors = {f: e[0] for f, e in form.errors.items()}
+                return JsonResponse({"ok": False, "message": "Formulário inválido.", "errors": errors}, status=400)
             return self.render_to_response(context)
 
     def get_tipos_votacao(self):
@@ -3893,9 +3712,9 @@ class VotacaoExpedienteEditView(SessaoPermissionMixin):
 
         url = request.get_full_path()
 
-        if "votsimb" in url:
+        if "votacao/simbolica" in url:
             titulo = _("Votação Simbólica")
-        elif "votsec" in url:
+        elif "votacao/secreta" in url:
             titulo = _("Votação Secreta")
         else:
             titulo = _("Não definida")
@@ -4153,7 +3972,8 @@ class PautaSessaoDetailView(PautaMultiFormatOutputMixin, DetailView):
                 'resultado_observacao': resultado_observacao,
                 'situacao': ultima_tramitacao.status if ultima_tramitacao else _("Não informada"),
                 'processo': f'{str(numeracao.numero_materia)}/{str(numeracao.ano_materia)}' if numeracao else '-',
-                'autor': [str(x.autor) for x in Autoria.objects.select_related("autor").filter(materia_id=o.materia_id)],
+                'autor': [str(x.autor) for x in
+                          Autoria.objects.select_related("autor").filter(materia_id=o.materia_id)],
                 'turno': get_turno(ultima_tramitacao.turno) if ultima_tramitacao else '',
                 'periodo': 'ordem dia',
             })
@@ -4256,7 +4076,6 @@ class PesquisarSessaoPlenariaView(MultiFormatOutputMixin, FilterView):
         self.logger.debug('user=' + username + '. Pesquisa de SessaoPlenaria.')
 
         return r
-
 
 
 class PesquisarPautaSessaoView(PesquisarSessaoPlenariaView):
@@ -4631,7 +4450,7 @@ class LeituraEmBloco(PermissionRequiredForAppCrudMixin, ListView):
 
     def get_queryset(self):
         return ExpedienteMateria.objects.filter(sessao_plenaria_id=self.kwargs['pk'],
-                                                retiradapauta=None, tipo_votacao=LEITURA, registroleitura__materia=None)
+                                                retiradapauta=None, tipo_votacao=TipoVotacao.LEITURA, registroleitura__materia=None)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -4694,6 +4513,8 @@ class LeituraEmBloco(PermissionRequiredForAppCrudMixin, ListView):
                 'Nenhuma matéria selecionada para leitura em Bloco'))
             return self.get(request, self.kwargs)
 
+        broadcast_dados_painel(request, self.kwargs['pk'])
+
         return HttpResponseRedirect(self.get_success_url())
 
     def get_success_url(self):
@@ -4711,7 +4532,7 @@ class LeituraEmBlocoExpediente(LeituraEmBloco):
 
     def get_queryset(self):
         return ExpedienteMateria.objects.filter(sessao_plenaria_id=self.kwargs['pk'],
-                                                retiradapauta=None, tipo_votacao=LEITURA, registroleitura__materia=None)
+                                                retiradapauta=None, tipo_votacao=TipoVotacao.LEITURA, registroleitura__materia=None)
 
 
 class LeituraEmBlocoOrdemDia(LeituraEmBloco):
@@ -4720,7 +4541,7 @@ class LeituraEmBlocoOrdemDia(LeituraEmBloco):
 
     def get_queryset(self):
         return OrdemDia.objects.filter(sessao_plenaria_id=self.kwargs['pk'],
-                                       retiradapauta=None, tipo_votacao=LEITURA, registroleitura__materia=None)
+                                       retiradapauta=None, tipo_votacao=TipoVotacao.LEITURA, registroleitura__materia=None)
 
 
 class VotacaoEmBlocoExpediente(PermissionRequiredForAppCrudMixin, ListView):
@@ -4899,6 +4720,8 @@ class VotacaoEmBlocoSimbolicaView(PermissionRequiredForAppCrudMixin, TemplateVie
                             expediente.votacao_aberta = False
                             expediente.save()
 
+                broadcast_dados_painel(request, self.kwargs['pk'])
+
                 return HttpResponseRedirect(self.get_success_url())
 
             else:
@@ -4917,6 +4740,8 @@ class VotacaoEmBlocoSimbolicaView(PermissionRequiredForAppCrudMixin, TemplateVie
                 for expediente in expedientes:
                     expediente.votacao_aberta = False
                     expediente.save()
+
+            broadcast_dados_painel(request, self.kwargs['pk'])
 
             return HttpResponseRedirect(self.get_success_url())
 
@@ -5032,7 +4857,9 @@ class VotacaoEmBlocoNominalView(PermissionRequiredForAppCrudMixin, TemplateView)
                     sessao_plenaria_id=kwargs['pk'])
                 context.update({'expedientes': expedientes})
             total_presentes = presentes.count()
-            context.update({'parlamentares': self.get_parlamentares(),
+            parlamentares = list(self.get_parlamentares())
+            context.update({'parlamentares': parlamentares,
+                            'parlamentares_json': self._parlamentares_json(parlamentares),
                             'total_presentes': total_presentes})
 
         if 'cancelar-votacao' in request.POST:
@@ -5040,6 +4867,7 @@ class VotacaoEmBlocoNominalView(PermissionRequiredForAppCrudMixin, TemplateView)
                 for ordem_id in request.POST.getlist('ordens'):
                     ordem = OrdemDia.objects.get(id=ordem_id)
                     fechar_votacao_materia(ordem)
+                broadcast_dados_painel(request, self.kwargs['pk'])
                 return HttpResponseRedirect(reverse(
                     'sapl.sessao:ordemdia_list', kwargs={'pk': self.kwargs['pk']}))
             else:
@@ -5047,6 +4875,7 @@ class VotacaoEmBlocoNominalView(PermissionRequiredForAppCrudMixin, TemplateView)
                     expediente = ExpedienteMateria.objects.get(
                         id=expediente_id)
                     fechar_votacao_materia(expediente)
+                broadcast_dados_painel(request, self.kwargs['pk'])
                 return HttpResponseRedirect(reverse(
                     'sapl.sessao:expedientemateria_list',
                     kwargs={'pk': self.kwargs['pk']}))
@@ -5107,6 +4936,10 @@ class VotacaoEmBlocoNominalView(PermissionRequiredForAppCrudMixin, TemplateView)
                             voto_parlamentar.votacao_id = votacao.id
                             voto_parlamentar.user = request.user
                             voto_parlamentar.ip = get_client_ip(request)
+                            # Registro da Mesa, não do parlamentar — explícito
+                            # (não só o default) pra sobrescrever, se preciso,
+                            # um voto que já tinha chegado por tablet.
+                            voto_parlamentar.votado_pelo_parlamentar = False
                             voto_parlamentar.save()
 
                             ordem.resultado = form.cleaned_data['resultado_votacao'].nome
@@ -5153,6 +4986,10 @@ class VotacaoEmBlocoNominalView(PermissionRequiredForAppCrudMixin, TemplateView)
                             voto_parlamentar.votacao_id = votacao.id
                             voto_parlamentar.user = request.user
                             voto_parlamentar.ip = get_client_ip(request)
+                            # Registro da Mesa, não do parlamentar — explícito
+                            # (não só o default) pra sobrescrever, se preciso,
+                            # um voto que já tinha chegado por tablet.
+                            voto_parlamentar.votado_pelo_parlamentar = False
                             voto_parlamentar.save()
 
                             expediente.resultado = form.cleaned_data['resultado_votacao'].nome
@@ -5162,6 +4999,8 @@ class VotacaoEmBlocoNominalView(PermissionRequiredForAppCrudMixin, TemplateView)
                     VotoParlamentar.objects.filter(
                         expediente_id=expediente_id,
                         votacao__isnull=True).delete()
+
+                broadcast_dados_painel(request, self.kwargs['pk'])
 
                 return HttpResponseRedirect(self.get_success_url())
 
@@ -5252,13 +5091,28 @@ class VotacaoEmBlocoNominalView(PermissionRequiredForAppCrudMixin, TemplateView)
             context.update({'expedientes': expedientes})
 
         total_presentes = presentes.count()
-        context.update({'parlamentares': self.get_parlamentares(),
+        parlamentares = list(self.get_parlamentares())
+        context.update({'parlamentares': parlamentares,
+                        'parlamentares_json': self._parlamentares_json(parlamentares),
                         'total_presentes': total_presentes,
                         'resultado_votacao': TipoResultadoVotacao.objects.all(),
                         'form': form,
                         'origem': self.request.POST['origem']})
 
         return self.render_to_response(context)
+
+    @staticmethod
+    def _parlamentares_json(parlamentares):
+        # [parlamentar, voto|None] -> shape que VotacaoNominalBloco.vue
+        # espera (frontend/src/components/votacao-nominal-bloco/).
+        return [
+            {
+                'parlamentar_id': p.id,
+                'nome_parlamentar': p.nome_parlamentar,
+                'voto': voto,
+            }
+            for p, voto in parlamentares
+        ]
 
 
 class RetiradaPautaCrud(MasterDetailCrud):
@@ -5296,6 +5150,84 @@ class RetiradaPautaCrud(MasterDetailCrud):
 
     class DeleteView(MasterDetailCrud.DeleteView):
         pass
+
+
+@never_cache
+@user_passes_test(_check_sessao_permission)
+def leitura_v2_view(request, pk, oid, mid, fase='ordem'):
+    """
+    Shell da página Vue de leitura de matéria — Ordem do Dia e Expediente
+    (mesma unificação de votacao_simbolica_v2_view/votacaonominal_v2);
+    `fase` decide qual modelo é `oid` (OrdemDia vs ExpedienteMateria) e
+    qual FK de RegistroLeitura preencher, mesmo par usado em
+    leitura_v2_action logo abaixo e no resto do código (ver
+    votos_status()/get_presentes()).
+    """
+    materia = MateriaLegislativa.objects.get(id=mid)
+    model = OrdemDia if fase == 'ordem' else ExpedienteMateria
+    lookup_field = 'ordem' if fase == 'ordem' else 'expediente'
+    materia_votacao = model.objects.get(id=oid)
+    registro = RegistroLeitura.objects.filter(
+        materia=materia, **{lookup_field: materia_votacao}).first()
+    context = {
+        'pk': pk,
+        'oid': oid,
+        'mid': mid,
+        'fase': fase,
+        'materia_texto': str(materia),
+        'materia_ementa': materia.ementa,
+        'observacao': registro.observacao if registro else '',
+    }
+    return render(request, 'sessao/votacao/leitura_v2.html', context)
+
+
+@user_passes_test(_check_sessao_permission)
+def leitura_v2_action(request, pk, oid, mid, fase='ordem'):
+    """
+    Registra a leitura direto, sem passar por OrdemExpedienteLeituraForm
+    (cujos campos materia/ordem/user/ip são HiddenInput preenchidos via
+    initial — desenhado pra um form HTML renderizado pelo Django, não
+    pra receber um POST JSON de fora). update_or_create porque a tela
+    legada permite reeditar a observação de uma leitura já registrada.
+    """
+    if request.method != 'POST':
+        return JsonResponse({"ok": False, "message": "Only POST allowed"}, status=405)
+    if request.content_type == 'application/json':
+        try:
+            body = json.loads(request.body)
+        except json.JSONDecodeError:
+            return JsonResponse({"ok": False, "message": "JSON inválido."}, status=400)
+    else:
+        body = request.POST
+
+    materia = MateriaLegislativa.objects.get(id=mid)
+    model = OrdemDia if fase == 'ordem' else ExpedienteMateria
+    lookup_field = 'ordem' if fase == 'ordem' else 'expediente'
+    materia_votacao = model.objects.get(id=oid)
+
+    RegistroLeitura.objects.update_or_create(
+        materia=materia, **{lookup_field: materia_votacao},
+        defaults={
+            'observacao': body.get('observacao', ''),
+            'user': request.user,
+            'ip': get_client_ip(request),
+        })
+
+    materia_votacao.resultado = "Matéria lida"
+    materia_votacao.votacao_aberta = False
+    materia_votacao.save()
+
+    # Mesmo gap encontrado em VotacaoView.post(): registrar a leitura
+    # também muda o estado da matéria no painel e nunca notificava via
+    # WebSocket, só no próximo poll.
+    broadcast_dados_painel(request, pk)
+
+    lista_url = 'sapl.sessao:ordemdia_list' if fase == 'ordem' \
+        else 'sapl.sessao:expedientemateria_list'
+    return JsonResponse({
+        "ok": True,
+        "redirect_url": reverse(lista_url, kwargs={'pk': pk}),
+    })
 
 
 class AbstractLeituraView(FormView):
@@ -5497,7 +5429,7 @@ class CorrespondenciaCrud(MasterDetailCrud):
                 sessao_plenaria=self.kwargs['pk']).aggregate(
                 Max('numero_ordem'))['numero_ordem__max']
             initial['numero_ordem'] = (
-                max_numero_ordem if max_numero_ordem else 0) + 1
+                                          max_numero_ordem if max_numero_ordem else 0) + 1
 
             return initial
 

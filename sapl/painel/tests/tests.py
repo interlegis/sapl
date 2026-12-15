@@ -1,3 +1,5 @@
+import datetime
+
 import pytest
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
@@ -7,7 +9,9 @@ from model_bakery import baker
 
 from sapl.base.models import AppConfig as ConfiguracoesAplicacao
 from sapl.materia.models import MateriaLegislativa, TipoMateriaLegislativa
-from sapl.parlamentares.models import (Legislatura, Mandato, Parlamentar,
+from sapl.painel.views import build_dados_painel
+from sapl.parlamentares.models import (Filiacao, Legislatura, Mandato,
+                                       Parlamentar, Partido,
                                        SessaoLegislativa, Votante)
 from sapl.sessao.models import (ExpedienteMateria, OrdemDia,
                                 PresencaOrdemDia, SessaoPlenaria,
@@ -15,15 +19,40 @@ from sapl.sessao.models import (ExpedienteMateria, OrdemDia,
                                 VotoParlamentar)
 
 NOMINAL = 2
-LEITURA = 4
 
 
-def _sessao_plenaria():
+def _sessao_plenaria(data_inicio=None):
     legislatura = baker.make(Legislatura)
     sessao_legislativa = baker.make(SessaoLegislativa)
     tipo = baker.make(TipoSessaoPlenaria)
+    kwargs = {}
+    if data_inicio is not None:
+        kwargs['data_inicio'] = data_inicio
     return baker.make(SessaoPlenaria, legislatura=legislatura,
-                      sessao_legislativa=sessao_legislativa, tipo=tipo, numero=1)
+                      sessao_legislativa=sessao_legislativa, tipo=tipo, numero=1,
+                      **kwargs)
+
+
+def _presente_com_mandato(sessao, data_inicio_mandato, data_fim_mandato=None,
+                          partido_sigla=None, filiacao_data=None):
+    """
+    Como _presente() (que ainda não existia neste arquivo antes desta
+    regressão), mas cria também um Mandato — nenhuma fixture deste arquivo
+    fazia isso antes, então nenhum teste aqui de fato exercia o ramo de
+    get_presentes() que confere `mandato_set.filter(legislatura=...)`. É
+    exatamente esse ramo que Milestone 1 troca por uma view SQL, então
+    precisa de cobertura própria antes de qualquer refatoração.
+    """
+    parlamentar = baker.make(Parlamentar, ativo=True)
+    baker.make(PresencaOrdemDia, sessao_plenaria=sessao, parlamentar=parlamentar)
+    baker.make(Mandato, parlamentar=parlamentar, legislatura=sessao.legislatura,
+               data_inicio_mandato=data_inicio_mandato,
+               data_fim_mandato=data_fim_mandato)
+    if partido_sigla:
+        partido = baker.make(Partido, sigla=partido_sigla)
+        baker.make(Filiacao, parlamentar=parlamentar, partido=partido,
+                   data=filiacao_data or data_inicio_mandato)
+    return parlamentar
 
 
 def _materia():
@@ -37,14 +66,6 @@ def _ordem_nominal_aberta(registro_aberto=False):
     ordem = baker.make(OrdemDia, sessao_plenaria=sessao, materia=materia,
                        tipo_votacao=NOMINAL, votacao_aberta=True,
                        registro_aberto=registro_aberto)
-    return sessao, ordem
-
-
-def _ordem_leitura_aberta():
-    sessao = _sessao_plenaria()
-    materia = _materia()
-    ordem = baker.make(OrdemDia, sessao_plenaria=sessao, materia=materia,
-                       tipo_votacao=LEITURA, votacao_aberta=True)
     return sessao, ordem
 
 
@@ -71,11 +92,6 @@ def _votante_com_client(sessao):
     client = Client()
     client.force_login(user)
     return parlamentar, client
-
-
-def _registrar_url(sessao, ordem):
-    return reverse('sapl.sessao:votacaonominal',
-                   kwargs={'pk': sessao.pk, 'oid': ordem.pk, 'mid': ordem.materia_id})
 
 
 @pytest.mark.django_db(transaction=False)
@@ -148,40 +164,6 @@ def test_voto_do_vereador_prevalece_sobre_lote_do_operador(admin_client):
 
 
 @pytest.mark.django_db(transaction=False)
-def test_post_de_voto_bloqueado_nao_persiste(admin_client, admin_user):
-    sessao, ordem = _ordem_nominal_aberta(registro_aberto=True)
-    parlamentar = _votante(sessao, admin_user)
-
-    response = admin_client.post(
-        reverse('sapl.painel:voto_individual'), {'voto': 'Sim'})
-
-    assert response.status_code == 302
-    assert not VotoParlamentar.objects.filter(
-        ordem=ordem, parlamentar=parlamentar).exists()
-
-    # voto_individual.html é avulso (não herda base.html): o erro precisa
-    # aparecer na própria tela do tablet.
-    pagina = admin_client.get(response.url)
-    assert 'A votação não está disponível para novos votos.' in pagina.content.decode()
-
-
-@pytest.mark.django_db(transaction=False)
-def test_post_rejeita_valor_de_voto_invalido(admin_client, admin_user):
-    sessao, ordem = _ordem_nominal_aberta()
-    parlamentar = _votante(sessao, admin_user)
-
-    response = admin_client.post(
-        reverse('sapl.painel:voto_individual'), {'voto': 'Outro'})
-
-    assert response.status_code == 302
-    assert not VotoParlamentar.objects.filter(
-        ordem=ordem, parlamentar=parlamentar).exists()
-
-    pagina = admin_client.get(response.url)
-    assert 'Voto inválido.' in pagina.content.decode()
-
-
-@pytest.mark.django_db(transaction=False)
 def test_propria_tela_nao_mostra_voto_de_outra_materia(admin_client):
     """
     Regressão: votacao() buscava o voto do próprio vereador com
@@ -215,112 +197,52 @@ def test_propria_tela_nao_mostra_voto_de_outra_materia(admin_client):
         ordem=ordem_antiga, parlamentar=vereador).voto == 'Sim'
 
 
-@pytest.mark.django_db(transaction=False)
-def test_get_dados_painel_nao_usa_etag_incompleto(admin_client):
-    baker.make(ConfiguracoesAplicacao, mostrar_voto=True, mostrar_brasao_painel=False)
-    sessao, ordem = _ordem_nominal_aberta()
-    url = reverse('sapl.painel:dados_painel', kwargs={'pk': sessao.pk})
-
-    primeira = admin_client.get(url)
-    assert primeira.status_code == 200
-    assert 'ETag' not in primeira
-
-    # Mesmo que um cliente antigo ainda envie o último valor conhecido, a
-    # resposta deve ser sempre recalculada para não ocultar mudanças em
-    # presenças, oradores ou configuração do painel.
-    segunda = admin_client.get(url, HTTP_IF_NONE_MATCH='"valor-antigo"')
-    assert segunda.status_code == 200
-    assert 'ETag' not in segunda
+@pytest.fixture
+def locmem_cache(settings):
+    """
+    O cache padrão do projeto é file-based (persiste em disco entre runs de
+    teste) — cronômetro agora vive nesse cache, então sem isolar aqui os
+    testes abaixo vazariam estado real pro cache de dev compartilhado.
+    """
+    settings.CACHES = {
+        'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'},
+    }
 
 
 @pytest.mark.django_db(transaction=False)
-def test_painel_exibe_nao_votou_para_parlamentar_sem_voto(admin_client):
+def test_cronometro_e_compartilhado_entre_sessoes_diferentes(locmem_cache, admin_client):
     """
-    Quem estava presente e não votou chega ao painel como 'Não Votou' depois
-    do encerramento. Para dado legado sem VotoParlamentar (voto null), o
-    JavaScript mostra "Não votou" só com a votação registrada — com ela
-    aberta, voto vazio significa apenas "ainda não votou".
+    Regressão: get_cronometro_status() lia de request.session — o
+    Presidente apertando "iniciar" no cronômetro só mudava o que ELE via;
+    o telão público (outra sessão/browser) nunca via a mudança. Agora o
+    estado fica em cache compartilhado, então uma segunda sessão/cliente
+    completamente separada precisa ver o mesmo valor.
+
+    Lê o resultado via build_dados_painel() diretamente (não mais pelo
+    endpoint HTTP get_dados_painel/dados_painel, removido com o polling —
+    ninguém mais o chama por HTTP; o mesmo build_dados_painel() é o que os
+    broadcasts via WebSocket usam, então continua sendo o ponto de
+    verdade certo pra este teste). request=None é seguro aqui:
+    build_dados_painel() nunca lê nada de request, só repassa adiante para
+    get_cronometro_status(), que também o ignora e lê do cache direto.
     """
-    baker.make(ConfiguracoesAplicacao, mostrar_voto=True,
-               mostrar_brasao_painel=False)
-    sessao, ordem = _ordem_nominal_aberta()
-    tipo_resultado = baker.make(TipoResultadoVotacao, nome='Aprovada',
-                                natureza='A')
-    votou = baker.make(Parlamentar, ativo=True)
-    nao_votou = baker.make(Parlamentar, ativo=True)
-    for parlamentar in (votou, nao_votou):
-        baker.make(PresencaOrdemDia, sessao_plenaria=sessao,
-                   parlamentar=parlamentar)
-        baker.make(Mandato, parlamentar=parlamentar,
-                   legislatura=sessao.legislatura)
-
-    resposta_registro = admin_client.post(_registrar_url(sessao, ordem), {
-        'salvar-votacao': '1',
-        'resultado_votacao': str(tipo_resultado.pk),
-        'observacao': '',
-        'voto_parlamentar': [
-            'Sim:{}'.format(votou.pk),
-            'Não Votou:{}'.format(nao_votou.pk),
-        ],
-    })
-    assert resposta_registro.status_code == 302
-
-    dados = admin_client.get(reverse(
-        'sapl.painel:dados_painel', kwargs={'pk': sessao.pk})).json()
-    parlamentar_sem_voto = next(
-        p for p in dados['presentes'] if p['parlamentar_id'] == nao_votou.pk)
-    assert parlamentar_sem_voto['voto'] == 'Não Votou'
-
-    painel = admin_client.get(reverse(
-        'sapl.painel:painel_principal', kwargs={'pk': sessao.pk}))
-    assert painel.status_code == 200
-    assert b'if (!parlamentar.voto && registrada)' in painel.content
-    assert 'Não votou'.encode() in painel.content
-
-
-@pytest.mark.django_db(transaction=False)
-def test_dados_painel_leitura_nao_tem_voto_individual(admin_client, admin_user):
-    """
-    Contrato consumido pelo JS do painel (sapl/templates/painel/index.html):
-    para uma matéria em Leitura, tipo_votacao chega como a string 'Leitura'
-    (não o código inteiro) e nenhum parlamentar presente recebe um voto —
-    é isso que permite ao JS distinguir "não há voto individual nesta
-    matéria" de "ainda não votou".
-    """
-    baker.make(ConfiguracoesAplicacao, mostrar_voto=True, mostrar_brasao_painel=False)
-    sessao, ordem = _ordem_leitura_aberta()
-    _votante(sessao, admin_user)
-
-    dados = admin_client.get(reverse(
-        'sapl.painel:dados_painel', kwargs={'pk': sessao.pk})).json()
-
-    assert dados['tipo_votacao'] == 'Leitura'
-    assert all(p['voto'] == '' for p in dados['presentes'])
-
-
-@pytest.mark.django_db(transaction=False)
-def test_dados_painel_sem_materia_nao_envia_tipo_votacao(admin_client, admin_user):
-    """
-    Sem nenhuma matéria aberta ou já votada/lida (ex.: sessão solene), a
-    chave tipo_votacao não é enviada — o JS trata isso como "sem voto
-    individual" da mesma forma que trata 'Leitura'.
-    """
-    baker.make(ConfiguracoesAplicacao, mostrar_voto=True, mostrar_brasao_painel=False)
     sessao = _sessao_plenaria()
+    baker.make(ConfiguracoesAplicacao, mostrar_voto=True, mostrar_brasao_painel=False)
 
-    dados = admin_client.get(reverse(
-        'sapl.painel:dados_painel', kwargs={'pk': sessao.pk})).json()
+    admin_client.get(reverse('sapl.painel:cronometro_painel'),
+                     {'tipo': 'discurso', 'action': 'start'})
 
-    assert 'tipo_votacao' not in dados
+    data = build_dados_painel(None, sessao.pk)
+    assert data['cronometro_discurso'] == 'start'
 
 
 @pytest.mark.django_db(transaction=False)
 def test_votante_status_reflete_estado_e_nao_exige_permissao_do_painel():
     """
     votante_status precisa ser alcançável por uma conta só-Votante (sem
-    nenhuma permissão do app painel) — é por isso que não reaproveita
-    get_dados_painel, que exige check_permission (permissão de módulo do
-    app painel).
+    nenhuma permissão do app painel) — é por isso que tem sua própria
+    checagem de permissão (parlamentares.can_vote) em vez de reaproveitar
+    check_permission (permissão de módulo do app painel).
     """
     sessao, ordem = _ordem_nominal_aberta()
     vereador, votante_client = _votante_com_client(sessao)
@@ -362,3 +284,41 @@ def test_votante_status_com_duas_votacoes_abertas_nao_acumula_mensagens():
     assert 'mais de uma' in data['error_message']
     assert '<' not in data['error_message']
     assert '_messages' not in votante_client.session
+
+
+@pytest.mark.django_db(transaction=False)
+@pytest.mark.parametrize('voto, registro_aberto', [
+    ('Não Votou', False),  # não é um voto de fato
+    ('Sim', True),         # Mesa bloqueou novos votos
+])
+def test_tablet_rejeita_voto_sem_erro_500(voto, registro_aberto):
+    sessao, ordem = _ordem_nominal_aberta(registro_aberto=registro_aberto)
+    vereador, votante_client = _votante_com_client(sessao)
+
+    response = votante_client.post(
+        reverse('sapl.painel:voto_individual'), {'voto': voto})
+
+    assert response.status_code == 302
+    assert not VotoParlamentar.objects.filter(
+        ordem=ordem, parlamentar=vereador).exists()
+
+
+@pytest.mark.django_db(transaction=False)
+def test_tablet_revalida_presenca_no_momento_do_voto():
+    """
+    A presença é conferida de novo sob o lock da matéria, não só quando o
+    contexto do tablet foi resolvido.
+    """
+    from sapl.painel.views import (VoteError, _resolve_votante_context,
+                                   _save_voto_individual)
+    sessao, ordem = _ordem_nominal_aberta()
+    vereador, votante_client = _votante_com_client(sessao)
+    request = votante_client.get(reverse('sapl.painel:voto_individual')).wsgi_request
+    request.user = Votante.objects.get(parlamentar=vereador).user
+    _, context_vars = _resolve_votante_context(request)
+    PresencaOrdemDia.objects.filter(sessao_plenaria=sessao, parlamentar=vereador).delete()
+
+    with pytest.raises(VoteError):
+        _save_voto_individual(request, context_vars, voto_valor='Sim', ip='127.0.0.1')
+
+    assert not VotoParlamentar.objects.filter(ordem=ordem, parlamentar=vereador).exists()
