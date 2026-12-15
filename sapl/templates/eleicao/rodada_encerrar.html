@@ -1,0 +1,25 @@
+{% extends "eleicao/rodada_form.html" %}
+{% load i18n %}
+
+{% block antes_do_form %}
+  <p>{% trans 'Concorrem' %}: {% for c in rodada.participantes %}{{ c }}{% if not forloop.last %}; {% endif %}{% endfor %}</p>
+  {% if quadro_votos %}
+    <table class="table table-sm" id="quadro-votos">
+      <thead><tr><th>{% trans 'Parlamentar' %}</th><th>{% trans 'Voto' %}</th></tr></thead>
+      <tbody>
+        {% for parlamentar, voto in quadro_votos %}
+          <tr>
+            <td>{{ parlamentar.nome_parlamentar }}</td>
+            <td>{% if voto %}{{ voto.voto_rotulo }}{% else %}<span class="text-muted">{% trans 'Não votou' %}</span>{% endif %}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% elif eleicao.secreta %}
+    <p>
+      {% blocktrans with b=rodada.votos_brancos n=rodada.votos_nulos v=rodada.votantes %}Contagem lançada: {{ v }} votantes, {{ b }} em branco e {{ n }} nulos.{% endblocktrans %}
+      {% for r in rodada.resultados_ordenados %}<br>{{ r.candidatura }}: {{ r.votos }}{% endfor %}
+    </p>
+  {% endif %}
+  <p class="text-muted">{% trans 'Depois de encerrada, a rodada não recebe mais votos, e o SAPL apura o resultado pelas regras da eleição.' %}</p>
+{% endblock antes_do_form %}

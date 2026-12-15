@@ -5,6 +5,10 @@ from sapl.comissoes.views import (AdicionaPautaView, CargoComissaoCrud, Comissao
                                   get_participacoes_comissao, PeriodoComposicaoCrud,
                                   RemovePautaView, ReuniaoCrud, TipoComissaoCrud)
 
+from sapl.comissoes.views_eleicao import (CandidaturaComissaoCrud,
+                                          EleicaoComissaoCrud,
+                                          urlpatterns_eleicao)
+
 from .apps import AppConfig
 
 app_name = AppConfig.name
@@ -14,7 +18,9 @@ urlpatterns = [
                                ComposicaoCrud.get_urls() +
                                ReuniaoCrud.get_urls() +
                                ParticipacaoCrud.get_urls() +
-                               DocumentoAcessorioCrud.get_urls())),
+                               DocumentoAcessorioCrud.get_urls() +
+                               EleicaoComissaoCrud.get_urls() +
+                               CandidaturaComissaoCrud.get_urls())),
 
     url(r'^comissao/(?P<pk>\d+)/materias-em-tramitacao$',
         MateriasTramitacaoListView.as_view(), name='materias_em_tramitacao'),
@@ -27,4 +33,4 @@ urlpatterns = [
         include(PeriodoComposicaoCrud.get_urls())),
     url(r'^sistema/comissao/tipo/', include(TipoComissaoCrud.get_urls())),
     url(r'^sistema/comissao/recupera-participacoes', get_participacoes_comissao),
-]
+] + urlpatterns_eleicao

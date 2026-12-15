@@ -1,0 +1,17 @@
+{% extends "eleicao/rodada_form.html" %}
+{% load i18n %}
+
+{% block antes_do_form %}
+  {% if not pode_proclamar %}
+    <div class="alert alert-warning">{% trans 'A eleição ainda não pode ser proclamada: falta eleger algum cargo, há rodada aberta ou ela já foi proclamada.' %}</div>
+  {% endif %}
+  <p>{% blocktrans with inicio=eleicao.data_inicio_mandato|date:"d/m/Y" fim=eleicao.data_fim_mandato|date:"d/m/Y" %}Mandato de {{ inicio }} a {{ fim }}. A proclamação grava esta composição:{% endblocktrans %}</p>
+  <table class="table table-sm" id="composicao-eleita">
+    <thead><tr><th>{% trans 'Cargo' %}</th><th>{% trans 'Parlamentar' %}</th></tr></thead>
+    <tbody>
+      {% for cargo, parlamentar in composicao_eleita %}
+        <tr><td>{{ cargo }}</td><td>{{ parlamentar.nome_parlamentar }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% endblock antes_do_form %}

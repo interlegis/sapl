@@ -1,0 +1,191 @@
+{% extends "crud/detail.html" %}
+{% load i18n %}
+
+{% block detail_content %}
+  {{ block.super }}
+
+  <h2 class="legend">{% if eleicao.por_chapa %}{% trans 'Chapas' %}{% else %}{% trans 'Candidaturas' %}{% endif %}</h2>
+  {% if candidaturas %}
+    <table class="table table-striped table-hover" id="candidaturas">
+      <thead>
+        <tr>
+          <th>{% trans 'Nº' %}</th>
+          {% if eleicao.por_chapa %}
+            <th>{% trans 'Chapa' %}</th>
+            <th>{% trans 'Integrantes' %}</th>
+          {% else %}
+            <th>{% trans 'Cargo' %}</th>
+            <th>{% trans 'Candidato' %}</th>
+          {% endif %}
+          {% if pode_operar and not eleicao.proclamada %}<th></th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in candidaturas %}
+          <tr>
+            <td>{{ c.numero }}</td>
+            {% if eleicao.por_chapa %}
+              <td>{{ c.nome }}</td>
+              <td>
+                {% for i in c.integrantes.all %}
+                  {{ i.cargo }}: {{ i.parlamentar.nome_parlamentar }}{% if not forloop.last %}<br>{% endif %}
+                {% empty %}
+                  &mdash;
+                {% endfor %}
+              </td>
+            {% else %}
+              <td>{{ c.cargo }}</td>
+              <td>{{ c.rotulo }}</td>
+            {% endif %}
+            {% if pode_operar and not eleicao.proclamada %}
+              <td class="text-right">
+                {% if c.editavel %}
+                  <a href="{% url nome_url_candidatura|add:'_update' c.pk %}" class="btn btn-sm btn-outline-primary">{% trans 'Editar' %}</a>
+                  <a href="{% url nome_url_candidatura|add:'_delete' c.pk %}" class="btn btn-sm btn-outline-danger">{% trans 'Excluir' %}</a>
+                {% endif %}
+              </td>
+            {% endif %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p>{% trans 'Nenhuma candidatura cadastrada.' %}</p>
+  {% endif %}
+  {% if pode_operar %}
+    {% if candidaturas_bloqueadas %}
+      <p class="text-muted">{{ candidaturas_bloqueadas }}</p>
+    {% else %}
+      <a href="{{ url_nova_candidatura }}" class="btn btn-outline-primary" id="nova-candidatura">
+        {% if eleicao.por_chapa %}{% trans 'Adicionar chapa' %}{% else %}{% trans 'Adicionar candidatura' %}{% endif %}
+      </a>
+    {% endif %}
+  {% endif %}
+
+  <h2 class="legend mt-4">{% trans 'Votação' %}</h2>
+  <p class="text-muted">
+    {% blocktrans with v=numero_votantes m=numero_membros %}Aptos a votar agora: {{ v }}. Membros (base da maioria absoluta): {{ m }}.{% endblocktrans %}
+  </p>
+  {% for item in cargos %}
+    <div class="card mb-3 cargo-eleicao" id="cargo-{{ item.cargo.pk|default:'chapa' }}">
+      <div class="card-header">
+        <strong>{% if item.cargo %}{{ item.cargo }}{% else %}{% trans 'Mesa completa (chapa)' %}{% endif %}</strong>
+        {% if item.eleita %}
+          <span class="badge badge-success float-right eleita">{% trans 'Eleita' %}: {{ item.eleita }}</span>
+        {% elif item.aberta %}
+          <span class="badge badge-warning float-right">{{ item.aberta.descricao }} {% trans 'aberto' %}</span>
+        {% endif %}
+      </div>
+      <div class="card-body">
+        {% for r in item.rodadas %}
+          <div class="rodada mb-3">
+            <h4 class="h6">{{ r.descricao }}{% if r.aclamacao %} &middot; {% trans 'aclamação' %}{% endif %}</h4>
+            {% if not r.aberta %}
+              <table class="table table-sm resultado-rodada">
+                <thead><tr><th>{% trans 'Candidatura' %}</th><th class="text-right">{% trans 'Votos' %}</th></tr></thead>
+                <tbody>
+                  {% for res in r.resultados_ordenados %}
+                    <tr{% if r.vencedora_id == res.candidatura_id %} class="table-success"{% endif %}>
+                      <td>{{ res.candidatura }}</td>
+                      <td class="text-right">{% if r.aclamacao %}&mdash;{% else %}{{ res.votos }}{% endif %}</td>
+                    </tr>
+                  {% endfor %}
+                  {% if not r.aclamacao %}
+                    <tr><td>{% trans 'Em branco' %}</td><td class="text-right">{{ r.votos_brancos }}</td></tr>
+                    {% if eleicao.secreta %}<tr><td>{% trans 'Nulos' %}</td><td class="text-right">{{ r.votos_nulos }}</td></tr>{% endif %}
+                    <tr><td>{% trans 'Votantes' %}</td><td class="text-right">{{ r.votantes }}</td></tr>
+                  {% endif %}
+                </tbody>
+              </table>
+              <p class="resultado">{{ r.resultado }}</p>
+            {% else %}
+              <p>{% trans 'Concorrem' %}:
+                {% for c in r.participantes %}{{ c }}{% if not forloop.last %}; {% endif %}{% endfor %}
+              </p>
+              {% if eleicao.nominal %}
+                <p>{% blocktrans with n=item.votos_registrados %}Votos registrados: {{ n }}.{% endblocktrans %}</p>
+              {% endif %}
+            {% endif %}
+          </div>
+        {% endfor %}
+
+        {% if not item.eleita %}
+          {% if item.proxima %}
+            <p class="na-disputa">{% blocktrans with n=item.proxima.0 %}Na disputa do {{ n }}º escrutínio{% endblocktrans %}:
+              {% for c in item.proxima.1 %}{{ c }}{% if not forloop.last %}; {% endif %}{% endfor %}
+            </p>
+          {% endif %}
+          {% if item.fora_da_disputa %}
+            <p class="text-muted fora-da-disputa">{% trans 'Saiu da disputa ao vencer outro cargo' %}:
+              {% for c in item.fora_da_disputa %}{{ c }}{% if not forloop.last %}; {% endif %}{% endfor %}
+            </p>
+          {% endif %}
+        {% endif %}
+
+        {% if pode_operar and not eleicao.proclamada %}
+          <div class="acoes-cargo">
+            {% if item.aberta %}
+              {% if eleicao.nominal %}
+                <a href="{{ item.url_votos }}" class="btn btn-outline-primary">{% trans 'Votos dos parlamentares' %}</a>
+              {% elif eleicao.secreta %}
+                <a href="{{ item.url_contagem }}" class="btn btn-outline-primary">{% trans 'Lançar contagem das cédulas' %}</a>
+              {% endif %}
+              <a href="{{ item.url_encerrar }}" class="btn btn-primary">{% trans 'Encerrar e apurar' %}</a>
+              <form method="post" action="{{ item.url_cancelar }}" class="d-inline" onsubmit="return confirm('{% trans 'Cancelar a rodada e apagar os votos dela?' %}');">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-outline-danger">{% trans 'Cancelar rodada' %}</button>
+              </form>
+            {% elif item.empate %}
+              <a href="{{ item.url_desempate }}" class="btn btn-primary">{% trans 'Decidir o empate' %}</a>
+            {% else %}
+              {% if item.pode_abrir %}
+                <form method="post" action="{{ item.url_abrir }}" class="d-inline">
+                  {% csrf_token %}
+                  <input type="hidden" name="cargo" value="{{ item.cargo.pk|default:'' }}">
+                  <button type="submit" class="btn btn-primary abrir-rodada">
+                    {% blocktrans with n=item.proxima.0 %}Abrir {{ n }}º escrutínio{% endblocktrans %}
+                  </button>
+                </form>
+              {% endif %}
+              {% if item.pode_aclamar %}
+                <form method="post" action="{{ item.url_aclamar }}" class="d-inline">
+                  {% csrf_token %}
+                  <input type="hidden" name="cargo" value="{{ item.cargo.pk|default:'' }}">
+                  <button type="submit" class="btn btn-outline-primary aclamar">{% trans 'Eleger por aclamação' %}</button>
+                </form>
+              {% endif %}
+              {% if not item.eleita and not item.pode_abrir and not item.pode_aclamar and not item.candidaturas %}
+                <span class="text-muted">{% trans 'Sem candidaturas neste cargo.' %}</span>
+              {% endif %}
+            {% endif %}
+          </div>
+        {% endif %}
+      </div>
+    </div>
+  {% empty %}
+    <p>{% trans 'Cadastre as candidaturas para começar a votação.' %}</p>
+  {% endfor %}
+
+  <h2 class="legend mt-4">{% trans 'Proclamação' %}</h2>
+  {% if eleicao.proclamada %}
+    <p id="proclamada">
+      {% blocktrans with data=eleicao.data_proclamacao|date:"d/m/Y H:i" %}Proclamada em {{ data }}.{% endblocktrans %}
+      {% if destino_proclamacao %}<a href="{{ destino_proclamacao.0 }}">{{ destino_proclamacao.1 }}</a>{% endif %}
+    </p>
+  {% endif %}
+  {% if composicao_eleita %}
+    <table class="table table-sm" id="composicao-eleita">
+      <thead><tr><th>{% trans 'Cargo' %}</th><th>{% trans 'Parlamentar' %}</th></tr></thead>
+      <tbody>
+        {% for cargo, parlamentar in composicao_eleita %}
+          <tr><td>{{ cargo }}</td><td>{{ parlamentar.nome_parlamentar }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% elif not eleicao.proclamada %}
+    <p class="text-muted">{% trans 'A composição eleita aparece aqui à medida que os cargos forem decididos.' %}</p>
+  {% endif %}
+  {% if pode_proclamar %}
+    <a href="{{ url_proclamar }}" class="btn btn-success" id="proclamar">{% trans 'Proclamar o resultado' %}</a>
+  {% endif %}
+{% endblock detail_content %}

@@ -1,7 +1,7 @@
 from operator import xor
 
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Q, F
 from django.utils import timezone, formats
 from django.utils.translation import ugettext_lazy as _
@@ -10,7 +10,13 @@ from model_utils import Choices
 from sapl.base.models import Autor
 from sapl.materia.models import MateriaLegislativa
 from sapl.materia.models import Tramitacao
-from sapl.parlamentares.models import (CargoMesa, Legislatura, Parlamentar,
+from sapl.eleicao.models import (SITUACAO_CHOICES, AbstractCandidatura,
+                                 AbstractEleicao,
+                                 AbstractIntegranteCandidatura,
+                                 AbstractResultadoRodada, AbstractRodada,
+                                 AbstractVotoEleicao)
+from sapl.parlamentares.models import (CargoMesa, ComposicaoMesa, Legislatura,
+                                       Mandato, MesaDiretora, Parlamentar,
                                        Partido, SessaoLegislativa)
 from sapl.protocoloadm.models import DocumentoAdministrativo
 from sapl.utils import (YES_NO_CHOICES, SaplGenericRelation,
@@ -797,7 +803,8 @@ ORDENACAO_RESUMO = [
     ('oradores_o_d', 'Oradores da Ordem do Dia'),
     ('oradores_expli', 'Oradores das Explicações Pessoais'),
     ('ocorr_sessao', 'Ocorrências da Sessão'),
-    ('cons_finais', 'Considerações Finais')
+    ('cons_finais', 'Considerações Finais'),
+    ('eleicao_mesa', 'Eleição da Mesa'),
 ]
 
 
@@ -869,6 +876,10 @@ class ResumoOrdenacao(models.Model):
     decimo_sexto = models.CharField(
         max_length=50,
         default=ORDENACAO_RESUMO[15][0]
+    )
+    decimo_setimo = models.CharField(
+        max_length=50,
+        default=ORDENACAO_RESUMO[16][0]
     )
 
     class Meta:
@@ -1113,3 +1124,225 @@ class Correspondencia(models.Model):
 
     def __str__(self):
         return _('Correspondência: {}').format(self.documento)
+
+
+# =============================================================================
+# Eleição da Mesa Diretora. As classes abstratas e a apuração estão em
+# sapl.eleicao, que a eleição dos cargos das comissões também usa.
+
+class EleicaoMesa(AbstractEleicao):
+    sessao_plenaria = models.ForeignKey(
+        SessaoPlenaria, on_delete=models.CASCADE,
+        related_name='eleicaomesa_set', verbose_name=_('Sessão Plenária'))
+    mesa_diretora = models.ForeignKey(
+        MesaDiretora, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='eleicaomesa_set',
+        verbose_name=_('Mesa Diretora gerada'))
+
+    cargo_model = CargoMesa
+
+    class Meta(AbstractEleicao.Meta):
+        verbose_name = _('Eleição da Mesa')
+        verbose_name_plural = _('Eleições da Mesa')
+
+    @property
+    def legislatura(self):
+        return self.sessao_plenaria.legislatura
+
+    @property
+    def data_referencia(self):
+        return self.sessao_plenaria.data_inicio
+
+    def parlamentares_aptos(self):
+        """Com mandato na legislatura da sessão, a regra da Mesa Diretora."""
+        return Parlamentar.objects.filter(
+            ativo=True, mandato__legislatura=self.legislatura
+        ).distinct().order_by('nome_parlamentar')
+
+    def presentes(self):
+        sessao = self.sessao_plenaria
+        return Parlamentar.objects.filter(
+            Q(sessaoplenariapresenca__sessao_plenaria=sessao) |
+            Q(presencaordemdia__sessao_plenaria=sessao)).distinct()
+
+    def votantes_aptos(self):
+        return self.parlamentares_aptos().filter(
+            pk__in=self.presentes().values('pk'))
+
+    def numero_membros(self):
+        """Mandatos titulares da legislatura em vigor na data da sessão."""
+        data = self.data_referencia
+        return Mandato.objects.filter(
+            legislatura=self.legislatura, titular=True
+        ).filter(
+            Q(data_inicio_mandato__isnull=True) |
+            Q(data_inicio_mandato__lte=data)
+        ).filter(
+            Q(data_fim_mandato__isnull=True) | Q(data_fim_mandato__gte=data)
+        ).values('parlamentar').distinct().count()
+
+    def votacao_aberta_no_local(self):
+        """
+        No máximo uma votação aberta por vez: nem matéria nem outro
+        escrutínio. Os tablets procuram a votação aberta em todas as
+        sessões, por isso a checagem não se limita a esta.
+        """
+        if (OrdemDia.objects.filter(votacao_aberta=True).exists() or
+                ExpedienteMateria.objects.filter(
+                    votacao_aberta=True).exists()):
+            return _('Há uma matéria em votação. Encerre a votação dela '
+                     'antes de abrir o escrutínio.')
+        aberta = RodadaMesa.objects.filter(aberta=True).select_related(
+            'eleicao__sessao_plenaria').first()
+        if aberta:
+            return _('Já há um escrutínio aberto na %(sessao)s.') % {
+                'sessao': aberta.eleicao.sessao_plenaria}
+        return ''
+
+    def bloquear_local(self):
+        SessaoPlenaria.objects.select_for_update().get(
+            pk=self.sessao_plenaria_id)
+
+    def mesas_no_periodo(self):
+        """Mesas da legislatura que se sobrepõem ao mandato eleito."""
+        return MesaDiretora.objects.filter(
+            legislatura=self.legislatura,
+            data_inicio__lte=self.data_fim_mandato,
+            data_fim__gte=self.data_inicio_mandato).order_by('data_inicio')
+
+    def proclamar(self, substituir=None):
+        """
+        Cria a Mesa Diretora do período com a composição eleita, numa
+        transação e com as validações da Mesa Diretora. Com ``substituir``,
+        troca a composição de uma Mesa já cadastrada à mão no período.
+        """
+        with transaction.atomic():
+            eleicao = EleicaoMesa.objects.select_for_update().get(pk=self.pk)
+            if not eleicao.pode_proclamar():
+                raise ValidationError(_(
+                    'A eleição ainda não pode ser proclamada: falta eleger '
+                    'algum cargo, há rodada aberta ou ela já foi '
+                    'proclamada.'))
+            composicao = eleicao.composicao_eleita()
+            if substituir is not None:
+                mesa = substituir
+                if mesa.legislatura_id != eleicao.legislatura.id:
+                    raise ValidationError(_('A Mesa escolhida é de outra '
+                                            'legislatura.'))
+                mesa.composicaomesa_set.all().delete()
+            else:
+                mesa = MesaDiretora(
+                    legislatura=eleicao.legislatura,
+                    data_inicio=eleicao.data_inicio_mandato,
+                    data_fim=eleicao.data_fim_mandato,
+                    titulo=_('Mesa Diretora %(anos)s') % {
+                        'anos': '-'.join(str(ano) for ano in sorted({
+                            eleicao.data_inicio_mandato.year,
+                            eleicao.data_fim_mandato.year}))},
+                    descricao=_('Eleita na %(sessao)s.') % {
+                        'sessao': eleicao.sessao_plenaria})
+                mesa.full_clean()
+                mesa.save()
+            for cargo, parlamentar in composicao:
+                integrante = ComposicaoMesa(mesa_diretora=mesa, cargo=cargo,
+                                            parlamentar=parlamentar)
+                integrante.full_clean()
+                integrante.save()
+            eleicao.mesa_diretora = mesa
+            eleicao.situacao = SITUACAO_CHOICES.proclamada
+            eleicao.data_proclamacao = timezone.now()
+            eleicao.save()
+        return mesa
+
+
+class CandidaturaMesa(AbstractCandidatura):
+    eleicao = models.ForeignKey(
+        EleicaoMesa, on_delete=models.CASCADE, related_name='candidaturas',
+        verbose_name=_('Eleição'))
+    cargo = models.ForeignKey(
+        CargoMesa, on_delete=models.PROTECT, null=True, blank=True,
+        verbose_name=_('Cargo'))
+
+    class Meta(AbstractCandidatura.Meta):
+        verbose_name = _('Candidatura à Mesa')
+        verbose_name_plural = _('Candidaturas à Mesa')
+        constraints = [
+            models.UniqueConstraint(
+                fields=['eleicao', 'numero'],
+                name='sessao_candidaturamesa_unique_numero'),
+        ]
+
+
+class IntegranteCandidaturaMesa(AbstractIntegranteCandidatura):
+    candidatura = models.ForeignKey(
+        CandidaturaMesa, on_delete=models.CASCADE,
+        related_name='integrantes', verbose_name=_('Chapa'))
+    cargo = models.ForeignKey(
+        CargoMesa, on_delete=models.PROTECT, verbose_name=_('Cargo'))
+
+    class Meta(AbstractIntegranteCandidatura.Meta):
+        verbose_name = _('Integrante de chapa da Mesa')
+        verbose_name_plural = _('Integrantes de chapa da Mesa')
+        constraints = [
+            models.UniqueConstraint(
+                fields=['candidatura', 'parlamentar'],
+                name='sessao_integrantecandidaturamesa_unique_parlamentar'),
+        ]
+
+
+class RodadaMesa(AbstractRodada):
+    eleicao = models.ForeignKey(
+        EleicaoMesa, on_delete=models.CASCADE, related_name='rodadas',
+        verbose_name=_('Eleição'))
+    cargo = models.ForeignKey(
+        CargoMesa, on_delete=models.PROTECT, null=True, blank=True,
+        verbose_name=_('Cargo'))
+    vencedora = models.ForeignKey(
+        CandidaturaMesa, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='rodadas_vencidas', verbose_name=_('Vencedora'))
+
+    class Meta(AbstractRodada.Meta):
+        verbose_name = _('Escrutínio da eleição da Mesa')
+        verbose_name_plural = _('Escrutínios da eleição da Mesa')
+        constraints = [
+            models.UniqueConstraint(
+                fields=['eleicao'], condition=Q(aberta=True),
+                name='sessao_rodadamesa_unique_aberta'),
+        ]
+
+
+class ResultadoRodadaMesa(AbstractResultadoRodada):
+    rodada = models.ForeignKey(
+        RodadaMesa, on_delete=models.CASCADE, related_name='resultados',
+        verbose_name=_('Escrutínio'))
+    candidatura = models.ForeignKey(
+        CandidaturaMesa, on_delete=models.CASCADE,
+        related_name='resultados', verbose_name=_('Candidatura'))
+
+    class Meta(AbstractResultadoRodada.Meta):
+        verbose_name = _('Resultado de escrutínio da Mesa')
+        verbose_name_plural = _('Resultados de escrutínio da Mesa')
+        constraints = [
+            models.UniqueConstraint(
+                fields=['rodada', 'candidatura'],
+                name='sessao_resultadorodadamesa_unique_candidatura'),
+        ]
+
+
+class VotoEleicaoMesa(AbstractVotoEleicao):
+    rodada = models.ForeignKey(
+        RodadaMesa, on_delete=models.CASCADE, related_name='votos',
+        verbose_name=_('Escrutínio'))
+    candidatura = models.ForeignKey(
+        CandidaturaMesa, on_delete=models.CASCADE, null=True, blank=True,
+        related_name='votos', verbose_name=_('Candidatura'),
+        help_text=_('Vazia quando o voto é em branco.'))
+
+    class Meta(AbstractVotoEleicao.Meta):
+        verbose_name = _('Voto na eleição da Mesa')
+        verbose_name_plural = _('Votos na eleição da Mesa')
+        constraints = [
+            models.UniqueConstraint(
+                fields=['rodada', 'parlamentar'],
+                name='sessao_votoeleicaomesa_unique_parlamentar'),
+        ]

@@ -28,9 +28,11 @@ from sapl.crud.base import (Crud, CrudAux, MasterDetailCrud,
                             RP_LIST)
 from sapl.materia.models import (MateriaEmTramitacao, MateriaLegislativa,
                                  PautaReuniao, Tramitacao)
+from sapl.eleicao.views import eleicao_ativa
 from sapl.utils import show_results_filter_set, ratelimit_ip
 
 from .models import (CargoComissao, Comissao, Composicao, DocumentoAcessorio,
+                     EleicaoComissao,
                      Participacao, Periodo, Reuniao, TipoComissao)
 
 from ratelimit.decorators import ratelimit
@@ -241,7 +243,12 @@ class ReuniaoCrud(MasterDetailCrud):
             context['num_mats'] = len(context['mats'])
 
             context['reuniao_pk'] = self.kwargs['pk']
-            
+
+            context['eleicao_ativa'] = eleicao_ativa()
+            if context['eleicao_ativa']:
+                context['eleicoes'] = EleicaoComissao.objects.filter(
+                    reuniao=self.kwargs['pk']).order_by('id')
+
             return context
 
     class ListView(MasterDetailCrud.ListView):

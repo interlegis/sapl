@@ -1,0 +1,31 @@
+{% if eleicoes_mesa %}
+<fieldset>
+  <legend>Eleição da Mesa</legend>
+  {% for e in eleicoes_mesa %}
+    <div class="row">
+      <div class="col-md-12">
+        <b>{{ e.eleicao.titulo }}</b> ({{ e.eleicao.get_modalidade_display }}, {{ e.eleicao.get_tipo_votacao_display|lower }}).
+        Mandato de {{ e.eleicao.data_inicio_mandato|date:"d/m/Y" }} a {{ e.eleicao.data_fim_mandato|date:"d/m/Y" }}.
+      </div>
+      {% for r in e.rodadas %}
+        <div class="col-md-12 mt-2">
+          <b>{{ r.descricao }}{% if r.aclamacao %} (aclamação){% endif %}:</b>
+          {% if not r.aclamacao %}
+            {% for nome, votos in r.resultados %}{{ nome }}: {{ votos }}; {% endfor %}
+            em branco: {{ r.brancos }}{% if e.eleicao.secreta %}; nulos: {{ r.nulos }}{% endif %}; votantes: {{ r.votantes }}.
+          {% endif %}
+          {{ r.resultado }}
+        </div>
+      {% endfor %}
+      {% if e.composicao %}
+        <div class="col-md-12 mt-2"><b>{% if e.eleicao.proclamada %}Mesa proclamada{% else %}Composição eleita, ainda não proclamada{% endif %}:</b></div>
+        {% for cargo, parlamentar in e.composicao %}
+          <div class="col-md-12">{{ cargo }}: {{ parlamentar.nome_parlamentar }}</div>
+        {% endfor %}
+      {% endif %}
+    </div>
+    {% if not forloop.last %}<hr>{% endif %}
+  {% endfor %}
+</fieldset>
+<br /><br /><br />
+{% endif %}

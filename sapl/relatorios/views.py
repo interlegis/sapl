@@ -42,6 +42,7 @@ from sapl.sessao.models import (ExpedienteMateria, ExpedienteSessao,
                                 RegistroVotacao, VotoParlamentar, OradorOrdemDia,
                                 ConsideracoesFinais, ResumoOrdenacao, TipoSessaoPlenaria,
                                 restringe_sessoes_visiveis)
+from sapl.sessao.views_eleicao import get_eleicoes_mesa
 from sapl.sessao.views import (get_identificacao_basica, get_mesa_diretora,
                                get_presenca_sessao, get_expedientes,
                                get_materias_expediente, get_oradores_expediente,
@@ -1440,7 +1441,8 @@ def resumo_ata_pdf(request, pk):
         'oradores_o_d': 'oradores_ordemdia.html',
         'oradores_expli': 'oradores_explicacoes.html',
         'ocorr_sessao': 'ocorrencias_da_sessao.html',
-        'cons_finais': 'consideracoes_finais.html'
+        'cons_finais': 'consideracoes_finais.html',
+        'eleicao_mesa': 'eleicao_mesa.html'
     }
     ordenacao = ResumoOrdenacao.objects.get_or_create()[0]
 
@@ -1457,6 +1459,7 @@ def resumo_ata_pdf(request, pk):
     context.update(get_oradores_ordemdia(sessao_plenaria))
     context.update(get_ocorrencias_da_sessao(sessao_plenaria))
     context.update(get_consideracoes_finais(sessao_plenaria))
+    context.update(get_eleicoes_mesa(sessao_plenaria))
     context.update(get_oradores_explicacoes_pessoais(sessao_plenaria))
     context.update(get_assinaturas(
         sessao_plenaria,
@@ -1482,7 +1485,8 @@ def resumo_ata_pdf(request, pk):
             'decimo_terceiro_ordenacao': dict_ord_template[ordenacao.decimo_terceiro],
             'decimo_quarto_ordenacao': dict_ord_template[ordenacao.decimo_quarto],
             'decimo_quinto_ordenacao': dict_ord_template[ordenacao.decimo_quinto],
-            'decimo_sexto_ordenacao': dict_ord_template[ordenacao.decimo_sexto]
+            'decimo_sexto_ordenacao': dict_ord_template[ordenacao.decimo_sexto],
+            'decimo_setimo_ordenacao': dict_ord_template[ordenacao.decimo_setimo]
         })
     except KeyError as e:
         context.update({
@@ -1501,7 +1505,8 @@ def resumo_ata_pdf(request, pk):
             'decimo_terceiro_ordenacao': 'oradores_ordemdia.html',
             'decimo_quarto_ordenacao': 'oradores_explicacoes.html',
             'decimo_quinto_ordenacao': 'ocorrencias_da_sessao.html',
-            'decimo_sexto_ordenacao': 'consideracoes_finais.html'
+            'decimo_sexto_ordenacao': 'consideracoes_finais.html',
+            'decimo_setimo_ordenacao': 'eleicao_mesa.html'
         })
     header_context = {"casa": casa,
                       'logotipo': casa.logotipo, 'MEDIA_URL': MEDIA_URL}
@@ -1676,7 +1681,8 @@ def relatorio_sessao_plenaria_pdf(request, pk):
         'oradores_o_d': 'oradores_ordemdia.html',
         'oradores_expli': 'oradores_explicacoes.html',
         'ocorr_sessao': 'ocorrencias_da_sessao.html',
-        'cons_finais': 'consideracoes_finais.html'
+        'cons_finais': 'consideracoes_finais.html',
+        'eleicao_mesa': 'eleicao_mesa.html'
     }
 
     context = {
@@ -1700,6 +1706,7 @@ def relatorio_sessao_plenaria_pdf(request, pk):
         "rodape": rodape,
         "data": dt.today().strftime('%d/%m/%Y')
     }
+    context.update(get_eleicoes_mesa(sessao))
 
     ordenacao = ResumoOrdenacao.objects.get_or_create()[0]
     try:
@@ -1719,7 +1726,8 @@ def relatorio_sessao_plenaria_pdf(request, pk):
             'decimo_terceiro_ordenacao': dict_ord_template[ordenacao.decimo_terceiro],
             'decimo_quarto_ordenacao': dict_ord_template[ordenacao.decimo_quarto],
             'decimo_quinto_ordenacao': dict_ord_template[ordenacao.decimo_quinto],
-            'decimo_sexto_ordenacao': dict_ord_template[ordenacao.decimo_sexto]
+            'decimo_sexto_ordenacao': dict_ord_template[ordenacao.decimo_sexto],
+            'decimo_setimo_ordenacao': dict_ord_template[ordenacao.decimo_setimo]
         })
     except KeyError as e:
         # self.logger.error("KeyError: " + str(e) + ". Erro ao tentar utilizar "
@@ -1740,7 +1748,8 @@ def relatorio_sessao_plenaria_pdf(request, pk):
             'decimo_terceiro_ordenacao': 'oradores_ordemdia.html',
             'decimo_quarto_ordenacao': 'oradores_explicacoes.html',
             'decimo_quinto_ordenacao': 'ocorrencias_da_sessao.html',
-            'decimo_sexto_ordenacao': 'consideracoes_finais.html'
+            'decimo_sexto_ordenacao': 'consideracoes_finais.html',
+            'decimo_setimo_ordenacao': 'eleicao_mesa.html'
         })
 
     html_template = render_to_string(

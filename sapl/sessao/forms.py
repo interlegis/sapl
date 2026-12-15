@@ -854,6 +854,10 @@ class ResumoOrdenacaoForm(forms.Form):
         label='16°',
         choices=ORDENACAO_RESUMO
     )
+    decimo_setimo = forms.ChoiceField(
+        label='17°',
+        choices=ORDENACAO_RESUMO
+    )
 
     def __init__(self, *args, **kwargs):
         row1 = to_row(
@@ -891,13 +895,16 @@ class ResumoOrdenacaoForm(forms.Form):
         row16 = to_row(
             [('decimo_sexto', 12)]
         )
+        row17 = to_row(
+            [('decimo_setimo', 12)]
+        )
 
         self.helper = SaplFormHelper()
         self.helper.layout = Layout(
             Fieldset(_(''),
                      row1, row2, row3, row4, row5,
                      row6, row7, row8, row9, row10,
-                     row11, row12, row13, row14, row15, row16,
+                     row11, row12, row13, row14, row15, row16, row17,
                      form_actions(label='Atualizar'))
         )
 
@@ -941,6 +948,7 @@ class ResumoOrdenacaoForm(forms.Form):
         ordenacao.decimo_quarto = cleaned_data['decimo_quarto']
         ordenacao.decimo_quinto = cleaned_data['decimo_quinto']
         ordenacao.decimo_sexto = cleaned_data['decimo_sexto']
+        ordenacao.decimo_setimo = cleaned_data['decimo_setimo']
 
         ordenacao.save()
 

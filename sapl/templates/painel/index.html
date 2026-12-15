@@ -502,6 +502,11 @@
                   $("#mat_em_votacao").text("Matéria em Leitura");
                 }
               }
+              // Eleição da Mesa: o painel mostra a rodada no lugar da matéria.
+              if (data['eleicao'] && data["status_painel"] == true &&
+                  !data['sessao_finalizada']) {
+                mostra_eleicao(data['eleicao']);
+              }
            },
            error: function(err) {
               console.error(err);
@@ -509,6 +514,47 @@
         })
       })();
       });
+
+     function mostra_eleicao(e) {
+        $("#resultado_votacao_div").show();
+        $("#obs_materia_div").show();
+        $("#mat_em_votacao").text(e.aberta ? "Eleição em votação" : "Eleição apurada");
+        $("#materia_legislativa_texto").text(e.titulo);
+        $("#materia_legislativa_ementa").text(
+          e.cargo + " · " + e.rodada + " · " + e.tipo_votacao);
+        $("#observacao_materia").text(
+          e.aberta && e.nominal ? "Votos registrados: " + e.votos_registrados : "");
+        var votacao = $("#votacao");
+        votacao.children().remove();
+        votacao.text('');
+        $.each(e.candidaturas, function (i, c) {
+          var linha = $('<li>').text(
+            c.numero + " - " + c.nome + (c.votos !== null ? ": " + c.votos : ""));
+          if (c.vencedora) {
+            linha.css("color", "#7CFC00");
+          }
+          votacao.append(linha);
+          $.each(c.integrantes, function (j, integrante) {
+            votacao.append($('<li>').css("font-size", "70%").text(integrante));
+          });
+        });
+        if (!e.aberta && !e.aclamacao) {
+          votacao.append($('<li>').text("Em branco: " + e.brancos));
+          if (!e.nominal) {
+            votacao.append($('<li>').text("Nulos: " + e.nulos));
+          }
+          votacao.append($('<li>').text("Votantes: " + e.votantes));
+        }
+        // O resultado da eleição é uma frase: vai numa linha própria, e não
+        // ao lado da lista, como o "Aprovado" da matéria.
+        if (e.resultado) {
+          votacao.append($('<li>').css({
+            "color": e.aberta ? "#45919D" : "#7CFC00",
+            "margin-top": "0.5em"
+          }).text(e.resultado));
+        }
+        $("#resultado_votacao").text('');
+     }
 
      function show_voto(parlamentar, registrada) {
       color = 'white'

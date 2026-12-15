@@ -8,8 +8,11 @@ from drfautoapi.drfautoapi import ApiViewSetConstrutor, \
 from sapl.api.serializers import ChoiceSerializer,\
     SessaoPlenariaECidadaniaSerializer
 from sapl.base.models import AppConfig, DOC_ADM_OSTENSIVO
-from sapl.sessao.models import SessaoPlenaria, ExpedienteSessao,\
-    Correspondencia, restringe_sessoes_visiveis
+from sapl.sessao.models import (CandidaturaMesa, Correspondencia,
+                                ExpedienteSessao, IntegranteCandidaturaMesa,
+                                ResultadoRodadaMesa, RodadaMesa,
+                                SessaoPlenaria, VotoEleicaoMesa,
+                                restringe_sessoes_visiveis)
 from sapl.utils import choice_anos_com_sessaoplenaria
 
 
@@ -72,6 +75,33 @@ for _model in apps.get_app_config('sessao').get_models():
             f.name == 'sessao_plenaria' for f in _model._meta.fields):
         customize(_model)(type('_%sViewSet' % _model.__name__,
                                (_RestringeSessoesVisiveisMixin,), {}))
+
+
+class _RestringeEleicaoMesaMixin:
+    """
+    Candidaturas, escrutínios, resultados e votos da eleição da Mesa seguem
+    a visibilidade da sessão da eleição, como os itens com sessao_plenaria.
+    """
+    caminho_sessao = None
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        if self.request.user.is_authenticated:
+            return qs
+        return qs.filter(**{
+            '%s__in' % self.caminho_sessao: restringe_sessoes_visiveis(
+                SessaoPlenaria.objects.all(), self.request.user)})
+
+
+for _model, _caminho in (
+        (CandidaturaMesa, 'eleicao__sessao_plenaria'),
+        (RodadaMesa, 'eleicao__sessao_plenaria'),
+        (IntegranteCandidaturaMesa, 'candidatura__eleicao__sessao_plenaria'),
+        (ResultadoRodadaMesa, 'rodada__eleicao__sessao_plenaria'),
+        (VotoEleicaoMesa, 'rodada__eleicao__sessao_plenaria')):
+    customize(_model)(type('_%sViewSet' % _model.__name__,
+                           (_RestringeEleicaoMesaMixin,),
+                           {'caminho_sessao': _caminho}))
 
 
 @customize(Correspondencia)
