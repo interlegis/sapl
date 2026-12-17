@@ -4,11 +4,12 @@ Módulo sem dependências internas do SAPL de propósito: é importado por
 ``sapl.crispy_layout_mixin``, ``sapl.base.receivers`` e pelos templatetags,
 e ``sapl.utils`` já importa ``sapl.crispy_layout_mixin``.
 
-Duas políticas:
+Políticas de texto:
 
 * ``plain`` — remove toda a marcação e guarda texto puro, com as entidades
   já decodificadas: o escape fica por conta da renderização. É o padrão para
   qualquer ``TextField``.
+* ``links`` — somente links HTTP(S) no texto das tramitações legislativas.
 * ``rich`` — allowlist para os campos editados via TinyMCE, que contêm HTML
   legítimo (negrito, listas, tabelas e links).
 
@@ -21,8 +22,11 @@ de re-sanitizados.
 
 import html
 from html.parser import HTMLParser
+from urllib.parse import urlsplit
 
 import nh3
+from django.core.exceptions import ValidationError
+from django.core.validators import URLValidator
 
 SANITIZE_RICH_TAGS = {
     'p', 'br', 'hr', 'div', 'span',
@@ -89,8 +93,10 @@ def model_key(model):
 
 
 def sanitize_scope(model, fieldname):
-    """Retorna 'exempt', 'rich' ou 'plain' para um campo de um modelo."""
+    """Retorna a política de sanitização do campo."""
     key = model_key(model)
+    if key == 'materia.Tramitacao' and fieldname == 'texto':
+        return 'links'
     if fieldname in SANITIZE_EXEMPT_FIELDS.get(key, ()):
         return 'exempt'
     if fieldname in RICH_TEXT_FIELDS.get(key, ()):
@@ -132,6 +138,35 @@ def sanitize_html(value, rich=False):
         strip_comments=True))
 
 
+_validar_url = URLValidator(schemes=['http', 'https'])
+
+
+def _atributo_link(tag, nome, valor):
+    # O nh3 também passa pelo filtro o rel que ele próprio acrescentou.
+    if nome == 'rel' and valor == 'noopener noreferrer':
+        return valor
+    if nome == 'target' and valor == '_blank':
+        return valor
+    if nome == 'href' and '\\' not in valor:
+        try:
+            _validar_url(valor)
+            url = urlsplit(valor)
+            if url.username is None and url.port != 0:
+                return valor
+        except (ValidationError, ValueError):
+            return None
+    return None
+
+
+def sanitizar_links_tramitacao(valor):
+    """Produz HTML para exibição, inclusive de tramitações anteriores."""
+    return nh3.clean(
+        str(valor or ''), tags={'a'}, attributes={'a': {'href', 'target'}},
+        attribute_filter=_atributo_link, url_schemes={'http', 'https'},
+        clean_content_tags=SANITIZE_CLEAN_CONTENT_TAGS,
+        link_rel='noopener noreferrer', strip_comments=True)
+
+
 def sanitize_field(model, fieldname, value):
     """Sanitiza ``value`` conforme a política do campo.
 
@@ -140,6 +175,15 @@ def sanitize_field(model, fieldname, value):
     scope = sanitize_scope(model, fieldname)
     if scope == 'exempt':
         return value
+    if scope == 'links' and value:
+        limpo = sanitizar_links_tramitacao(value)
+        # Texto simples continua sem escape no banco e na API. Uma marcação
+        # escrita como texto não pode virar um link na próxima leitura.
+        if '<a ' not in limpo and '&' in limpo:
+            texto = html.unescape(limpo)
+            if sanitizar_links_tramitacao(texto) == limpo:
+                return texto
+        return limpo
     return sanitize_html(value, rich=(scope == 'rich'))
 
 
