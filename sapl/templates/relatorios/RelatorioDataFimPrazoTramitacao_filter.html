@@ -1,6 +1,6 @@
 {% extends "crud/list.html" %}
 {% load i18n %}
-{% load crispy_forms_tags %}
+{% load crispy_forms_tags common_tags %}
 
 {% block base_content %}
   {% if not show_results %}
@@ -52,7 +52,7 @@
                     <br/>
                     <strong>Status: </strong>{{ materia_em_tramitacao.materia.tramitacao_set.first.status }}
                     <br/>
-                    <strong>Texto da Ação: </strong>{{ materia_em_tramitacao.materia.tramitacao_set.first.texto }}
+                    <strong>Texto da Ação: </strong>{{ materia_em_tramitacao.materia.tramitacao_set.first.texto|links_tramitacao }}
                   </small>
                 {% endif %}
               </td>
