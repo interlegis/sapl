@@ -1872,15 +1872,24 @@ class RelatoriosListView(TemplateView):
 class RelatorioMixin:
     # TODO: verificar se todos os relatorios de sistema/relatorios extendem esse Mixin
     def get(self, request, *args, **kwargs):
-        super(RelatorioMixin, self).get(request)
-
         # TODO: import as global
         from sapl.utils import is_report_allowed
         if not is_report_allowed(request):
             raise Http404()
 
+        # Faz o que o BaseFilterView.get faz, sem chamá-lo: ele montaria o
+        # contexto, que seria montado de novo abaixo para a tela ou o PDF.
+        self.filterset = self.get_filterset(self.get_filterset_class())
+
+        if not self.filterset.is_bound or self.filterset.is_valid() \
+                or not self.get_strict():
+            self.object_list = self.filterset.qs
+        else:
+            self.object_list = self.filterset.queryset.none()
+
         is_relatorio = request.GET.get('relatorio')
-        context = self.get_context_data(filter=self.filterset)
+        context = self.get_context_data(filter=self.filterset,
+                                        object_list=self.object_list)
 
         # Com o form inválido, volta à tela com os erros em vez de um PDF vazio
         if is_relatorio and self.filterset.form.is_valid():
@@ -1962,6 +1971,12 @@ class RelatorioVotacoesNominaisView(RelatorioMixin, MultiFormatOutputMixin, Filt
             qs = RegistroVotacao.objects.filter(query_params).order_by(*order_fields)
         return qs
 
+    def get_paginate_by(self, queryset):
+        # O PDF lista todas as votações, sem paginar
+        if 'relatorio' in self.request.GET:
+            return None
+        return super().get_paginate_by(queryset)
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
 
@@ -2004,7 +2019,6 @@ class RelatorioVotacoesNominaisView(RelatorioMixin, MultiFormatOutputMixin, Filt
 
             context['qtde_votacoes'] = paginator.count
         else:
-            self.paginate_by = None
             context['qtde_votacoes'] = len(context['object_list'])
 
         return context
