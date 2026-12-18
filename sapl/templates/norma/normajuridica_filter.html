@@ -52,11 +52,14 @@
           </tr>
     		</thead>
         {% for n in page_obj %}
-          <tr>
+          {% with normas_relacionadas=n.get_normas_relacionadas %}
+          <tr class="tm-norma">
             <td>
               <a href="{% url 'sapl.norma:normajuridica_detail' n.id %}?display">
                 <strong>{{n.epigrafe_simplificada}}</strong>
-              </a><br>
+              </a>
+              {% for r in normas_relacionadas.1 %}{% if r.tipo_vinculo.revoga_integralmente %}<span class="tm-badge-revogada" title="{{ r.tipo_vinculo.descricao_passiva }} {{ r.norma_principal }}">Revogada</span>{% endif %}{% endfor %}
+              <br>
               {% if n.orgao %}
                 <strong>Órgão:</strong> {{n.orgao}}<br>
               {% endif %}
@@ -64,23 +67,22 @@
               <strong>Ementa:</strong><br>
               {{n.ementa}}<br>
 
+              <span class="tm-doc-links">
               {% if n.texto_articulado.exists and not n.texto_articulado.first.privacidade %}
-                <a href="{% url 'sapl.norma:normajuridica_detail' n.id %}">
-                  <strong>
-                    Texto Compilado
-                  </strong>
-                </a>{% if n.texto_integral %} | {% endif %}
+                <a class="tm-doc tm-doc--compilado" href="{% url 'sapl.norma:normajuridica_detail' n.id %}" title="Texto compilado, com as alterações incorporadas">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5-9-5z"/><path d="m3 13 9 5 9-5"/></svg>
+                  Texto Compilado
+                </a>
               {% endif %}
               {% if n.texto_integral %}
-                  <a href="{{n.texto_integral.url}}">
-                  <strong>
-                    Texto Original
-                  </strong>
-                </a><br>
+                <a class="tm-doc tm-doc--original" href="{{n.texto_integral.url}}" title="Texto original publicado (PDF)">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg>
+                  Texto Original <small>PDF</small>
+                </a>
               {% endif %}
+              </span>
             </td>
             <td>
-            {% with normas_relacionadas=n.get_normas_relacionadas %}
                 {% if normas_relacionadas.0|length == 0 and normas_relacionadas.1|length == 0%}
                     <em>
                       Norma sem alterações posteriores.
@@ -103,7 +105,6 @@
                     </div>
                   {% endfor %}
               {% endif %}
-            {% endwith %}
             {% if n.autoria_set.all %}
               <strong>Autor:</strong>
               {% for a in n.autoria_set.all %}
@@ -117,6 +118,7 @@
             {% endif %}
             </td>
     			</tr>
+          {% endwith %}
     		{% endfor %}
     	</table>
       {% include "paginacao.html" %}
