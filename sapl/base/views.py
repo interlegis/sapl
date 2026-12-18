@@ -23,7 +23,7 @@ from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.utils.encoding import force_bytes
-from django.utils.html import format_html, format_html_join
+from django.utils.html import escape, format_html, format_html_join
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from django.utils.translation import ugettext_lazy as _
 from django.views.generic import (FormView, ListView)
@@ -309,14 +309,13 @@ class AutorCrud(CrudAux):
         form_search_class = ListWithSearchForm
 
         def hook_operadores(self, *args, **kwargs):
-            r = '<ul>{}</ul>'.format(
-                ''.join(
-                    [
-                        '<li>{} - <i>({})</i></li>'.format(u.first_name, u)
-                        for u in args[0].operadores.all()
-                    ]
+            r = format_html(
+                '<ul>{}</ul>',
+                format_html_join(
+                    '',
+                    '<li>{} - <i>({})</i></li>',
+                    ((u.first_name, u) for u in args[0].operadores.all())
                 )
-
             )
             return r, ''
 
@@ -1094,7 +1093,7 @@ class UserCrud(Crud):
             return 'Token', str(obj.auth_token) if hasattr(obj, 'auth_token') else '&nbsp;'
 
         def hook_username(self, obj):
-            return 'username', obj.username
+            return 'username', escape(obj.username)
 
         def get_context_data(self, **kwargs):
             context = Crud.DetailView.get_context_data(self, **kwargs)

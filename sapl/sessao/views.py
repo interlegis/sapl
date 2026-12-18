@@ -5541,7 +5541,7 @@ class CorrespondenciaCrud(MasterDetailCrud):
             )
             return (
                 verbose_name,
-                f'<a href="{url}">{d}</a><br>{d.assunto}'
+                format_html('<a href="{}">{}</a><br>{}', url, d, d.assunto)
             )
 
         def get_object(self, queryset=None):

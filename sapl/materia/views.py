@@ -2875,8 +2875,8 @@ class TipoMateriaCrud(CrudAux):
         template_name = "materia/tipomaterialegislativa_list.html"
 
         def hook_sigla(self, obj, default, url):
-            return '<a href="{}" pk="{}">{}</a>'.format(
-                url, obj.id, obj.sigla), ''
+            return format_html(
+                '<a href="{}" pk="{}">{}</a>', url, obj.id, obj.sigla), ''
 
         def get(self, request, *args, **kwargs):
             if TipoMateriaLegislativa.objects.filter(

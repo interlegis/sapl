@@ -16,7 +16,7 @@ from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils.decorators import classonlymethod
 from django.utils.encoding import force_text
-from django.utils.html import format_html
+from django.utils.html import conditional_escape, format_html
 from django.utils.translation import ugettext_lazy as _
 from django.views.generic import (CreateView, DeleteView, DetailView, ListView,
                                   UpdateView)
@@ -796,7 +796,7 @@ class CrudDetailView(PermissionRequiredContainerCrudMixin,
             username = self.request.user.username
             self.logger.error("user=" + username + ". " + str(e))
             return [(
-                getattr(obj, name),
+                conditional_escape(getattr(obj, name)),
                 self.resolve_model_set_url(ACTION_DETAIL, args=(obj.id,))
                 if i == 0 else None)
                 for i, name in enumerate(self.list_field_names_set)]
@@ -944,7 +944,8 @@ class CrudDeleteView(PermissionRequiredContainerCrudMixin,
                          <ul>'
             error_msg2 = ''
             for i in err.protected_objects:
-                error_msg += '<li>{} - {}</li>'.format(
+                error_msg += format_html(
+                    '<li>{} - {}</li>',
                     i._meta.verbose_name, i
                 )
                 error_msg2 += '{} - {}, '.format(
