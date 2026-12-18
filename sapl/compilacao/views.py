@@ -13,7 +13,7 @@ from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.core.signing import Signer
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.db.models.query import QuerySet
 from django.http.response import (HttpResponse, HttpResponseRedirect,
@@ -2661,40 +2661,59 @@ class ActionsEditMixin(ActionDragAndMoveDispositivoAlteradoMixin,
                   'alteração não pode ser retroativo!'), time=10000)
             return data"""
 
-        data = self.json_add_next(context,
-                                  local_add=local_add,
-                                  create_auto_inserts=True,
-                                  registro_inclusao=True)
+        # json_add_next grava o novo dispositivo no texto alterado antes de
+        # ele ser ligado ao bloco. Se a ligação falhar, por exemplo porque o
+        # bloco já alterou um dispositivo com a mesma numeração, nada da
+        # inclusão pode ficar gravado.
+        try:
+            with transaction.atomic():
+                data = self.json_add_next(context,
+                                          local_add=local_add,
+                                          create_auto_inserts=True,
+                                          registro_inclusao=True)
 
-        if data and data['pk']:
+                if data and data['pk']:
 
-            ndp = Dispositivo.objects.get(pk=data['pk'])
+                    ndp = Dispositivo.objects.get(pk=data['pk'])
 
-            ndp.dispositivo_atualizador = bloco_alteracao
-            ndp.ta_publicado = bloco_alteracao.ta
-            ndp.publicacao = bloco_alteracao.publicacao
-            ndp.dispositivo_vigencia = bloco_alteracao.dispositivo_vigencia
-            if ndp.dispositivo_vigencia:
-                ndp.inicio_eficacia = ndp.dispositivo_vigencia.inicio_eficacia
-                ndp.inicio_vigencia = ndp.dispositivo_vigencia.inicio_vigencia
-            else:
-                ndp.inicio_eficacia = bloco_alteracao.inicio_eficacia
-                ndp.inicio_vigencia = bloco_alteracao.inicio_vigencia
+                    ndp.dispositivo_atualizador = bloco_alteracao
+                    ndp.ta_publicado = bloco_alteracao.ta
+                    ndp.publicacao = bloco_alteracao.publicacao
+                    ndp.dispositivo_vigencia = \
+                        bloco_alteracao.dispositivo_vigencia
+                    if ndp.dispositivo_vigencia:
+                        ndp.inicio_eficacia = \
+                            ndp.dispositivo_vigencia.inicio_eficacia
+                        ndp.inicio_vigencia = \
+                            ndp.dispositivo_vigencia.inicio_vigencia
+                    else:
+                        ndp.inicio_eficacia = bloco_alteracao.inicio_eficacia
+                        ndp.inicio_vigencia = bloco_alteracao.inicio_vigencia
 
-            ndp.ordem_bloco_atualizador = \
-                bloco_alteracao.chave_apos_os_alterados(exceto_pk=ndp.pk)
-            ndp.save()
+                    ndp.ordem_bloco_atualizador = \
+                        bloco_alteracao.chave_apos_os_alterados(
+                            exceto_pk=ndp.pk)
+                    ndp.save()
 
-            data.update({'pk': ndp.pk,
-                         'pai': [bloco_alteracao.pk, ]})
-        else:
-            data.update({'pk': bloco_alteracao.pk,
-                         'pai': [bloco_alteracao.pk, ]})
-            self.set_message(
-                data, 'danger',
-                _('Não é possível incluir seu Registro de Inclusão, '
-                  'verifique a opção escolhida e as variações possíveis!'),
-                time=10000)
+                    data.update({'pk': ndp.pk,
+                                 'pai': [bloco_alteracao.pk, ]})
+                    return data
+
+                # json_add_next devolve sem pk quando falha, e pode já ter
+                # gravado parte da inclusão.
+                transaction.set_rollback(True)
+
+        except (ValidationError, IntegrityError) as e:
+            username = self.request.user.username
+            self.logger.error("user=" + username + ". " + str(e))
+
+        data.update({'pk': bloco_alteracao.pk,
+                     'pai': [bloco_alteracao.pk, ]})
+        self.set_message(
+            data, 'danger',
+            _('Não é possível incluir seu Registro de Inclusão, '
+              'verifique a opção escolhida e as variações possíveis!'),
+            time=10000)
 
         return data
 
