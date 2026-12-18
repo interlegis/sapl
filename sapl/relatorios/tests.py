@@ -265,6 +265,20 @@ def test_presenca_com_periodo_completo_mostra_resultado(client, legislatura):
 
 
 @pytest.mark.django_db(transaction=False)
+def test_presenca_sem_as_datas_na_url_usa_o_periodo_da_legislatura(
+        client, legislatura):
+    """Sem as chaves data_inicio_0 e data_inicio_1 na URL, a view dava
+    erro 500 (MultiValueDictKeyError)."""
+    response = client.get(reverse('sapl.relatorios:presenca_sessao'),
+                          {'legislatura': legislatura.pk})
+
+    assert response.status_code == 200
+    assert response.context['show_results']
+    assert response.context['date_range'] == [legislatura.data_inicio,
+                                               legislatura.data_fim]
+
+
+@pytest.mark.django_db(transaction=False)
 def test_presenca_campo_do_periodo_tem_o_nome_usado_nas_mensagens(client):
     response = client.get(reverse('sapl.relatorios:presenca_sessao'))
 

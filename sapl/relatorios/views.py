@@ -2244,7 +2244,7 @@ class RelatorioPresencaSessaoView(RelatorioMixin, FilterView):
         context['total_ordemdia'] = total_ordemdia
         context['total_sessao'] = context['object_list'].count()
         context['parlamentares'] = parlamentares_presencas
-        context['periodo'] = f"{self.request.GET['data_inicio_0']} - {self.request.GET['data_inicio_1']}"
+        context['periodo'] = f"{self.request.GET.get('data_inicio_0', '')} - {self.request.GET.get('data_inicio_1', '')}"
         context['sessao_legislativa'] = ''
         context['legislatura'] = ''
         context['exibir_ordem'] = self.request.GET.get(
