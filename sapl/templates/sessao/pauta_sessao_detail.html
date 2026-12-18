@@ -3,118 +3,147 @@
 {% load crispy_forms_tags common_tags%}
 {% load waffle_tags %}
 
-{% block base_content %}
-	<div class="float-left">
-		{% with url_reverse='sapl.sessao:pauta_sessao_detail' sessao=object.pk %}
-			{% include "crud/format_options.html" %}
-		{% endwith %}
-	</div>
-	<br />
+{% block sections_nav %}{% endblock %}
+{% block title %}{% endblock %}
 
-	<div align=right><a href="{% url 'sapl.sessao:pauta_sessao_detail' object.pk %}pdf"> Impressão PDF</a></li></div>
-	<fieldset>
-		<legend>Identificação Básica</legend>
-		<table class="table">
-			<thead class="thead-default">
-				<tr>
-    				{% for b in basica %}
-    					<td>{{b}}</td>
-    				{% endfor %}
-				</tr>
-			</thead>
-  		</table>
-	</fieldset>
-	<fieldset>
-		<legend>Correspondências</legend>
-		<table class="table">
-			<thead class="thead-default">
+{% block base_content %}
+<div class="tm-pauta">
+
+  {# Seletor de pautas: evita ter que ir até "Pesquisar Pauta" para trocar de sessão #}
+  <div class="tm-pauta-nav hidden-print">
+    <label for="tm-pauta-select" class="tm-pauta-nav__lbl">{% trans 'Pauta da sessão' %}</label>
+    <select id="tm-pauta-select" class="custom-select tm-pauta-nav__select">
+      {% for p in pautas_recentes %}
+        <option value="{% url 'sapl.sessao:pauta_sessao_detail' p.pk %}"{% if p.pk == object.pk %} selected{% endif %}>
+          {{ p }} — {{ p.data_inicio|date:"d/m/Y" }}
+        </option>
+      {% endfor %}
+    </select>
+    {% if pauta_anterior %}
+      <a class="btn btn-outline-primary" href="{% url 'sapl.sessao:pauta_sessao_detail' pauta_anterior.pk %}" title="{{ pauta_anterior }}">‹ {% trans 'Anterior' %}</a>
+    {% else %}
+      <span class="btn btn-outline-primary disabled">‹ {% trans 'Anterior' %}</span>
+    {% endif %}
+    {% if pauta_proxima %}
+      <a class="btn btn-outline-primary" href="{% url 'sapl.sessao:pauta_sessao_detail' pauta_proxima.pk %}" title="{{ pauta_proxima }}">{% trans 'Próxima' %} ›</a>
+    {% else %}
+      <span class="btn btn-outline-primary disabled">{% trans 'Próxima' %} ›</span>
+    {% endif %}
+    <a class="btn btn-primary" href="{% url 'sapl.sessao:pesquisar_pauta' %}">{% trans 'Buscar pautas' %}</a>
+  </div>
+
+  {# Cabeçalho da sessão #}
+  <section class="tm-pauta-hero">
+    <div class="tm-pauta-hero__main">
+      <span class="tm-pauta-tag">{{ object.tipo }}</span>
+      {% if object.finalizada or object.data_fim %}
+        <span class="tm-pauta-tag tm-pauta-tag--soft">{% trans 'Encerrada' %}</span>
+      {% elif object.iniciada %}
+        <span class="tm-pauta-tag tm-pauta-tag--soft">{% trans 'Em andamento' %}</span>
+      {% endif %}
+      <h1>{{ object }}</h1>
+      <p>{% trans 'Pauta da Sessão Plenária' %}</p>
+      <div class="tm-pauta-hero__acts">
+        <a href="{% url 'sapl.sessao:pauta_sessao_detail' object.pk %}pdf"><i class="far fa-file-pdf"></i> {% trans 'Impressão PDF' %}</a>
+        <span class="tm-pauta-hero__export">
+          {% with url_reverse='sapl.sessao:pauta_sessao_detail' sessao=object.pk %}
+            {% include "crud/format_options.html" %}
+          {% endwith %}
+        </span>
+      </div>
+    </div>
+    <dl class="tm-pauta-hero__meta">
+      <div><dt>{% trans 'Abertura' %}</dt><dd>{{ object.data_inicio|date:"d/m/Y" }}{% if object.hora_inicio %} · {{ object.hora_inicio }}{% endif %}</dd></div>
+      {% if object.data_fim %}
+      <div><dt>{% trans 'Encerramento' %}</dt><dd>{{ object.data_fim|date:"d/m/Y" }}{% if object.hora_fim %} · {{ object.hora_fim }}{% endif %}</dd></div>
+      {% endif %}
+      <div><dt>{% trans 'Ordem do Dia' %}</dt><dd>{{ materias_ordem|length }} {% trans 'matéria' %}{{ materias_ordem|length|pluralize }}</dd></div>
+    </dl>
+  </section>
+
+  <div class="tm-pauta-lay">
+    <nav class="tm-pauta-idx hidden-print">
+      <a href="#tm-pauta-corresp">{% trans 'Correspondências' %} <i>{{ correspondencias|length }}</i></a>
+      <a href="#tm-pauta-exped">{% trans 'Expedientes' %} <i>{{ expedientes|length }}</i></a>
+      <a href="#tm-pauta-matexp">{% trans 'Matérias do Expediente' %} <i>{{ materia_expediente|length }}</i></a>
+      <a href="#tm-pauta-ordem">{% trans 'Ordem do Dia' %} <i>{{ materias_ordem|length }}</i></a>
+    </nav>
+
+    <div class="tm-pauta-body">
+
+      <section class="tm-pauta-sec" id="tm-pauta-corresp">
+        <h2>{% trans 'Correspondências' %} <span>{{ correspondencias|length }}</span></h2>
         {% for c in correspondencias %}
-            <tr>
-              <td>
-                <strong>({{c.tipo}})</strong>
-                  <a href="{% url 'sapl.base:sapl_index' %}docadm/{{c.id}}" target="_blank">
-                      <strong>{{c.epigrafe}}</strong>
-                  </a>
-                  <br>
-								<strong>Data: </strong>{{c.data}}{% if c.interessado %} - <strong>Interessado: </strong>{{c.interessado}}{% endif %}<br>
-                <strong>Assunto:</strong> {{c.assunto}}
-              </td>
-            </tr>
+          <div class="tm-pauta-corresp">
+            <strong>({{c.tipo}})</strong>
+            <a href="{% url 'sapl.base:sapl_index' %}docadm/{{c.id}}" target="_blank"><strong>{{c.epigrafe}}</strong></a>
+            <div class="tm-pauta-muted"><strong>Data:</strong> {{c.data}}{% if c.interessado %} · <strong>Interessado:</strong> {{c.interessado}}{% endif %}</div>
+            <div><strong>Assunto:</strong> {{c.assunto}}</div>
+          </div>
+        {% empty %}
+          <div class="tm-pauta-vazio">{% trans 'Não existem Correspondências para essa Sessão Plenária' %}</div>
         {% endfor %}
-			</thead>
-		</table>
-	</fieldset>
-	<fieldset>
-		<legend>Expedientes</legend>
-		<table class="table">
-			<thead class="thead-default">
-				{% for e in expedientes %}
-					<tr>
-						<td>
-							<b>{{e.tipo}}: </b> <br><br>
-							<div style="border:0.5px solid #BAB4B1; border-radius: 10px;
-								background-color: rgba(225, 225, 225, .8);">
-								<p>{{e.conteudo|sanitize}}</p>
-							</div>
-						</td>
-					</tr>
-				{% endfor %}
-			</thead>
-		</table>
-	</fieldset>
-	<fieldset>
-		<legend>Matérias do Expediente</legend>
-		{% if materia_expediente %}
-			<table class="table table-striped">
-				<thead><tr><th>Matéria</th><th>Ementa</th> <th>Situação</th> </tr></thead>
-					{% for m in materia_expediente %}
-						<tr>
-							<td style="width:20%;">
-								{{m.numero}} -
-								<a href="{% url 'sapl.materia:materialegislativa_detail' m.id %}" target="_blank">
-                                    {{m.titulo}}
-                                </a><br/>
-								<b>Processo</b>: {{ m.processo }}<br/>
-								<b>Autor{{ m.autor|length|pluralize:"es" }}</b>: {{ m.autor|join:', ' }}<br/>
-                                <b>Turno:</b> {{ m.turno }}
-							</td>
-							<td style="width:60%;">
-								{{m.ementa|dont_break_out}}
-								{% if m.observacao %}<br><br>Obs.: {{m.observacao}} {% endif %}
-							</td>
-							<td style="width:20%;">{{m.situacao|linebreaksbr}}</td>
-					</tr>
-				{% endfor %}
-			</table>
-		{% else %}
-			<strong>Não existem Matérias de Expediente para essa Sessão Plenária</strong>
-		{% endif %}
-	</fieldset>
-	<fieldset>
-		<legend>Matérias da Ordem do Dia</legend>
-		{% if materias_ordem %}
-			<table class="table table-striped">
-				<thead><tr><th>Matéria</th><th>Ementa</th> <th>Situação</th> </tr></thead>
-    			{% for m in materias_ordem %}
-					<tr>
-						<td style="width:20%;">
-							{{m.numero}} -
-							<a target="_blank" href="{% url 'sapl.materia:materialegislativa_detail' m.id %}">{{m.titulo}}</a><br/>
-							<b>Processo</b>: {{ m.processo }}<br/>
-							<b>Autor{{ m.autor|length|pluralize:"es" }}</b>: {{ m.autor|join:', ' }}<br/>
-                            <b>Turno:</b> {{ m.turno }}
-						</td>
-						<td style="width:60%;">
-							{{m.ementa|dont_break_out}}
-							{% if m.observacao %}<br><br>Obs.: {{m.observacao}} {% endif %}
-						</td>
-						<td style="width:20%;">{{m.situacao|linebreaksbr}}</td>
-					</tr>
-    			{% endfor %}
-  			</table>
-		{% else %}
- 			<strong>Não existem Matérias de Ordem do Dia para essa Sessão Plenária</strong>
-		{% endif %}
-	</fieldset>
-	
+      </section>
+
+      <section class="tm-pauta-sec" id="tm-pauta-exped">
+        <h2>{% trans 'Expedientes' %} <span>{{ expedientes|length }}</span></h2>
+        {% for e in expedientes %}
+          <details class="tm-pauta-exp">
+            <summary><b>{{ e.tipo }}</b><span>{{ e.conteudo|striptags|truncatechars:150 }}</span><em>{% trans 'Ler tudo' %}</em></summary>
+            <div class="tm-pauta-exp__txt">{{ e.conteudo|sanitize }}</div>
+          </details>
+        {% empty %}
+          <div class="tm-pauta-vazio">{% trans 'Não existem Expedientes para essa Sessão Plenária' %}</div>
+        {% endfor %}
+      </section>
+
+      <section class="tm-pauta-sec" id="tm-pauta-matexp">
+        <h2>{% trans 'Matérias do Expediente' %} <span>{{ materia_expediente|length }}</span></h2>
+        {% for m in materia_expediente %}
+          {% include "sessao/pauta_sessao_item.html" %}
+        {% empty %}
+          <div class="tm-pauta-vazio">{% trans 'Não existem Matérias de Expediente para essa Sessão Plenária' %}</div>
+        {% endfor %}
+      </section>
+
+      <section class="tm-pauta-sec" id="tm-pauta-ordem">
+        <h2>{% trans 'Matérias da Ordem do Dia' %} <span>{{ materias_ordem|length }}</span></h2>
+        {% if materias_ordem %}
+          {% if pauta_resumo %}
+            <div class="tm-pauta-filtros hidden-print" role="group" aria-label="{% trans 'Filtrar por situação' %}">
+              <button type="button" class="tm-pauta-f on" data-sit="">{% trans 'Todas' %} <b>{{ materias_ordem|length }}</b></button>
+              {% for r in pauta_resumo %}
+                <button type="button" class="tm-pauta-f tm-sit--{{ r.classe }}" data-sit="{{ r.classe }}">{{ r.rotulo }} <b>{{ r.total }}</b></button>
+              {% endfor %}
+            </div>
+          {% endif %}
+          {% for m in materias_ordem %}
+            {% include "sessao/pauta_sessao_item.html" %}
+          {% endfor %}
+        {% else %}
+          <div class="tm-pauta-vazio">{% trans 'Não existem Matérias de Ordem do Dia para essa Sessão Plenária' %}</div>
+        {% endif %}
+      </section>
+
+    </div>
+  </div>
+</div>
 {% endblock base_content %}
+
+{% block extra_js %}
+<script type="text/javascript">
+  $(function () {
+    $('#tm-pauta-select').on('change', function () {
+      window.location.href = this.value;
+    });
+    $('.tm-pauta-f').on('click', function () {
+      var sit = $(this).data('sit');
+      $('.tm-pauta-f').removeClass('on');
+      $(this).addClass('on');
+      $('#tm-pauta-ordem .tm-pauta-it').each(function () {
+        $(this).toggle(!sit || $(this).data('sit') === sit);
+      });
+    });
+  });
+</script>
+{% endblock %}
