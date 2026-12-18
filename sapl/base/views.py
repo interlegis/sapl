@@ -69,6 +69,29 @@ class IndexView(TemplateView):
             return redirect('/norma/pesquisar')
         return TemplateView.get(self, request, *args, **kwargs)
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        hoje = timezone.localdate()
+        ano = hoje.year
+        sessoes = restringe_sessoes_visiveis(
+            SessaoPlenaria.objects.all(), self.request.user)
+
+        context['home_ano'] = ano
+        context['home_total_materias'] = MateriaLegislativa.objects.filter(
+            ano=ano).count()
+        context['home_total_normas'] = NormaJuridica.objects.filter(
+            ano=ano).count()
+        context['home_total_sessoes'] = sessoes.filter(
+            data_inicio__year=ano, data_inicio__lte=hoje).count()
+        context['home_total_parlamentares'] = Parlamentar.objects.filter(
+            ativo=True).count()
+        context['home_ultimas_materias'] = MateriaLegislativa.objects.select_related(
+            'tipo').order_by('-data_apresentacao', '-id')[:4]
+        context['home_proximas_sessoes'] = sessoes.select_related(
+            'tipo').filter(data_inicio__gte=hoje).order_by(
+            'data_inicio', 'hora_inicio')[:3]
+        return context
+
 
 @method_decorator(ratelimit(key=ratelimit_ip,
                             rate=RATE_LIMITER_RATE,
