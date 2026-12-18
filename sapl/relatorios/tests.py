@@ -1,15 +1,19 @@
+from contextlib import contextmanager
 from datetime import date
+from unittest import mock
 
 import pytest
-from django.urls import reverse
+from django.urls import resolve, reverse
 from model_bakery import baker
 
 from sapl.base.models import Autor, CasaLegislativa
 from sapl.materia.models import Autoria, MateriaLegislativa
 from sapl.norma.models import AutoriaNorma, NormaJuridica
+from sapl.relatorios import urls as relatorios_urls
 from sapl.relatorios import views as relatorios_views
 from sapl.relatorios.views import get_sessao_plenaria
-from sapl.sessao.models import ExpedienteSessao, SessaoPlenaria, TipoExpediente
+from sapl.sessao.models import (ExpedienteSessao, OrdemDia, RegistroVotacao,
+                                SessaoPlenaria, TipoExpediente)
 from sapl.sessao.views import get_expedientes
 
 
@@ -203,3 +207,106 @@ def test_normas_por_autor_sem_autor_agrupa_pelo_primeiro_autor(client):
     assert 'Autor: Todos' in content
     assert 'Autor: Ana' in content
     assert 'Autor: Bruno' in content
+
+
+URLS_RELATORIO_MIXIN = sorted(
+    url.name for url in relatorios_urls.urlpatterns
+    if issubclass(getattr(url.callback, 'view_class', object),
+                  relatorios_views.RelatorioMixin))
+
+
+@contextmanager
+def espia_get_context_data(url):
+    """Conta as chamadas a get_context_data da view da URL, sem mudar o que
+    ele faz."""
+    view_class = resolve(url).func.view_class
+    with mock.patch.object(view_class, 'get_context_data', autospec=True,
+                           side_effect=view_class.get_context_data) as espia:
+        yield espia
+
+
+def test_urls_relatorio_mixin_inclui_os_relatorios():
+    assert {'materia_por_autor', 'presenca_sessao',
+            'relatorio_votacoes_nominais'} <= set(URLS_RELATORIO_MIXIN)
+
+
+@pytest.mark.django_db(transaction=False)
+@pytest.mark.parametrize('url_name', URLS_RELATORIO_MIXIN)
+def test_relatorio_monta_contexto_uma_vez(client, url_name):
+    url = reverse('sapl.relatorios:' + url_name)
+
+    with espia_get_context_data(url) as espia:
+        response = client.get(url)
+
+    assert response.status_code == 200
+    assert espia.call_count == 1
+
+
+@pytest.mark.django_db(transaction=False)
+@pytest.mark.parametrize('com_autor, pdf, content_type', [
+    (True, False, 'text/html'),
+    (True, True, 'application/pdf'),
+    # Form inválido com o PDF marcado: volta à tela com o erro
+    (False, True, 'text/html'),
+])
+def test_relatorio_monta_contexto_uma_vez_na_pesquisa_e_no_pdf(
+        client, pdf_html, com_autor, pdf, content_type):
+    ana = baker.make(Autor, nome='Ana')
+    cria_materia(1, date(2025, 3, 1), [ana])
+    url = reverse('sapl.relatorios:materia_por_autor')
+    params = params_materias_por_autor(autor=ana.pk if com_autor else '')
+    if pdf:
+        params['relatorio'] = 'on'
+
+    with espia_get_context_data(url) as espia:
+        response = client.get(url, params)
+
+    assert response['Content-Type'].startswith(content_type)
+    assert espia.call_count == 1
+    if content_type == 'application/pdf':
+        assert 'Ementa da matéria 1' in pdf_html['html']
+    else:
+        assert 'html' not in pdf_html
+        content = response.content.decode()
+        assert ('Ementa da matéria 1' in content) == com_autor
+        assert (MSG_AUTOR_OU_PERIODO in content) != com_autor
+
+
+@pytest.mark.django_db(transaction=False)
+def test_relatorio_negado_responde_404_sem_montar_contexto(client,
+                                                           monkeypatch):
+    monkeypatch.setattr('sapl.utils.is_report_allowed', lambda request: False)
+    url = reverse('sapl.relatorios:materia_por_autor')
+
+    with espia_get_context_data(url) as espia:
+        response = client.get(url, params_materias_por_autor())
+
+    assert response.status_code == 404
+    assert espia.call_count == 0
+
+
+@pytest.mark.django_db(transaction=False)
+def test_votacoes_nominais_pdf_lista_todas_as_votacoes(client, pdf_html,
+                                                       monkeypatch):
+    """A tela é paginada; o PDF traz todas as votações."""
+    monkeypatch.setattr(relatorios_views.RelatorioVotacoesNominaisView,
+                        'paginate_by', 2)
+    for i in range(3):
+        ordem = baker.make(OrdemDia, tipo_votacao=2,
+                           materia__ementa='Ementa da votação {}'.format(i))
+        baker.make(RegistroVotacao, ordem=ordem, materia=ordem.materia)
+    url = reverse('sapl.relatorios:relatorio_votacoes_nominais')
+    params = dict(tipo_id='', numero='', ano='', data_hora_0='',
+                  data_hora_1='', pesquisar='Pesquisar')
+
+    response = client.get(url, params)
+
+    assert len(response.context['object_list']) == 2
+    assert response.context['qtde_votacoes'] == 3
+
+    response = client.get(url, dict(params, relatorio='on'))
+
+    assert response['Content-Type'].startswith('application/pdf')
+    assert 'Foram encontradas 3 votações.' in pdf_html['html']
+    for i in range(3):
+        assert 'Ementa da votação {}'.format(i) in pdf_html['html']
