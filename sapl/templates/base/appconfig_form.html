@@ -14,14 +14,19 @@
         { jsidd: jsidd},
         function(data, status) {
           $("#jsidd").remove()
+
+            // A marcação é fixa; o resultado e os erros entram como texto.
+            const quadro = $(`<div id="jsidd" class="alert alert-${data.error.length > 0 ? "danger":"info"}"/>`).html(
+              `
+                Resultado: <strong data-campo="jsidd"></strong>
+                ${data.error.length > 0 ? '<br><br>Erro(s): <span data-campo="error"></span>': ''}
+              `
+            )
+            quadro.find('[data-campo="jsidd"]').text(data.jsidd)
+            quadro.find('[data-campo="error"]').text(data.error.join(','))
+
             $("#div_id_identificacao_de_documentos").closest('.row').after($('<div class="row"/>').append($('<div class="col-12"/>').append(
-              $(`<div id="jsidd" class="alert alert-${data.error.length > 0 ? "danger":"info"}"/>`).html(
-                `
-                  Resultado: <strong>${data.jsidd}</strong>
-                  ${data.error.length > 0 ? '<br><br>Erro(s):': ''}
-                  ${data.error.length > 0 ? data.error: ''}
-                `
-              )
+              quadro
             )))
       });
     }
