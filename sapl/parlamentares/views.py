@@ -15,6 +15,7 @@ from django.shortcuts import get_object_or_404, render
 from django.templatetags.static import static
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
+from django.utils.html import escape
 from django.utils.translation import ugettext_lazy as _
 from django.views.decorators.clickjacking import xframe_options_exempt
 from django.views.generic import FormView
@@ -400,10 +401,10 @@ class ParticipacaoParlamentarCrud(CrudBaseForListAndDetailExternalAppView):
                     data_fim = ' - '
 
                 comissao = [
-                    (p.composicao.comissao.nome, reverse(
+                    (escape(p.composicao.comissao.nome), reverse(
                         'sapl.comissoes:comissao_detail', kwargs={
                             'pk': p.composicao.comissao.pk})),
-                    (p.cargo.nome, None),
+                    (escape(p.cargo.nome), None),
                     (p.composicao.periodo.data_inicio.strftime(
                         "%d/%m/%Y") + ' a ' +
                      data_fim,

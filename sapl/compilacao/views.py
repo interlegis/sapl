@@ -22,6 +22,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
 from django.utils.dateparse import parse_date
 from django.utils.encoding import force_text
+from django.utils.html import format_html
 from django.utils.translation import ugettext_lazy as _
 from django.views.generic.base import TemplateView
 from django.views.generic.detail import DetailView
@@ -561,9 +562,9 @@ class TaDetailView(CompMixin, DetailView):
     @property
     def title(self):
         if self.get_object().content_object:
-            return _(
-                'Metadados para o Texto Articulado de %s\n'
-                '<small>%s</small>') % (
+            return format_html(
+                _('Metadados para o Texto Articulado de {}\n'
+                  '<small>{}</small>'),
                 self.get_object().content_object._meta.verbose_name_plural,
                 self.get_object().content_object.epigrafe)
         else:
@@ -638,7 +639,7 @@ class TaDeleteView(CompMixin, DeleteView):
 
     @property
     def title(self):
-        return '<b>Texto Articulado:</b> %s' % self.object
+        return format_html('<b>Texto Articulado:</b> {}', self.object)
 
 
 class DispositivoSuccessUrlMixin(CompMixin):
@@ -798,9 +799,10 @@ class PublicacaoListView(PublicacaoMixin, ListView):
 
     @property
     def title(self):
-        return _('%s <small>(%s)</small>' % (
+        return format_html(
+            '{} <small>({})</small>',
             self.model._meta.verbose_name_plural,
-            self.ta))
+            self.ta)
 
     @property
     def create_url(self):
@@ -918,7 +920,7 @@ class TextView(CompMixin, ListView):
 
     @property
     def title(self):
-        return '<b>Texto Articulado:</b> %s' % self.object
+        return format_html('<b>Texto Articulado:</b> {}', self.object)
 
     def has_permission(self):
         self.object = self.ta
