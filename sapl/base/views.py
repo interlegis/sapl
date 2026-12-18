@@ -23,6 +23,7 @@ from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.utils.encoding import force_bytes
+from django.utils.html import format_html, format_html_join
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from django.utils.translation import ugettext_lazy as _
 from django.views.generic import (FormView, ListView)
@@ -273,16 +274,16 @@ class AutorCrud(CrudAux):
     class DetailView(CrudAux.DetailView):
 
         def hook_operadores(self, obj):
-            r = '<ul>{}</ul>'.format(
-                ''.join(
-                    [
-                        '<li>{} - <i>({})</i> - '
-                        '<small>{}</small>'
-                        '</li>'.format(u.first_name, u, u.email)
-                        for u in obj.operadores.all()
-                    ]
+            r = format_html(
+                '<ul>{}</ul>',
+                format_html_join(
+                    '',
+                    '<li>{} - <i>({})</i> - '
+                    '<small>{}</small>'
+                    '</li>',
+                    ((u.first_name, u, u.email)
+                     for u in obj.operadores.all())
                 )
-
             )
             return 'Operadores', r
 
@@ -1083,7 +1084,8 @@ class UserCrud(Crud):
         layout_key = 'UserDetail'
 
         def hook_usuario(self, obj):
-            return 'Usuário', '{}<br><small>{}</small>'.format(
+            return 'Usuário', format_html(
+                '{}<br><small>{}</small>',
                 obj.get_full_name() or '...',
                 obj.email
             )
@@ -1096,7 +1098,8 @@ class UserCrud(Crud):
 
         def get_context_data(self, **kwargs):
             context = Crud.DetailView.get_context_data(self, **kwargs)
-            context['title'] = '{} <i>({})</i><br><small>{}</small>'.format(
+            context['title'] = format_html(
+                '{} <i>({})</i><br><small>{}</small>',
                 self.object.get_full_name() or '...',
                 self.object.username,
                 self.object.email
@@ -1136,7 +1139,8 @@ class UserCrud(Crud):
             return 'Ativo'
 
         def hook_usuario(self, *args, **kwargs):
-            return '{} <i>({})</i><br><small>{}</small>'.format(
+            return format_html(
+                '{} <i>({})</i><br><small>{}</small>',
                 args[0].get_full_name() or '...',
                 args[0].username,
                 args[0].email

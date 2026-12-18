@@ -16,6 +16,7 @@ from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils.decorators import classonlymethod
 from django.utils.encoding import force_text
+from django.utils.html import format_html
 from django.utils.translation import ugettext_lazy as _
 from django.views.generic import (CreateView, DeleteView, DetailView, ListView,
                                   UpdateView)
@@ -1183,7 +1184,8 @@ class MasterDetailCrud(Crud):
                     else self.request.GET['pkk']
             kwargs.setdefault('root_pk', root_pk)
 
-            title = '%s <small>(%s)</small>' % (
+            title = format_html(
+                '{} <small>({})</small>',
                 self.object,
                 parent_object
             ) if parent_object else ''
@@ -1249,8 +1251,8 @@ class MasterDetailCrud(Crud):
                 self.logger.error("user=" + username + ". " + str(e))
                 raise Http404()
 
-            context[
-                'title'] = '%s <small>(%s)</small>' % (
+            context['title'] = format_html(
+                '{} <small>({})</small>',
                 context['title'], parent_object)
             return context
 
@@ -1343,7 +1345,8 @@ class MasterDetailCrud(Crud):
                 context['root_pk'] = parent_object.pk
 
             if parent_object:
-                context['title'] = '%s <small>(%s)</small>' % (
+                context['title'] = format_html(
+                    '{} <small>({})</small>',
                     context['title'], parent_object)
 
             return context

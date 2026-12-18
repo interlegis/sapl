@@ -19,7 +19,7 @@ from django.utils import timezone
 from django.utils.datastructures import MultiValueDictKeyError
 from django.utils.decorators import method_decorator
 from django.utils.encoding import force_text
-from django.utils.html import strip_tags
+from django.utils.html import format_html, strip_tags
 from django.utils.translation import ugettext_lazy as _
 from django.views.decorators.csrf import csrf_exempt
 from django.views.generic import (FormView, ListView, TemplateView)
@@ -696,8 +696,9 @@ class TransferenciaMateriasSessaoAbstract(PermissionRequiredMixin, ListView):
             return context
 
         if self.expediente:
-            context['title'] = '%s <small>(%s)</small>' % (
-                self.title, sessao_plenaria_atual.__str__()
+            context['title'] = format_html(
+                '{} <small>({})</small>',
+                self.title, sessao_plenaria_atual
             )
 
             context["categoria_materia"] = self.categoria_materia
@@ -706,8 +707,9 @@ class TransferenciaMateriasSessaoAbstract(PermissionRequiredMixin, ListView):
             ).exists()
 
         elif self.ordem:
-            context["title"] = '%s <small>(%s)</small>' % (
-                self.title, sessao_plenaria_atual.__str__()
+            context["title"] = format_html(
+                '{} <small>({})</small>',
+                self.title, sessao_plenaria_atual
             )
 
             context["categoria_materia"] = self.categoria_materia
@@ -1469,8 +1471,8 @@ class PresencaView(FormMixin, PresencaMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         context = FormMixin.get_context_data(self, **kwargs)
-        context['title'] = '%s <small>(%s)</small>' % (
-            _('Presença'), self.object)
+        context['title'] = format_html(
+            '{} <small>({})</small>', _('Presença'), self.object)
         sessao = context['object']
         tipo_sessao = sessao.tipo
         if tipo_sessao.nome == "Solene":
@@ -1594,8 +1596,8 @@ class PresencaOrdemDiaView(FormMixin, PresencaMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         context = FormMixin.get_context_data(self, **kwargs)
-        context['title'] = '%s <small>(%s)</small>' % (
-            _('Presença Ordem do Dia'), self.object)
+        context['title'] = format_html(
+            '{} <small>({})</small>', _('Presença Ordem do Dia'), self.object)
         return context
 
     @method_decorator(permission_required('sessao.add_presencaordemdia'))
@@ -1700,8 +1702,8 @@ class MesaView(FormMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         context = FormMixin.get_context_data(self, **kwargs)
-        context['title'] = '%s <small>(%s)</small>' % (
-            _('Mesa Diretora'), self.object)
+        context['title'] = format_html(
+            '{} <small>({})</small>', _('Mesa Diretora'), self.object)
         sessao = context['object']
         tipo_sessao = sessao.tipo
         if tipo_sessao.nome == "Solene":
@@ -2591,8 +2593,8 @@ class ExpedienteView(FormMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         context = FormMixin.get_context_data(self, **kwargs)
-        context['title'] = '%s <small>(%s)</small>' % (
-            _('Expediente Diversos'), self.object)
+        context['title'] = format_html(
+            '{} <small>({})</small>', _('Expediente Diversos'), self.object)
         sessao = context['object']
         tipo_sessao = sessao.tipo
         if tipo_sessao.nome == "Solene":
@@ -2684,8 +2686,8 @@ class OcorrenciaSessaoView(FormMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         context = FormMixin.get_context_data(self, **kwargs)
-        context['title'] = 'Ocorrências da Sessão <small>(%s)</small>' % (
-            self.object)
+        context['title'] = format_html(
+            'Ocorrências da Sessão <small>({})</small>', self.object)
         sessao = context['object']
         tipo_sessao = sessao.tipo
         if tipo_sessao.nome == "Solene":
@@ -2751,8 +2753,8 @@ class ConsideracoesFinaisView(FormMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         context = FormMixin.get_context_data(self, **kwargs)
-        context['title'] = 'Considerações Finais <small>(%s)</small>' % (
-            self.object)
+        context['title'] = format_html(
+            'Considerações Finais <small>({})</small>', self.object)
         sessao = context['object']
         tipo_sessao = sessao.tipo
         if tipo_sessao.nome == "Solene":
@@ -5577,8 +5579,8 @@ class CorrespondenciaEmLoteView(PermissionRequiredMixin, FilterView):
         s = SessaoPlenaria.objects.get(pk=self.kwargs['pk'])
 
         context['root_pk'] = self.kwargs['pk']
-        context['title'] = _(
-            'Correspondencias em Lote <small>({})</small>').format(s)
+        context['title'] = format_html(
+            _('Correspondencias em Lote <small>({})</small>'), s)
 
         # Verifica se os campos foram preenchidos
         msg = None
