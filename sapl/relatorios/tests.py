@@ -12,6 +12,7 @@ from model_bakery import baker
 from sapl.base.models import Autor, CasaLegislativa
 from sapl.materia.models import Autoria, MateriaLegislativa
 from sapl.norma.models import AutoriaNorma, NormaJuridica
+from sapl.parlamentares.models import Legislatura
 from sapl.protocoloadm.models import Protocolo
 from sapl.relatorios import urls as relatorios_urls
 from sapl.relatorios import views as relatorios_views
@@ -307,6 +308,85 @@ def test_etiqueta_protocolo_com_permissao_gera_pdf(
     assert response.content == b'%PDF-fake'
     [protocolos] = etiqueta_protocolo
     assert [p['titulo'] for p in protocolos] == ['7/2020']
+
+
+MSG_PERIODO_INICIAL = 'Preencha a data do Período Inicial.'
+MSG_PERIODO_FINAL = 'Preencha a data do Período Final.'
+
+
+@pytest.fixture
+def legislatura():
+    return baker.make(Legislatura, numero=1, data_inicio=date(2021, 1, 1),
+                      data_fim=date(2024, 12, 31),
+                      data_eleicao=date(2020, 10, 1))
+
+
+def params_presenca(legislatura, inicio='', fim='', **extra):
+    return dict(legislatura=legislatura.pk, sessao_legislativa='', tipo='',
+                data_inicio_0=inicio, data_inicio_1=fim,
+                pesquisar='Pesquisar', **extra)
+
+
+@pytest.mark.django_db(transaction=False)
+@pytest.mark.parametrize('inicio, fim, msg', [
+    ('01/02/2021', '', MSG_PERIODO_FINAL),
+    ('', '31/12/2021', MSG_PERIODO_INICIAL),
+])
+def test_presenca_com_periodo_incompleto_pede_a_outra_data(
+        client, legislatura, inicio, fim, msg):
+    """Com só uma das datas do período, a pesquisa dava erro 500."""
+    response = client.get(reverse('sapl.relatorios:presenca_sessao'),
+                          params_presenca(legislatura, inicio, fim))
+
+    assert response.status_code == 200
+    assert response.content.decode().count(msg) == 1
+    assert not response.context.get('show_results')
+
+
+@pytest.mark.django_db(transaction=False)
+def test_presenca_pdf_com_periodo_incompleto_volta_ao_form(
+        client, legislatura, pdf_html):
+    response = client.get(
+        reverse('sapl.relatorios:presenca_sessao'),
+        params_presenca(legislatura, inicio='01/02/2021', relatorio='on'))
+
+    assert response['Content-Type'].startswith('text/html')
+    assert MSG_PERIODO_FINAL in response.content.decode()
+    assert 'html' not in pdf_html
+
+
+@pytest.mark.django_db(transaction=False)
+def test_presenca_com_periodo_completo_mostra_resultado(client, legislatura):
+    response = client.get(
+        reverse('sapl.relatorios:presenca_sessao'),
+        params_presenca(legislatura, '01/02/2021', '31/12/2021'))
+
+    assert response.context['show_results']
+    assert response.context['periodo'] == '01/02/2021 - 31/12/2021'
+    content = response.content.decode()
+    assert MSG_PERIODO_INICIAL not in content
+    assert MSG_PERIODO_FINAL not in content
+
+
+@pytest.mark.django_db(transaction=False)
+def test_presenca_sem_as_datas_na_url_usa_o_periodo_da_legislatura(
+        client, legislatura):
+    """Sem as chaves data_inicio_0 e data_inicio_1 na URL, a view dava
+    erro 500 (MultiValueDictKeyError)."""
+    response = client.get(reverse('sapl.relatorios:presenca_sessao'),
+                          {'legislatura': legislatura.pk})
+
+    assert response.status_code == 200
+    assert response.context['show_results']
+    assert response.context['date_range'] == [legislatura.data_inicio,
+                                               legislatura.data_fim]
+
+
+@pytest.mark.django_db(transaction=False)
+def test_presenca_campo_do_periodo_tem_o_nome_usado_nas_mensagens(client):
+    response = client.get(reverse('sapl.relatorios:presenca_sessao'))
+
+    assert 'Período (Inicial - Final)' in response.content.decode()
 
 
 URLS_RELATORIO_MIXIN = sorted(
