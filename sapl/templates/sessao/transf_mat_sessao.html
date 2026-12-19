@@ -97,16 +97,6 @@
                             );
                         }
 
-                        var opcoes = "";
-                        for (let i=0; i < lista_materias.length; i++){
-                            opcoes += '<tr><td>'+
-                                '<label for="' + lista_materias[i].materia_id + '">' +
-                                    '<input type="checkbox" id="' + lista_materias[i].materia_id + '" name="opcao_id" value="' + lista_materias[i].id + '" {% if check %} checked {% endif %}/> '+
-                                    lista_materias[i].materia_tipo_sigla + ' ' + lista_materias[i].materia_numero + '/' + lista_materias[i].materia_ano + ' - ' + lista_materias[i].materia_tipo_descricao +
-                                '</label>'+
-                            '</td></tr>'
-                        }
-
                         $("#tabela_materias").html(
                             '<table class="table table-striped table-hover">'+
                                 '<div class="controls">'+
@@ -117,11 +107,26 @@
                                     '</div>'+
                                 '</div>'+
                                 '<thead><tr><td>Matéria</td></tr></thead>'+
-                                '<tbody>'+
-                                    opcoes +
-                                '</tbody>'+
+                                '<tbody></tbody>'+
                             '</table>'
                         );
+
+                        // Os dados das matérias entram como texto.
+                        const tbody = $("#tabela_materias tbody");
+                        for (let i=0; i < lista_materias.length; i++){
+                            const materia = lista_materias[i];
+                            const checkbox = $('<input type="checkbox" name="opcao_id" {% if check %} checked {% endif %}/>')
+                                .attr('id', materia.materia_id)
+                                .val(materia.id);
+                            tbody.append(
+                                $('<tr/>').append($('<td/>').append(
+                                    $('<label/>').attr('for', materia.materia_id).append(
+                                        checkbox,
+                                        document.createTextNode(' ' + materia.materia_tipo_sigla + ' ' + materia.materia_numero + '/' + materia.materia_ano + ' - ' + materia.materia_tipo_descricao)
+                                    )
+                                ))
+                            );
+                        }
 
                         $("#submit_button").html(
                             '<input type="submit" value="Copiar" class="btn btn-primary"S>'

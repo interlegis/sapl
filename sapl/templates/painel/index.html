@@ -317,18 +317,14 @@
                   presentes.append('<table id="parlamentares_list">');
                   $.each(presentes_list, function (index, parlamentar) {
                     if (!tem_voto_individual){
-                      $('#parlamentares_list').append('<tr><td style="padding-right:20px" >' +
-                          parlamentar.nome +
-                          '</td> <td style="padding-right:20px">' +
-                          parlamentar.partido + '</td> <td style="padding-right:20px">'
-                          + '</td></tr>')
+                      $('#parlamentares_list').append(linha_painel(
+                          [parlamentar.nome, parlamentar.partido, ''],
+                          'padding-right:20px'))
                     }
                     else if (parlamentar.voto == 'Voto Informado' && mostrar_voto == false){
-                      $('#parlamentares_list').append('<tr><td style="padding-right:20px; color:yellow" >' +
-                          parlamentar.nome +
-                          '</td> <td style="padding-right:20px; color:yellow">' +
-                          parlamentar.partido + '</td> <td style="padding-right:20px; color:yellow">'
-                          + '</td></tr>')
+                      $('#parlamentares_list').append(linha_painel(
+                          [parlamentar.nome, parlamentar.partido, ''],
+                          'padding-right:20px; color:yellow'))
                     }
                     else{
                       $('#parlamentares_list').append(show_voto(parlamentar, !!data['registro']))
@@ -341,9 +337,9 @@
                     $('#aparecer_oradores').show();
                     oradores.append('<table id="oradores_list">');
                     $.each(oradores_list, function (index, orador) {
-                      $('#oradores_list').append('<tr><td style="padding-right:20px; color:white" >' +
-                          orador.numero + 'º &nbsp' +
-                          orador.nome +'</td></tr>')
+                      $('#oradores_list').append(linha_painel(
+                          [orador.numero + 'º \u00a0' + orador.nome],
+                          'padding-right:20px; color:white'))
                     });
                     oradores.append('</table>');
                   }
@@ -510,6 +506,15 @@
       })();
       });
 
+     // Monta uma linha da lista com o conteúdo de cada célula como texto.
+     function linha_painel(valores, estilo) {
+       const linha = $('<tr/>')
+       $.each(valores, function (index, valor) {
+         $('<td/>').attr('style', estilo).text(valor).appendTo(linha)
+       })
+       return linha
+     }
+
      function show_voto(parlamentar, registrada) {
       color = 'white'
 
@@ -524,10 +529,13 @@
           color = 'red'
       }
 
-      return ('<tr> <td style="padding-right:20px">' +
-                `<font color="`+color+`">${parlamentar.nome}</font> </td> <td style="padding-right:20px">` +
-                `<font color="`+color+`">${parlamentar.partido}</font> </td> <td style="padding-right:20px">` +
-                `<font color="`+color+`">${parlamentar.voto}</font> </td></tr>`)
+      const linha = $('<tr/>')
+      $.each([parlamentar.nome, parlamentar.partido, parlamentar.voto], function (index, valor) {
+        $('<td/>').attr('style', 'padding-right:20px')
+          .append($('<font/>').attr('color', color).text(valor))
+          .appendTo(linha)
+      })
+      return linha
      }
 
       function changeFontSize(elementId, increment) {

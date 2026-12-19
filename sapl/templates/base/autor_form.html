@@ -39,8 +39,12 @@ $(document).ready(function(){
         if (atualizar) {
           var radios = $("#div_id_autor_related > div").html('');
           data.results.forEach(function (val, index) {
-            var html_radio = '<div class="radio bg-light p-1"><label class="d-block"><input type="radio" name="autor_related" id="id_id_autor_related_'+index+'" value="'+val.value+'">'+val.text+'</label></div>';
-            radios.append(html_radio);
+            var input = $('<input type="radio" name="autor_related"/>')
+              .attr('id', 'id_id_autor_related_' + index)
+              .val(val.value);
+            radios.append(
+              $('<div class="radio bg-light p-1"/>').append(
+                $('<label class="d-block"/>').append(input, document.createTextNode(val.text))));
           });
 
           if (data.results.length > 1) {
