@@ -9,6 +9,7 @@ from django.conf import settings
 from django.contrib.auth.models import AnonymousUser, Permission
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
+from django.template.loader import render_to_string
 from django.urls import resolve, reverse
 from model_bakery import baker
 
@@ -562,3 +563,22 @@ def test_turno_ignora_tramitacao_posterior_a_sessao():
     # a sessão é em 10/05
     assert lst_expediente_materia[0]['des_turno'] == 'Segundo'
     assert lst_votacao[0]['des_turno'] == 'Segundo'
+
+
+@pytest.mark.parametrize('template, variavel, titulo', [
+    ('sessao/blocos_ata/materias_expediente.html', 'materia_expediente',
+     'Matérias do Expediente'),
+    ('sessao/blocos_ata/materias_ordem_dia.html', 'materias_ordem',
+     'Matérias da Ordem do Dia'),
+])
+def test_ata_usa_um_paragrafo_por_materia(template, variavel, titulo):
+    # Um único <p> com centenas de matérias torna a paginação do
+    # WeasyPrint quadrática: a ata de uma sessão com ~600 matérias
+    # levava minutos para gerar o PDF.
+    materia = {'numero': 1, 'titulo': 'PL 1/2026', 'ementa': 'Ementa',
+               'autor': ['Autor'], 'tipo_votacao': 'Simbólica',
+               'resultado': 'Aprovado', 'voto_nominal': []}
+    html = render_to_string(template, {variavel: [materia] * 3})
+
+    assert html.count('<p ') == 3
+    assert html.count(titulo) == 1
