@@ -1350,28 +1350,10 @@ class RelatorioPresencaSessaoView(RelatorioMixin, FilterView):
         context = super().get_context_data(**kwargs)
         context['title'] = _('Presença dos parlamentares nas sessões')
 
-        # Verifica se os campos foram preenchidos
+        # Verifica se os campos foram preenchidos. A legislatura é
+        # obrigatória e o período incompleto é recusado pelo form
+        # (RelatorioPresencaSessaoForm).
         if not self.filterset.form.is_valid():
-            return context
-
-        cd = self.filterset.form.cleaned_data
-        if not cd['data_inicio'] and not cd['sessao_legislativa'] \
-                and not cd['legislatura']:
-            msg = _(
-                "Formulário inválido! Preencha pelo menos algum dos campos Período, Legislatura ou Sessão Legislativa.")
-            messages.error(self.request, msg)
-            return context
-
-        # Caso a data tenha sido preenchida, verifica se foi preenchida
-        # corretamente
-        if self.request.GET.get('data_inicio_0') and not self.request.GET.get('data_inicio_1'):
-            msg = _("Formulário inválido! Preencha a data do Período Final.")
-            messages.error(self.request, msg)
-            return context
-
-        if not self.request.GET.get('data_inicio_0') and self.request.GET.get('data_inicio_1'):
-            msg = _("Formulário inválido! Preencha a data do Período Inicial.")
-            messages.error(self.request, msg)
             return context
 
         param0 = {}
@@ -1557,7 +1539,7 @@ class RelatorioPresencaSessaoView(RelatorioMixin, FilterView):
         context['total_ordemdia'] = total_ordemdia
         context['total_sessao'] = context['object_list'].count()
         context['parlamentares'] = parlamentares_presencas
-        context['periodo'] = f"{self.request.GET['data_inicio_0']} - {self.request.GET['data_inicio_1']}"
+        context['periodo'] = f"{self.request.GET.get('data_inicio_0', '')} - {self.request.GET.get('data_inicio_1', '')}"
         context['sessao_legislativa'] = ''
         context['legislatura'] = ''
         context['exibir_ordem'] = self.request.GET.get(
