@@ -18,11 +18,11 @@
           function(data, status) {
             if ($(".ementa-materia").length === 0){
               $("#div_id_tipo_materia").closest('.row').after($('<div class="row"/>').append($('<div class="col-12"/>').append(
-                $('<div class="alert alert-info ementa-materia"/>').html(data.ementa)
+                $('<div class="alert alert-info ementa-materia"/>').text(data.ementa)
               )))
             }
             else {
-              $('.ementa-materia').html(data.ementa)
+              $('.ementa-materia').text(data.ementa)
             }
 
             let tipo_materia_salvo = "{{ tipo_materia_salvo }}"
@@ -70,7 +70,9 @@
                     $('#id_tramitacao_select').append('<option value="">Selecione uma opção..</option>');
                     for (const property in data) {
                         console.log(tramitacao_salvo + "===" + property)
-                        const option = $(`<option value="${property}">${data[property].data_tramitacao} - ${data[property].status}</option>`)
+                        const option = $('<option/>')
+                          .val(property)
+                          .text(`${data[property].data_tramitacao} - ${data[property].status}`)
                         option[0].data = data[property]
                         $('#id_tramitacao_select').append(option)
                         if (property == tramitacao_salvo) {
@@ -83,19 +85,21 @@
                       if (option.data === undefined)
                         return
 
-                      const html_alert = `Data da Tramitação: ${option.data.data_tramitacao}<br>
-                                          De: <strong>${option.data.unidade_tramitacao_local}</strong> - Para: <strong>${option.data.unidade_tramitacao_destino}</strong><br>
-                                          Status Atual: ${option.data.status}<br>
-                                          Texto da Ação: ${option.data.texto}`
-
                       if ($(".tramitacao-materia").length === 0){
                         $("#id_tramitacao_select").closest('.row').after($('<div class="row"/>').append($('<div class="col-12"/>').append(
-                          $('<div class="alert alert-info w-100 tramitacao-materia"/>').html(html_alert)
+                          $('<div class="alert alert-info w-100 tramitacao-materia"/>')
                         )))
                       }
-                      else {
-                        $('.tramitacao-materia').html(html_alert)
-                      }
+
+                      // A marcação é fixa; os dados da tramitação entram como texto.
+                      const quadro = $('.tramitacao-materia').html(
+                        `Data da Tramitação: <span data-campo="data_tramitacao"></span><br>
+                         De: <strong data-campo="unidade_tramitacao_local"></strong> - Para: <strong data-campo="unidade_tramitacao_destino"></strong><br>
+                         Status Atual: <span data-campo="status"></span><br>
+                         Texto da Ação: <span data-campo="texto"></span>`)
+                      quadro.find('[data-campo]').each(function() {
+                        $(this).text(option.data[this.dataset.campo])
+                      })
 
                     }).trigger('change')
                 }
