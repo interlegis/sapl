@@ -1121,40 +1121,6 @@ def ExtraiTag(texto, posicao):
             return i + 1
 
 
-def TrocaTag(texto, startTag, endTag, sizeStart, sizeEnd, styleName, subinitiTag, subendTag):
-    textoSaida = ''
-    insideTag = 0
-    i = 0
-    if texto is None or texto.strip() == '':
-        return texto
-    if '<tbody>' in texto:
-        texto = texto.replace('<tbody>', '')
-        texto = texto.replace('</tbody>', '')
-    if '<p>' in texto:
-        texto = texto.replace('<p>', '')
-        texto = texto.replace('</p>', '')
-    while (i < len(texto)):
-        shard = texto[i:i + sizeStart]
-        if (shard == startTag):
-            i = ExtraiTag(texto, i)
-            textoSaida += subinitiTag + styleName + '">'
-            insideTag = 1
-        else:
-            if (insideTag == 1):
-                if (texto[i:i + sizeEnd] == endTag):
-                    textoSaida += subendTag
-                    insideTag = 0
-                    i += sizeEnd
-                else:
-                    textoSaida += texto[i]
-                    i += 1
-            else:
-                textoSaida += texto[i]
-                i += 1
-
-    return textoSaida
-
-
 def RemoveTag(texto):
     textoSaida = ''
     i = 0
@@ -1422,13 +1388,7 @@ def is_report_allowed(request, url_path=None):
 
 
 def get_path_to_name_report_map():
-    return {'/relatorios/materia': '',
-            '/relatorios/capa-processo': '',
-            '/relatorios/ordem-dia': '',
-            '/relatorios/relatorio-documento-administrativo': '',
-            '/relatorios/espelho': '',
-            '/relatorios/protocolo': '',
-            '/sistema/relatorios/': '',
+    return {'/sistema/relatorios/': '',
             '/sistema/relatorios/materia-por-autor': 'Matérias por Autor',
             '/sistema/relatorios/relatorio-por-mes': 'Normas por mês',
             '/sistema/relatorios/relatorio-por-vigencia': 'Normas por vigência',
