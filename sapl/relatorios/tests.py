@@ -1,6 +1,9 @@
-from datetime import date
+from datetime import date, time
+from urllib.parse import urlparse
 
 import pytest
+from django.conf import settings
+from django.contrib.auth.models import Permission
 from django.urls import reverse
 from model_bakery import baker
 
@@ -8,7 +11,9 @@ from sapl.base.models import Autor, CasaLegislativa
 from sapl.materia.models import Autoria, MateriaLegislativa
 from sapl.norma.models import AutoriaNorma, NormaJuridica
 from sapl.parlamentares.models import Legislatura
+from sapl.protocoloadm.models import Protocolo
 from sapl.relatorios import views as relatorios_views
+from sapl.relatorios.templates import pdf_etiqueta_protocolo_gerar
 from sapl.relatorios.views import get_sessao_plenaria
 from sapl.sessao.models import ExpedienteSessao, SessaoPlenaria, TipoExpediente
 from sapl.sessao.views import get_expedientes
@@ -204,6 +209,101 @@ def test_normas_por_autor_sem_autor_agrupa_pelo_primeiro_autor(client):
     assert 'Autor: Todos' in content
     assert 'Autor: Ana' in content
     assert 'Autor: Bruno' in content
+
+
+RELATORIOS_RML_REMOVIDOS = [
+    '/relatorios/materia',
+    '/relatorios/espelho',
+    '/relatorios/protocolo',
+    '/relatorios/capa-processo',
+    '/relatorios/relatorio-documento-administrativo',
+    '/relatorios/ordem-dia',
+]
+
+
+@pytest.mark.django_db(transaction=False)
+@pytest.mark.parametrize('cliente', ['client', 'admin_client'])
+@pytest.mark.parametrize('url', RELATORIOS_RML_REMOVIDOS)
+def test_relatorios_rml_sem_uso_foram_removidos(request, cliente, url):
+    response = request.getfixturevalue(cliente).get(url)
+
+    assert response.status_code == 404
+
+
+@pytest.mark.django_db(transaction=False)
+def test_pdf_antigo_da_sessao_redireciona_para_o_atual(client):
+    sessao = baker.make(SessaoPlenaria)
+
+    response = client.get('/relatorios/{}/sessao-plenaria'.format(sessao.pk))
+
+    assert response.status_code == 301
+    assert response['Location'] == reverse(
+        'sapl.relatorios:relatorio_sessao_plenaria_pdf',
+        kwargs={'pk': sessao.pk})
+
+
+@pytest.fixture
+def etiqueta_protocolo(monkeypatch):
+    """Cria o protocolo 7/2020 e troca o gerador RML da etiqueta por uma
+    captura dos protocolos que iriam para o PDF."""
+    baker.make(CasaLegislativa, uf='DF', cep='')
+    baker.make(Protocolo, numero=7, ano=2020, tipo_processo=0,
+               interessado='Interessado do protocolo',
+               assunto_ementa='Assunto do protocolo',
+               data=date(2020, 1, 2), hora=time(10, 0), anulado=False,
+               autor=None, tipo_materia=None, tipo_documento=None)
+    capturado = []
+
+    def principal(imagem, lst_protocolos, dic_cabecalho, lst_rodape):
+        capturado.append(lst_protocolos)
+        return b'%PDF-fake'
+
+    monkeypatch.setattr(pdf_etiqueta_protocolo_gerar, 'principal', principal)
+    return capturado
+
+
+def url_etiqueta_protocolo():
+    return reverse('sapl.relatorios:relatorio_etiqueta_protocolo',
+                   kwargs={'nro': 7, 'ano': 2020})
+
+
+@pytest.mark.django_db(transaction=False)
+def test_etiqueta_protocolo_sem_login_vai_para_o_login(
+        client, etiqueta_protocolo):
+    response = client.get(url_etiqueta_protocolo())
+
+    assert response.status_code == 302
+    assert urlparse(response.url).path == urlparse(settings.LOGIN_URL).path
+    assert etiqueta_protocolo == []
+
+
+@pytest.mark.django_db(transaction=False)
+def test_etiqueta_protocolo_sem_permissao_nao_gera_pdf(
+        client, django_user_model, etiqueta_protocolo):
+    usuario = django_user_model.objects.create_user(username='sem_permissao')
+    client.force_login(usuario)
+
+    response = client.get(url_etiqueta_protocolo())
+
+    assert response.status_code == 302
+    assert etiqueta_protocolo == []
+
+
+@pytest.mark.django_db(transaction=False)
+def test_etiqueta_protocolo_com_permissao_gera_pdf(
+        client, django_user_model, etiqueta_protocolo):
+    usuario = django_user_model.objects.create_user(username='protocolo')
+    usuario.user_permissions.add(Permission.objects.get(
+        content_type__app_label='protocoloadm', codename='detail_protocolo'))
+    client.force_login(usuario)
+
+    response = client.get(url_etiqueta_protocolo())
+
+    assert response.status_code == 200
+    assert response['Content-Type'] == 'application/pdf'
+    assert response.content == b'%PDF-fake'
+    [protocolos] = etiqueta_protocolo
+    assert [p['titulo'] for p in protocolos] == ['7/2020']
 
 
 MSG_PERIODO_INICIAL = 'Preencha a data do Período Inicial.'
