@@ -10,6 +10,7 @@ from django.template import defaultfilters
 from django.utils import timezone
 from django.utils.decorators import classonlymethod
 from django.utils.encoding import force_text
+from django.utils.html import format_html
 from django.utils.translation import ugettext_lazy as _
 from image_cropping.fields import ImageCropField, ImageRatioField
 
@@ -887,7 +888,8 @@ class Publicacao(TimestampedMixin):
         ordering = ('id',)
 
     def __str__(self):
-        return _('%s realizada em %s \n <small>%s</small>') % (
+        return format_html(
+            _('{} realizada em {} \n <small>{}</small>'),
             self.tipo_publicacao,
             defaultfilters.date(self.data, r"d \d\e F \d\e Y"),
             self.ta)

@@ -167,9 +167,9 @@
                 {% block title %}
                   <h1 class="page-header">
                     {% if title %}
-                      {{ title|safe|linebreaksbr }}
+                      {{ title|linebreaksbr }}
                     {% elif object %}
-                      {{ object|safe|linebreaksbr }}
+                      {{ object|linebreaksbr }}
                     {% endif %}
                   </h1>
                 {% endblock %}

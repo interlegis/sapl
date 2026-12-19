@@ -8,7 +8,8 @@ from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse, reverse_lazy
 from django.utils import formats
 from django.utils.encoding import force_text
-from django.utils.html import escape
+from django.utils.html import (conditional_escape, escape, format_html,
+                               format_html_join)
 from django.utils.translation import ugettext as _
 import yaml
 
@@ -139,12 +140,13 @@ def get_field_display(obj, fieldname):
         display = _('Sim') if value else _('Não')
     elif 'ImageFieldFile' in str(type(value)):
         if value:
-            display = '<img src="{}" />'.format(value.url)
+            display = format_html('<img src="{}" />', value.url)
         else:
             display = ''
     elif 'FieldFile' in str_type_from_value:
         if value:
-            display = '<a href="{}">{}</a>'.format(
+            display = format_html(
+                '<a href="{}">{}</a>',
                 value.url,
                 value.name.split('/')[-1:][0])
         else:
@@ -152,10 +154,9 @@ def get_field_display(obj, fieldname):
     elif 'ManyRelatedManager' in str_type_from_value\
             or 'RelatedManager' in str_type_from_value\
             or 'GenericRelatedObjectManager' in str_type_from_value:
-        display = '<ul>'
-        for v in value.all():
-            display += '<li>%s</li>' % str(v)
-        display += '</ul>'
+        display = format_html(
+            '<ul>{}</ul>',
+            format_html_join('', '<li>{}</li>', ((v,) for v in value.all())))
         if not verbose_name:
             if hasattr(field, 'related_model'):
                 verbose_name = str(
@@ -163,7 +164,8 @@ def get_field_display(obj, fieldname):
             elif hasattr(field, 'model'):
                 verbose_name = str(field.model._meta.verbose_name_plural)
     elif 'GenericForeignKey' in str_type_from_field:
-        display = '<a href="{}">{}</a>'.format(
+        display = format_html(
+            '<a href="{}">{}</a>',
             reverse(
                 '%s:%s_detail' % (
                     value._meta.app_config.name, obj.content_type.model),
@@ -180,7 +182,7 @@ def get_field_display(obj, fieldname):
         display = display.replace('\n', '<br/>')
         display = '<div class="dont-break-out">{}</div>'.format(display)
     else:
-        display = str(value)
+        display = conditional_escape(str(value))
     return verbose_name, display or '&nbsp;'
 
 
@@ -299,7 +301,8 @@ class CrispyLayoutFormMixin:
         field = obj._meta.get_field(fieldname)
         value = getattr(obj, fieldname)
 
-        display = '<a href="{}">{}</a>'.format(
+        display = format_html(
+            '<a href="{}">{}</a>',
             reverse(
                 '%s:%s_detail' % (
                     value._meta.app_config.name, value._meta.model_name),
@@ -332,7 +335,8 @@ class CrispyLayoutFormMixin:
 
             verbose_name = item._meta.get_field(fieldname).verbose_name
 
-            display += '<li><a href="{}">{}</a></li>'.format(
+            display += format_html(
+                '<li><a href="{}">{}</a></li>',
                 reverse(
                     '%s:%s_detail' % (
                         obj_m2m._meta.app_config.name, obj_m2m._meta.model_name),

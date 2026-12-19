@@ -13,6 +13,7 @@ from django.urls import reverse
 from django.urls.base import reverse_lazy
 from django.utils import timezone
 from django.utils.encoding import force_text
+from django.utils.html import conditional_escape
 from django.utils.translation import ugettext_lazy as _
 from django.views.generic import TemplateView, UpdateView
 from django.views.generic.edit import FormView
@@ -361,7 +362,7 @@ class NormaCrud(Crud):
 
         def hook_epigrafe(self, obj, ss, url):
 
-            return obj.epigrafe, reverse_lazy(
+            return conditional_escape(obj.epigrafe), reverse_lazy(
                 'sapl.norma:norma_ta',
                 kwargs={'pk': obj.id})
 

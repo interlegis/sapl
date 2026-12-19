@@ -24,6 +24,7 @@ from django.shortcuts import redirect, get_object_or_404
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import format_html
 from django.utils.translation import ugettext_lazy as _
 from django.views.generic import ListView, CreateView, UpdateView
 from django.views.generic.base import RedirectView, TemplateView
@@ -514,7 +515,8 @@ class DocumentoAdministrativoCrud(Crud):
             return context
 
         def urlize(self, obj, fieldname):
-            a = '<a href="%s">%s</a>' % (
+            a = format_html(
+                '<a href="{}">{}</a>',
                 reverse(
                     'sapl.protocoloadm:doc_texto_integral',
                     kwargs={'pk': obj.pk}),
