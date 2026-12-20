@@ -20,8 +20,9 @@ from sapl.norma.models import AutoriaNorma, NormaJuridica
 from sapl.parlamentares.models import Filiacao, Mandato, Parlamentar
 from sapl.protocoloadm.models import (Anexado, DocumentoAdministrativo,
                                      Protocolo, VinculoDocAdminMateria)
-from sapl.sessao.models import (Correspondencia, SessaoPlenaria,
-                                SessaoPlenariaPresenca, VotoParlamentar)
+from sapl.sessao.models import (Correspondencia, RegistroVotacao,
+                                SessaoPlenaria, SessaoPlenariaPresenca,
+                                VotoParlamentar)
 
 # campos de ParlamentarSerializerPublic.Meta.exclude
 DADOS_PESSOAIS = {
@@ -67,8 +68,10 @@ def relacionados(parlamentar):
         '/api/sessao/sessaoplenariapresenca/': baker.make(
             SessaoPlenariaPresenca, parlamentar=parlamentar,
             sessao_plenaria=sessao),
+        # voto já apurado: o não apurado só aparece a quem pode alterar votos
         '/api/sessao/votoparlamentar/': baker.make(
-            VotoParlamentar, parlamentar=parlamentar),
+            VotoParlamentar, parlamentar=parlamentar,
+            votacao=baker.make(RegistroVotacao)),
     }
 
 

@@ -149,7 +149,10 @@ def paginacao_limite_superior(pagina):
 
 @register.filter
 def resultado_votacao(materia):
-    ra = materia.registrovotacao_set.last()
+    # .all() usa o prefetch da pesquisa de matérias, que deixa de fora as
+    # votações de sessões ocultas do público; .last() faria outra query
+    votacoes = list(materia.registrovotacao_set.all())
+    ra = votacoes[-1] if votacoes else None
     rb = materia.retiradapauta_set.last()
     rl = materia.registroleitura_set.last()
 

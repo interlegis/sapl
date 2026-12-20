@@ -70,7 +70,9 @@ rules_group_geral = {
         (parlamentares.SituacaoMilitar, __base__, __perms_publicas__),
         (parlamentares.Parlamentar, __base__, __perms_publicas__),
         (parlamentares.TipoDependente, __base__, __perms_publicas__),
-        (parlamentares.Dependente, __base__, __perms_publicas__),
+        # dados pessoais (CPF, RG, título de eleitor, data de nascimento) de
+        # terceiros; a tela de dependentes também exige login
+        (parlamentares.Dependente, __base__, set()),
         (parlamentares.Filiacao, __base__, __perms_publicas__),
         (parlamentares.TipoAfastamento, __base__, __perms_publicas__),
         (parlamentares.Mandato, __base__, __perms_publicas__),
@@ -79,7 +81,9 @@ rules_group_geral = {
         (parlamentares.Frente, __base__, __perms_publicas__),
         (parlamentares.FrenteCargo, __base__, __perms_publicas__),
         (parlamentares.FrenteParlamentar, __base__, __perms_publicas__),
-        (parlamentares.Votante, __base__, __perms_publicas__),
+        # liga o parlamentar à conta que vota por ele (o __str__ é o login);
+        # a tela de votantes também exige login
+        (parlamentares.Votante, __base__, set()),
         (parlamentares.Bloco, __base__, __perms_publicas__),
         (parlamentares.BlocoCargo, __base__, __perms_publicas__),
         (parlamentares.BlocoMembro, __base__, __perms_publicas__),

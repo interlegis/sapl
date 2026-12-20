@@ -34,6 +34,13 @@ def _tramitacao_administrativa(**kwargs):
     return baker.make(TramitacaoAdministrativo, documento=documento, **kwargs)
 
 
+def _voto_apurado(**kwargs):
+    # o voto ainda não apurado (sem votacao) só aparece a quem pode alterar
+    # votos (sapl.api.views_sessao._VotoParlamentarViewSet)
+    return baker.make(VotoParlamentar, votacao=baker.make(RegistroVotacao),
+                      **kwargs)
+
+
 # (model, fábrica, endpoint público para anônimos?)
 MODELS_COM_IP_E_USER = [
     (MateriaLegislativa, None, True),
@@ -42,7 +49,7 @@ MODELS_COM_IP_E_USER = [
     (Proposicao, _proposicao_incorporada, True),
     (HistoricoProposicao, None, False),
     (RegistroVotacao, None, True),
-    (VotoParlamentar, None, True),
+    (VotoParlamentar, _voto_apurado, True),
     (RegistroLeitura, None, True),
     (DocumentoAdministrativo, _documento_ostensivo, True),
     (TramitacaoAdministrativo, _tramitacao_administrativa, True),

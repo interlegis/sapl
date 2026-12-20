@@ -19,7 +19,7 @@ from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.core.exceptions import ObjectDoesNotExist, MultipleObjectsReturned, \
     SuspiciousFileOperation, ValidationError
 from django.db import transaction
-from django.db.models import Max, Q
+from django.db.models import Max, Prefetch, Q
 from django.http import HttpResponse, JsonResponse
 from django.http.response import Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect
@@ -56,6 +56,8 @@ from sapl.norma.models import LegislacaoCitada
 from sapl.parlamentares.models import Legislatura
 from sapl.protocoloadm.models import (Protocolo,
                                       restringe_documentos_adm_visiveis)
+from sapl.sessao.models import (RegistroVotacao,
+                                restringe_registros_de_sessoes_visiveis)
 from sapl.settings import MEDIA_ROOT, RATE_LIMITER_RATE
 from sapl.utils import (EnderecoPublicoObrigatorioMixin, autor_label, autor_modal, gerar_hash_arquivo, get_base_url, pdf_url_fetcher,
                         get_client_ip, get_mime_type_from_file_extension, lista_anexados,
@@ -1893,6 +1895,10 @@ class MateriaLegislativaCrud(Crud):
             context['user'] = self.request.user
             context['materia'] = MateriaLegislativa.objects.get(
                 pk=self.kwargs['pk'])
+            # sem as votações de sessões ocultas do público
+            context['registros_votacao'] = \
+                restringe_registros_de_sessoes_visiveis(
+                    self.object.registrovotacao_set.all(), self.request.user)
             # documentos administrativos vinculados que o usuário pode ver
             context['vinculos_docadm'] = restringe_documentos_adm_visiveis(
                 self.object.documentoadministrativo_vinculado_set
@@ -2080,6 +2086,10 @@ class MateriaLegislativaPesquisaView(MultiFormatOutputMixin, FilterView):
                 lista = filtra_tramitacao_destino(unidade_destino)
                 qs = qs.filter(id__in=lista).distinct()
 
+            # sem as votações de sessões ocultas do público; o filtro
+            # resultado_votacao usa este prefetch
+            votacoes_visiveis = restringe_registros_de_sessoes_visiveis(
+                RegistroVotacao.objects.all(), self.request.user)
             qs = qs.prefetch_related("autoria_set",
                                      "autoria_set__autor",
                                      "numeracao_set",
@@ -2094,7 +2104,8 @@ class MateriaLegislativaPesquisaView(MultiFormatOutputMixin, FilterView):
                                      "tramitacao_set__unidade_tramitacao_local",
                                      "tramitacao_set__unidade_tramitacao_destino",
                                      "normajuridica_set",
-                                     "registrovotacao_set",
+                                     Prefetch("registrovotacao_set",
+                                              queryset=votacoes_visiveis),
                                      "documentoacessorio_set")
         else:
 

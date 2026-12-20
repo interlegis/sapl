@@ -43,6 +43,7 @@ from sapl.sessao.models import (ExpedienteMateria, ExpedienteSessao,
                                 SessaoPlenariaPresenca, OcorrenciaSessao,
                                 RegistroVotacao, VotoParlamentar, OradorOrdemDia,
                                 ConsideracoesFinais, ResumoOrdenacao, TipoSessaoPlenaria,
+                                restringe_registros_de_sessoes_visiveis,
                                 restringe_sessoes_visiveis)
 from sapl.sessao.views import (get_identificacao_basica, get_mesa_diretora,
                                get_presenca_sessao, get_expedientes,
@@ -1195,12 +1196,15 @@ class RelatorioVotacoesNominaisView(RelatorioMixin, MultiFormatOutputMixin, Filt
     def get_queryset(self):
         query_params = Q(ordem__tipo_votacao=2)|Q(expediente__tipo_votacao=2)
         if 'format' in self.request.GET:
+            # Só os votos já apurados, como na listagem (RegistroVotacao): o
+            # voto dado pelo tablet fica sem votacao até a Mesa encerrar.
             order_fields = ['-votacao_id', 'parlamentar']
-            qs = VotoParlamentar.objects.filter(query_params).order_by(*order_fields)
+            qs = VotoParlamentar.objects.filter(
+                query_params, votacao__isnull=False).order_by(*order_fields)
         else:
             order_fields = ['-id']
             qs = RegistroVotacao.objects.filter(query_params).order_by(*order_fields)
-        return qs
+        return restringe_registros_de_sessoes_visiveis(qs, self.request.user)
 
     def get_paginate_by(self, queryset):
         # O PDF lista todas as votações, sem paginar

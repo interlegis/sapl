@@ -25,9 +25,9 @@
       <strong>Horário:</strong> {{ object.data_entrada_protocolo|localtime|date:"G:i:s" }}
     </br>
     {% endif %}
-    {% if object.registrovotacao_set.exists %}
+    {% if registros_votacao %}
       <strong>Data Votação:</strong>
-      {% for rv in object.registrovotacao_set.all %}
+      {% for rv in registros_votacao %}
         {% if rv.ordem %}
           <a href="{% url 'sapl.sessao:ordemdia_list' rv.ordem.sessao_plenaria_id %}">
             {{ rv.ordem.sessao_plenaria.data_inicio }}
