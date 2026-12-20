@@ -97,13 +97,27 @@ class LoginSapl(views.LoginView):
 
 
 class ConfirmarEmailView(TemplateView):
+    """Página de confirmação do link enviado aos operadores de Autor.
+
+    Não altera is_active: o operador já é cadastrado ativo, e o token é o
+    mesmo da recuperação de senha (default_token_generator), que não leva
+    is_active no hash. Ativar aqui reativaria contas desativadas de
+    propósito, inclusive com o token de um e-mail de recuperação de senha.
+    """
     template_name = "email/confirma.html"
 
     def get(self, request, *args, **kwargs):
-        uid = urlsafe_base64_decode(self.kwargs['uidb64'])
-        user = get_user_model().objects.get(id=uid)
-        user.is_active = True
-        user.save()
+        try:
+            uid = urlsafe_base64_decode(self.kwargs['uidb64']).decode()
+            user = get_user_model().objects.get(pk=uid)
+        except (TypeError, ValueError, OverflowError,
+                get_user_model().DoesNotExist):
+            raise Http404
+
+        if not default_token_generator.check_token(
+                user, self.kwargs['token']):
+            raise Http404
+
         context = self.get_context_data(**kwargs)
         return self.render_to_response(context)
 
