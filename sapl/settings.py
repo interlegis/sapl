@@ -195,13 +195,22 @@ REST_FRAMEWORK = {
     ),
     "DEFAULT_THROTTLE_RATES": {
         "anon": config('API_THROTTLE_ANON', default='300/min') or None,
+        # Tentativas de obter token (/api/auth/token) por cliente.
+        "auth_token": config('API_THROTTLE_AUTH_TOKEN',
+                             default='5/min') or None,
     },
-    # O cliente é identificado pelo X-Forwarded-For. Com o número de proxies
-    # reversos à frente do SAPL (o nginx da imagem conta como um), usa-se o
-    # endereço acrescentado pelo proxy mais externo, que o cliente não
-    # consegue forjar. Sem valor, vale o padrão do DRF (o cabeçalho inteiro).
+    # O cliente é identificado pelo X-Forwarded-For: API_NUM_PROXIES é o
+    # número de proxies reversos à frente do gunicorn, e usa-se o endereço
+    # acrescentado pelo mais externo deles, que o cliente não consegue
+    # forjar. Na imagem Docker é 1: o nginx dela resolve o IP do cliente,
+    # inclusive atrás de ingress ou proxy em rede privada, e repassa só esse
+    # endereço (docker/config/nginx/sapl.conf). Sem proxy, use 0
+    # (REMOTE_ADDR). Vazio volta ao padrão do DRF, que usa o cabeçalho
+    # inteiro e deixa o cliente escolher a própria identidade. A mesma regra
+    # vale em sapl.utils.get_client_ip (limite do /login/ e IP gravado em
+    # votos e registros).
     "NUM_PROXIES": config(
-        'API_NUM_PROXIES', default='',
+        'API_NUM_PROXIES', default='1',
         cast=lambda v: int(v) if str(v).strip() else None),
 }
 

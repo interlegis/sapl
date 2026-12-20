@@ -410,12 +410,20 @@ def xstr(s):
 
 
 def get_client_ip(request):
+    """Endereço do cliente pela mesma regra da API (NUM_PROXIES do DRF):
+    conta-se API_NUM_PROXIES a partir do fim do X-Forwarded-For, nunca o
+    primeiro item, que o cliente escolhe. Valor que não seja IP (cabeçalho
+    malformado ou NUM_PROXIES vazio) cai no REMOTE_ADDR."""
+    import ipaddress
+
     from ratelimit.core import ip_mask
-    x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
-    if x_forwarded_for:
-        ip = x_forwarded_for.split(',')[0]
-    else:
-        ip = request.META.get('HTTP_X_REAL_IP') or request.META.get('REMOTE_ADDR') or '0.0.0.0'
+    from rest_framework.throttling import BaseThrottle
+
+    ip = BaseThrottle().get_ident(request)
+    try:
+        ipaddress.ip_address(ip)
+    except ValueError:
+        ip = request.META.get('REMOTE_ADDR') or '0.0.0.0'
     return ip_mask(ip)
 
 

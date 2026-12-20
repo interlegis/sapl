@@ -11,10 +11,12 @@ from django.utils.cache import (get_conditional_response, patch_cache_control,
                                 patch_vary_headers)
 from django.utils.http import http_date, parse_etags
 from rest_framework.authtoken.models import Token
+from rest_framework.authtoken.views import ObtainAuthToken
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import APIException
 from rest_framework.permissions import IsAuthenticated, IsAdminUser
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from drfautoapi.drfautoapi import ApiViewSetConstrutor
@@ -22,6 +24,15 @@ from drfautoapi.drfautoapi import ApiViewSetConstrutor
 from sapl.base.models import AuditLog
 
 logger = logging.getLogger(__name__)
+
+
+class ObtemToken(ObtainAuthToken):
+    """
+    O ObtainAuthToken do DRF desliga o throttling (throttle_classes vazio);
+    aqui as tentativas por cliente são limitadas pela taxa auth_token.
+    """
+    throttle_classes = (ScopedRateThrottle,)
+    throttle_scope = 'auth_token'
 
 
 @api_view(['POST'])
