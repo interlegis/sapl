@@ -295,7 +295,9 @@ def _build_cache_layer(pod_namespace, cache_backend, redis_url,
     """
     if cache_backend == 'redis' and bool(redis_url):
         _pool = {
-            'max_connections': 3,  # 1,200 pods × 2 workers × 3 = 7,200 peak (headroom for nginx connections)
+            # Per pool and process; 'default' and 'ratelimit' are separate pools, so
+            # 1,300 pods × 2 workers × 2 pools × 3 = 15,600 peak (maxclients: k8s/redis).
+            'max_connections': 3,
             'socket_timeout': 0.5,
             'socket_connect_timeout': 0.5,
         }
