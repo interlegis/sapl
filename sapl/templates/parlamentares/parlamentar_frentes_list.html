@@ -7,36 +7,24 @@
 {% endblock actions %}
 
 {% block base_content %}
+  {# Tema moderno: as mesmas colunas (frente, cargo, entrada e saída), em cartões. #}
 	{% if not frentes %}
-    <h1>{% if sexo_parlamentar == 'M' %}O{% else %}A{% endif %} Parlamentar {{ nome_parlamentar }} não têm participações em Frentes Parlamentares.</h1>
+    <div class="tm-vazio"><b>{% if sexo_parlamentar == 'M' %}O{% else %}A{% endif %} Parlamentar {{ nome_parlamentar }} não têm participações em Frentes Parlamentares.</b></div>
 	{% else %}
-    <h1>Frentes ({{ nome_parlamentar }})</h1>
-    <br/>
-    Total de Frentes: {{ num_frentes }}
-    <table class="table table-striped table-hover">
-      <thead>
-        <tr>
-          <th>Frent{{ num_frentes|pluralize:"e,es" }}</th>
-          <th>Cargo</th>
-          <th>Data de Entrada</th>
-          <th>Data de Saída</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for frente in frentes %}
-          <tr>
-            <td>
-              <a href="{% url 'sapl.parlamentares:frente_detail' frente.frente.pk %}">{{ frente.frente }}</a>
-            </td>
-            <td>{{ frente.cargo.nome_cargo }}</td>
-            <td>{{ frente.data_entrada }}</td>
-            <td>{% if frente.data_saida %} {{ frente.data_saida }} {% else %} - {% endif %}</td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+    <h1 class="tm-aut__h">Frentes <small>{{ nome_parlamentar }}</small></h1>
+    <div class="result-count">Total de Frentes: <strong>{{ num_frentes }}</strong></div>
+    <div class="tm-cards">
+      {% for frente in frentes %}
+        <article class="tm-card">
+          <h3 class="tm-card__t"><a href="{% url 'sapl.parlamentares:frente_detail' frente.frente.pk %}">{{ frente.frente }}</a></h3>
+          <dl class="tm-card__dl">
+            <div><dt>Cargo</dt><dd>{{ frente.cargo.nome_cargo|default:"—" }}</dd></div>
+            <div><dt>Data de Entrada</dt><dd>{{ frente.data_entrada|default:"—" }}</dd></div>
+            <div><dt>Data de Saída</dt><dd>{% if frente.data_saida %}{{ frente.data_saida }}{% else %}-{% endif %}</dd></div>
+          </dl>
+        </article>
+      {% endfor %}
+    </div>
 	{% endif %}
-	<br/>
 	{% include 'paginacao.html'%}
-	<br /><br /><br />
 {% endblock base_content %}

@@ -1,0 +1,18 @@
+{% load i18n %}
+{# Tema moderno: os mesmos números por ano e tipo; cada cartão continua levando à pesquisa com os filtros. #}
+{% for ano in lista %}
+  <section class="tm-ano">
+    <h3 class="tm-ano__t">{{ ano.0 }}</h3>
+    <div class="tm-ano__grid">
+      {% for t in ano.1 %}
+        <a class="tm-ano__it" href="{% if norma %}{% url 'sapl.norma:norma_pesquisa' %}?tipo={{ t.0 }}&ano={{ ano.0 }}&autorianorma__autor={{ autor_pk }}&autorianorma__primeiro_autor={{ primeiro }}{% else %}{% url 'sapl.materia:pesquisar_materia' %}?tipo={{ t.0 }}&ano={{ ano.0 }}&autoria__autor={{ autor_pk }}&autoria__primeiro_autor={{ primeiro }}{% endif %}">
+          <span class="tm-ano__sg">{{ t.1 }}</span>
+          <span class="tm-ano__nm">{{ t.2 }}</span>
+          <span class="tm-ano__n"><b>{{ t.3 }}</b><small>{% trans 'ver' %} →</small></span>
+        </a>
+      {% endfor %}
+    </div>
+  </section>
+{% empty %}
+  <p class="tm-ficha__vazio">{% trans 'Nenhum registro.' %}</p>
+{% endfor %}
