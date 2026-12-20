@@ -1,0 +1,25 @@
+{% load i18n common_tags %}
+{# Tema moderno: as mesmas informações da tabela anterior, em lista numerada. O resultado aparece como texto, sem classificação. #}
+<fieldset class="tm-resumo__bloco">
+  <legend>{{ titulo }} <small>{{ lista|length }} matéria{{ lista|length|pluralize }}</small></legend>
+  <ol class="tm-rmat">
+    {% for m in lista %}
+      <li class="tm-rmat__it">
+        <span class="tm-rmat__n">{{ m.numero }}</span>
+        <div class="tm-rmat__tx">
+          <h3>{{ m.titulo }}</h3>
+          <p class="tm-rmat__meta">
+            {% if m.turno %}{% trans 'Turno' %}: {{ m.turno }} · {% endif %}{% trans 'Autor' %}{{ m.autor|length|pluralize:"es" }}: {{ m.autor|join:', ' }}
+            {% if m.numero_protocolo %} · {% trans 'Protocolo' %}: {{ m.numero_protocolo }}{% endif %}
+            {% if m.numero_processo %} · {% trans 'Processo' %}: {{ m.numero_processo }}{% endif %}
+          </p>
+          <p class="tm-rmat__em">{{ m.ementa|dont_break_out }}</p>
+          {% if m.observacao %}<p class="tm-rmat__obs">Obs.: {{ m.observacao }}</p>{% endif %}
+          {% if m.resultado_observacao %}<p class="tm-rmat__obs">{% trans 'Obs. do resultado' %}: {{ m.resultado_observacao }}</p>{% endif %}
+        </div>
+        {% if m.resultado %}<span class="tm-rmat__res">{{ m.resultado }}</span>{% endif %}
+      </li>
+    {% endfor %}
+  </ol>
+</fieldset>
+<br /><br /><br />

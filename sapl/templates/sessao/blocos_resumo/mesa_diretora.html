@@ -1,14 +1,16 @@
 {% load common_tags %}
 
 {% if mesa %}
-<fieldset>
+<fieldset class="tm-resumo__bloco">
   <legend>Mesa Diretora</legend>
-    <div class="row">
-      {% for m in mesa %}
-        <div class="col-md-12"><b>{{m.cargo}}:
-          </b>{{m.parlamentar.nome_parlamentar}} / {% if m.parlamentar|filiacao_data_filter:object.data_inicio %} {{ m.parlamentar|filiacao_data_filter:object.data_inicio }} {% else %} Sem partido {% endif %}
-        </div>
-      {% endfor %}
+  {# Tema moderno: cargo, nome e partido na data da sessão, em cartões. #}
+  <div class="tm-rmesa">
+    {% for m in mesa %}
+      <div class="tm-rmesa__it">
+        <b>{{ m.parlamentar.nome_parlamentar }}</b>
+        <span>{{ m.cargo }} · {% if m.parlamentar|filiacao_data_filter:object.data_inicio %}{{ m.parlamentar|filiacao_data_filter:object.data_inicio }}{% else %}Sem partido{% endif %}</span>
+      </div>
+    {% endfor %}
   </div>
 </fieldset>
 <br /><br /><br />
