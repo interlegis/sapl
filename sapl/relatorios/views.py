@@ -55,8 +55,9 @@ from sapl.sessao.views import (get_identificacao_basica, get_mesa_diretora,
                                turno_na_sessao)
 from sapl.settings import MEDIA_URL, RATE_LIMITER_RATE
 from sapl.settings import STATIC_ROOT
-from sapl.utils import LISTA_DE_UFS, filiacao_data, create_barcode, show_results_filter_set, \
+from sapl.utils import LISTA_DE_UFS, pdf_url_fetcher, filiacao_data, create_barcode, show_results_filter_set, \
     num_materias_por_tipo, parlamentares_ativos, MultiFormatOutputMixin, ratelimit_ip
+from .rml import escapa_rml
 from .templates import pdf_etiqueta_protocolo_gerar
 from sapl.crud.base import make_pagination
 
@@ -531,10 +532,10 @@ def relatorio_etiqueta_protocolo(request, nro, ano):
 
     protocolo_data = get_etiqueta_protocolos(protocolo)
 
-    pdf = pdf_etiqueta_protocolo_gerar.principal(imagem,
-                                                 protocolo_data,
-                                                 cabecalho,
-                                                 rodape)
+    # 'data' leva <b> de propósito e é montada só com texto fixo e datas.
+    pdf = pdf_etiqueta_protocolo_gerar.principal(
+        *escapa_rml([imagem, protocolo_data, cabecalho, rodape],
+                    exceto={'data'}))
 
     response.write(pdf)
 
@@ -613,7 +614,7 @@ def get_etiqueta_protocolos(prots):
 
 
 def make_pdf(base_url, main_template, header_template, main_css='', header_css=''):
-    html = HTML(base_url=base_url, string=main_template)
+    html = HTML(base_url=base_url, url_fetcher=pdf_url_fetcher, string=main_template)
     main_doc = html.render(stylesheets=[])
 
     def get_page_body(boxes):
@@ -623,7 +624,7 @@ def make_pdf(base_url, main_template, header_template, main_css='', header_css='
             return get_page_body(box.all_children())
 
     # Template of header
-    html = HTML(base_url=base_url, string=header_template)
+    html = HTML(base_url=base_url, url_fetcher=pdf_url_fetcher, string=header_template)
     header = html.render(
         stylesheets=[CSS(string='@page {size:A4; margin:1cm;}')])
 
@@ -1028,7 +1029,7 @@ def gera_etiqueta_ml(materia_legislativa, base_url):
     main_template = render_to_string(
         'relatorios/etiqueta_materia_legislativa.html', context)
 
-    html = HTML(base_url=base_url, string=main_template)
+    html = HTML(base_url=base_url, url_fetcher=pdf_url_fetcher, string=main_template)
     main_doc = html.render(stylesheets=[CSS(
         string="@page {{size: {}cm {}cm;}}".format(confg.largura, confg.altura))])
 

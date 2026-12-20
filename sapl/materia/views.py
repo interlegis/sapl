@@ -56,7 +56,7 @@ from sapl.norma.models import LegislacaoCitada
 from sapl.parlamentares.models import Legislatura
 from sapl.protocoloadm.models import Protocolo
 from sapl.settings import MEDIA_ROOT, RATE_LIMITER_RATE
-from sapl.utils import (autor_label, autor_modal, gerar_hash_arquivo, get_base_url,
+from sapl.utils import (autor_label, autor_modal, gerar_hash_arquivo, get_base_url, pdf_url_fetcher,
                         get_client_ip, get_mime_type_from_file_extension, lista_anexados,
                         mail_service_configured, montar_row_autor, SEPARADOR_HASH_PROPOSICAO,
                         show_results_filter_set, get_tempfile_dir,
@@ -2659,7 +2659,8 @@ def gerar_pdf_impressos(request, context, template_name):
     template = loader.get_template(template_name)
     html = template.render(context, request)
     pdf = weasyprint.HTML(
-        string=html, base_url=request.build_absolute_uri()).write_pdf()
+        string=html, base_url=request.build_absolute_uri(),
+        url_fetcher=pdf_url_fetcher).write_pdf()
 
     response = HttpResponse(pdf, content_type='application/pdf')
     response['Content-Disposition'] = 'inline; filename="relatorio_impressos.pdf"'

@@ -426,6 +426,72 @@ def ratelimit_ip(group, request):
     return get_client_ip(request)
 
 
+def _arquivo_local_para_pdf(caminho_url):
+    """Arquivo em disco correspondente a uma URL de /static/ ou de /media/
+    pública, ou None. De media só entra o que sapl.base.media entregaria a
+    quem não tem login (livre_para_anonimo)."""
+    from django.contrib.staticfiles import finders
+    from sapl.base.media import livre_para_anonimo
+
+    if caminho_url.startswith(settings.STATIC_URL):
+        relativo = caminho_url[len(settings.STATIC_URL):]
+        raiz = settings.STATIC_ROOT
+        caminho = os.path.join(raiz, relativo)
+        if not os.path.isfile(caminho):
+            encontrado = finders.find(relativo)
+            if not encontrado:
+                return None
+            return os.path.realpath(encontrado)
+    elif caminho_url.startswith(settings.MEDIA_URL):
+        relativo = caminho_url[len(settings.MEDIA_URL):]
+        if not livre_para_anonimo(relativo):
+            return None
+        raiz = settings.MEDIA_ROOT
+        caminho = os.path.join(raiz, relativo)
+    else:
+        return None
+
+    raiz = os.path.realpath(raiz)
+    caminho = os.path.realpath(caminho)
+    if not caminho.startswith(raiz + os.sep) or not os.path.isfile(caminho):
+        return None
+    return caminho
+
+
+def pdf_url_fetcher(url, *args, **kwargs):
+    """url_fetcher do WeasyPrint que não faz requisições de rede.
+
+    Só são carregados URIs data: e arquivos de /static/ e da parte pública de
+    /media/, lidos do disco qualquer que seja o host da URL. O resto é
+    recusado, e o WeasyPrint gera o PDF sem o recurso. Em DEBUG, o servidor
+    de desenvolvimento do frontend (localhost) continua acessível.
+    """
+    import mimetypes
+    from urllib.parse import unquote, urlparse
+
+    from weasyprint import default_url_fetcher
+
+    if url.startswith('data:'):
+        return default_url_fetcher(url, *args, **kwargs)
+
+    partes = urlparse(url)
+    if settings.DEBUG and partes.scheme in ('http', 'https') and \
+            partes.hostname in ('localhost', '127.0.0.1'):
+        return default_url_fetcher(url, *args, **kwargs)
+
+    caminho = None
+    if partes.scheme in ('http', 'https'):
+        caminho = _arquivo_local_para_pdf(unquote(partes.path))
+    if caminho is None:
+        raise ValueError('Recurso externo não permitido no PDF: %s' % url)
+
+    return {
+        'file_obj': open(caminho, 'rb'),
+        'mime_type': mimetypes.guess_type(caminho)[0],
+        'redirected_url': url,
+    }
+
+
 def get_base_url(request):
     # TODO substituir por Site.objects.get_current().domain
     # from django.contrib.sites.models import Site
