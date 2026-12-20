@@ -1,61 +1,15 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load i18n common_tags %}
 
 {% block title %}{% endblock title %}
 
 {% block main_header %}{% endblock main_header %}
 
 {% block content_container %}
-  <section class="tm-hero">
-    <div class="container">
-      <div class="tm-hero__grid">
-        <div>
-          <span class="tm-eyebrow">{{ nome_sistema|default:"Sistema de Apoio ao Processo Legislativo" }}</span>
-          <h1 class="tm-hero__title">
-            <span class="tm-hero__sapl">SAPL</span>
-            Acompanhe o trabalho da Câmara de forma simples e rápida
-          </h1>
-          <p class="tm-hero__sub">Consulte projetos, leis, sessões e a atuação de cada vereador em um só lugar.</p>
-
-          <form id="tm-search" class="tm-search" method="get" action="{% url 'sapl.materia:pesquisar_materia' %}" role="search">
-            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-            <label for="tm-search-alvo" class="sr-only">Onde pesquisar</label>
-            <select id="tm-search-alvo" class="tm-search__alvo">
-              <option value="{% url 'sapl.materia:pesquisar_materia' %}">Matérias</option>
-              <option value="{% url 'sapl.norma:norma_pesquisa' %}">Normas</option>
-            </select>
-            <label for="tm-search-input" class="sr-only">Palavra-chave na ementa</label>
-            <input id="tm-search-input" type="text" name="ementa" placeholder="Digite um assunto ou palavra-chave...">
-            <button type="submit">Pesquisar</button>
-          </form>
-
-          <div class="tm-chips">
-            <a href="{% url 'sapl.materia:pesquisar_materia' %}?ano={{ home_ano }}">Matérias de {{ home_ano }}</a>
-            <a href="{% url 'sapl.norma:norma_pesquisa' %}">Normas Jurídicas</a>
-            <a href="{% url 'sapl.sessao:pauta_sessao' %}">Pautas</a>
-            <a href="{% url 'sapl.sessao:pesquisar_sessao' %}">Sessões</a>
-            <a href="{% url 'sapl.parlamentares:parlamentar_list' %}">Vereadores</a>
-          </div>
-        </div>
-
-        <div class="tm-stats">
-          {% with proxima=home_proximas_sessoes.0 %}
-            {% if proxima %}
-              <a class="tm-stat tm-stat--live" href="{% url 'sapl.sessao:sessaoplenaria_detail' proxima.pk %}">
-                <span class="tm-dot"></span>
-                <span><b>Próxima sessão</b><small>{{ proxima.tipo }} · {{ proxima.data_inicio|date:"l, d/m" }}{% if proxima.hora_inicio %} · {{ proxima.hora_inicio }}{% endif %}</small></span>
-              </a>
-            {% endif %}
-          {% endwith %}
-          <div class="tm-stat"><b>{{ home_total_materias }}</b><small>Matérias em {{ home_ano }}</small></div>
-          <div class="tm-stat"><b>{{ home_total_normas }}</b><small>Normas em {{ home_ano }}</small></div>
-          <div class="tm-stat"><b>{{ home_total_sessoes }}</b><small>Sessões em {{ home_ano }}</small></div>
-          <div class="tm-stat"><b>{{ home_total_parlamentares }}</b><small>Parlamentares ativos</small></div>
-        </div>
-      </div>
-    </div>
-  </section>
-
+  {% comment %}
+    Página inicial do tema moderno. Somente visual: todos os blocos são links
+    fixos para as telas que já existem; a página não faz consultas ao banco.
+  {% endcomment %}
   <main id="content" class="content page__row tm-home">
     <div class="container">
       {% for message in messages %}
@@ -65,65 +19,98 @@
         </div>
       {% endfor %}
 
-      <div class="tm-cards">
-        <a class="tm-card" href="{% url 'sapl.parlamentares:parlamentar_list' %}">
-          <span class="tm-ic"><svg viewBox="0 0 24 24"><path d="M12 3a5 5 0 0 1 0 10a5 5 0 0 1 0-10M4 21a8 8 0 0 1 16 0"/></svg></span>
-          <h2>Parlamentares</h2><p>Perfil, contatos e produção de cada vereador.</p>
-        </a>
-        <a class="tm-card" href="{% url 'sapl.parlamentares:mesadiretora_list' %}">
-          <span class="tm-ic tm-ic--gold"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V10l7-5 7 5v11M9 21v-6h6v6"/></svg></span>
-          <h2>Mesa Diretora</h2><p>Composição atual e histórico das legislaturas.</p>
-        </a>
-        <a class="tm-card" href="{% url 'sapl.comissoes:comissao_list' %}">
-          <span class="tm-ic tm-ic--green"><svg viewBox="0 0 24 24"><circle cx="8" cy="8" r="3"/><circle cx="16" cy="8" r="3"/><path d="M2 20a6 6 0 0 1 12 0M10 20a6 6 0 0 1 12 0"/></svg></span>
-          <h2>Comissões</h2><p>Comissões permanentes, temporárias e pareceres.</p>
-        </a>
-        <a class="tm-card" href="{% url 'sapl.sessao:pauta_sessao' %}">
-          <span class="tm-ic tm-ic--purple"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/></svg></span>
-          <h2>Pautas das Sessões</h2><p>Ordem do dia e expediente das sessões.</p>
-        </a>
-        <a class="tm-card" href="{% url 'sapl.sessao:pesquisar_sessao' %}">
-          <span class="tm-ic"><svg viewBox="0 0 24 24"><path d="M3 20h18M5 20v-8M9.5 20v-8M14.5 20v-8M19 20v-8M2 12h20L12 4z"/></svg></span>
-          <h2>Sessões Plenárias</h2><p>Atas, presenças, votações e vídeos das sessões.</p>
-        </a>
-        <a class="tm-card" href="{% url 'sapl.materia:pesquisar_materia' %}">
-          <span class="tm-ic tm-ic--gold"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M9 15l2 2 4-4"/></svg></span>
-          <h2>Matérias Legislativas</h2><p>Projetos, requerimentos e sua tramitação.</p>
-        </a>
-        <a class="tm-card" href="{% url 'sapl.norma:norma_pesquisa' %}">
-          <span class="tm-ic tm-ic--green"><svg viewBox="0 0 24 24"><path d="M12 3v18M7 21h10M5 7h14M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"/></svg></span>
-          <h2>Normas Jurídicas</h2><p>Leis, decretos, resoluções e Lei Orgânica.</p>
-        </a>
-        <a class="tm-card" href="/sistema/relatorios/">
-          <span class="tm-ic tm-ic--red"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span>
-          <h2>Relatórios</h2><p>Estatísticas da produção legislativa.</p>
-        </a>
+      <section class="tm-hero">
+        <span class="tm-eyebrow">{% trans 'Sistema de Apoio ao Processo Legislativo' %}</span>
+        <h1 class="tm-hero__title">{% trans 'Acompanhe o trabalho da' %} {{ nome|default:"Casa Legislativa" }}</h1>
+        <p class="tm-hero__sub">{% trans 'Consulte matérias, leis, sessões e atuações dos vereadores.' %}</p>
+        <div class="tm-hero__bt">
+          <a class="tm-bt tm-bt--gold" href="{% url 'sapl.sessao:pauta_sessao' %}">{% trans 'Pauta da Sessão' %}</a>
+          <a class="tm-bt" href="{% url 'sapl.sessao:pesquisar_sessao' %}">{% trans 'Sessões Plenárias' %}</a>
+          <a class="tm-bt" href="{% url 'sapl.relatorios:relatorios_list' %}">{% trans 'Relatórios' %}</a>
+        </div>
+      </section>
+
+      <div class="tm-aviso" role="note">
+        <span class="tm-aviso__i" aria-hidden="true">i</span>
+        <div>
+          <b>{% trans 'Como pesquisar no SAPL' %}</b>
+          <p>Cada área tem a sua própria pesquisa, com filtros completos. Para encontrar um projeto de lei, use <a href="{% url 'sapl.materia:pesquisar_materia' %}">Matérias Legislativas</a>; para uma lei já publicada, use <a href="{% url 'sapl.norma:norma_pesquisa' %}">Normas Jurídicas</a>; para pauta, ata ou votação, use <a href="{% url 'sapl.sessao:pesquisar_sessao' %}">Sessões Plenárias</a>.</p>
+        </div>
       </div>
 
-      <div class="tm-panels">
-        <section class="tm-panel">
-          <header><h2>Últimas matérias apresentadas</h2><a href="{% url 'sapl.materia:pesquisar_materia' %}">Ver todas →</a></header>
-          {% for m in home_ultimas_materias %}
-            <a class="tm-row" href="{% url 'sapl.materia:materialegislativa_detail' m.pk %}">
-              <span class="tm-tag">{{ m.tipo.sigla }} {{ m.numero }}/{{ m.ano }}</span>
-              <span class="tm-row__tx"><b>{{ m.ementa|truncatechars:140 }}</b><small>Apresentada em {{ m.data_apresentacao|date:"d/m/Y" }}</small></span>
-              {% if m.em_tramitacao %}<span class="tm-status tm-status--andamento">Em tramitação</span>{% else %}<span class="tm-status">Finalizada</span>{% endif %}
-            </a>
-          {% empty %}
-            <p class="tm-empty">Nenhuma matéria cadastrada.</p>
-          {% endfor %}
-        </section>
-        <section class="tm-panel">
-          <header><h2>Agenda do Plenário</h2><a href="{% url 'sapl.sessao:pesquisar_sessao' %}">Todas as sessões →</a></header>
-          {% for s in home_proximas_sessoes %}
-            <a class="tm-row" href="{% url 'sapl.sessao:sessaoplenaria_detail' s.pk %}">
-              <span class="tm-date"><b>{{ s.data_inicio|date:"d" }}</b><small>{{ s.data_inicio|date:"M" }}</small></span>
-              <span class="tm-row__tx"><b>{{ s }}</b><small>{% if s.hora_inicio %}{{ s.hora_inicio }} · {% endif %}{{ s.tipo }}</small></span>
-            </a>
-          {% empty %}
-            <p class="tm-empty">Nenhuma sessão agendada no momento.</p>
-          {% endfor %}
-        </section>
+      <h2 class="tm-sec">{% trans 'Consulte por área' %} <small>{% trans 'cada uma com seus filtros' %}</small></h2>
+      <div class="tm-areas">
+        <div class="tm-area tm-area--purple">
+          <span class="tm-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span>
+          <h3>{% trans 'Parlamentares' %}</h3>
+          <p>Perfil, contatos e produção de cada vereador.</p>
+          <div class="tm-area__fl"><small>Filtros disponíveis</small><span>Legislatura</span><span>Nome</span><span>Partido</span><span>Titular / suplente</span></div>
+          <a class="tm-area__go" href="{% url 'sapl.parlamentares:parlamentar_list' %}">Ver parlamentares →</a>
+        </div>
+        <div class="tm-area tm-area--gold">
+          <span class="tm-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V10l7-5 7 5v11M9 21v-6h6v6"/></svg></span>
+          <h3>{% trans 'Mesa Diretora' %}</h3>
+          <p>Composição atual e histórico das legislaturas.</p>
+          <div class="tm-area__fl"><small>Filtros disponíveis</small><span>Legislatura</span><span>Sessão legislativa</span></div>
+          <a class="tm-area__go" href="{% url 'sapl.parlamentares:mesadiretora_list' %}">Ver Mesa Diretora →</a>
+        </div>
+        <div class="tm-area tm-area--green">
+          <span class="tm-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20a6 6 0 0 1 12 0M14 20a4.5 4.5 0 0 1 8 0"/></svg></span>
+          <h3>{% trans 'Comissões' %}</h3>
+          <p>Comissões permanentes, temporárias e pareceres.</p>
+          <div class="tm-area__fl"><small>Filtros disponíveis</small><span>Nome / sigla</span><span>Tipo</span><span>Situação (ativa ou não)</span></div>
+          <a class="tm-area__go" href="{% url 'sapl.comissoes:comissao_list' %}">Ver comissões →</a>
+        </div>
+        <div class="tm-area tm-area--purple">
+          <span class="tm-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/></svg></span>
+          <h3>{% trans 'Pautas das Sessões' %}</h3>
+          <p>Ordem do dia e expediente das sessões.</p>
+          <div class="tm-area__fl"><small>Filtros disponíveis</small><span>Última pauta</span><span>Data</span><span>Tipo de sessão</span></div>
+          <a class="tm-area__go" href="{% url 'sapl.sessao:pauta_sessao' %}">Ver pauta →</a>
+        </div>
+        <div class="tm-area">
+          <span class="tm-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg></span>
+          <h3>{% trans 'Sessões Plenárias' %}</h3>
+          <p>Atas, presenças, votações e vídeos das sessões.</p>
+          <div class="tm-area__fl"><small>Filtros disponíveis</small><span>Data</span><span>Tipo de sessão</span><span>Legislatura</span><span>Sessão legislativa</span></div>
+          <a class="tm-area__go" href="{% url 'sapl.sessao:pesquisar_sessao' %}">Pesquisar sessões →</a>
+        </div>
+        <div class="tm-area tm-area--gold">
+          <span class="tm-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg></span>
+          <h3>{% trans 'Matérias Legislativas' %}</h3>
+          <p>Projetos, requerimentos e sua tramitação.</p>
+          <div class="tm-area__fl"><small>Filtros disponíveis</small><span>Tipo e número</span><span>Ano</span><span>Autoria</span><span>Assunto / ementa</span><span>Situação</span></div>
+          <a class="tm-area__go" href="{% url 'sapl.materia:pesquisar_materia' %}">Pesquisar matérias →</a>
+        </div>
+        <div class="tm-area tm-area--green">
+          <span class="tm-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v18M5 7h14M7 7l-3 7a3 3 0 0 0 6 0zM17 7l-3 7a3 3 0 0 0 6 0z"/></svg></span>
+          <h3>{% trans 'Normas Jurídicas' %}</h3>
+          <p>Leis, decretos, resoluções e Lei Orgânica.</p>
+          <div class="tm-area__fl"><small>Filtros disponíveis</small><span>Tipo e número</span><span>Ano</span><span>Assunto</span><span>Data de publicação</span><span>Vigência</span></div>
+          <a class="tm-area__go" href="{% url 'sapl.norma:norma_pesquisa' %}">Pesquisar normas →</a>
+        </div>
+        <div class="tm-area tm-area--red">
+          <span class="tm-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20h16M7 16V10M12 16V5M17 16v-4"/></svg></span>
+          <h3>{% trans 'Relatórios' %}</h3>
+          <p>Estatísticas da produção legislativa.</p>
+          <div class="tm-area__fl"><small>Filtros disponíveis</small><span>Matérias</span><span>Sessões e reuniões</span><span>Normas</span><span>Documentos</span></div>
+          <a class="tm-area__go" href="{% url 'sapl.relatorios:relatorios_list' %}">Ver relatórios →</a>
+        </div>
+      </div>
+
+      <h2 class="tm-sec">{% trans 'Acesso rápido' %}</h2>
+      <div class="tm-quick">
+        <a href="{% url 'sapl.audiencia:audienciapublica_list' %}"><b>{% trans 'Audiências Públicas' %}</b><span>Audiências realizadas pela Câmara</span></a>
+        {% if 'documentos_administrativos'|get_config_attr != 'R' or perms.protocoloadm.list_documentoadministrativo %}
+          <a href="{% url 'sapl.protocoloadm:pesq_doc_adm' %}"><b>{% trans 'Documentos Administrativos' %}</b><span>Ofícios, protocolos e documentos</span></a>
+        {% endif %}
+        <a href="{% url 'sapl.sessao:pesquisar_pauta' %}"><b>{% trans 'Buscar pautas' %}</b><span>Pautas de sessões anteriores</span></a>
+        <a href="{% url 'sapl.relatorios:reuniao' %}"><b>{% trans 'Reuniões das Comissões' %}</b><span>Relatório de reuniões das comissões</span></a>
+      </div>
+
+      <div class="tm-ext">
+        <a href="https://www.lexml.gov.br/" target="_blank" rel="noopener"><b>Busca no LexML</b> · pesquisa em normas de todo o país (link externo)</a>
+        <a href="{% url 'sapl.api:swagger_ui_schema_api' %}"><b>Dados abertos</b> · API pública do SAPL para desenvolvedores</a>
       </div>
     </div>
   </main>
@@ -131,11 +118,7 @@
 
 {% block extra_js %}
   <script>
-    $('#tm-search-alvo').on('change', function () {
-      $('#tm-search').attr('action', this.value);
-    });
     $(document).on('keyup', (e) => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') { return; }
       if (e.keyCode == 86){
         window.open("{% url 'sapl.painel:voto_individual' %}",'Voto Individual','width=1000, height=800, scrollbars=yes');
       };
