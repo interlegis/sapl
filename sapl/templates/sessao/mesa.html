@@ -152,7 +152,7 @@
 
 
         for (i = 0; i < lista_composicao.length; i++) {
-            $('#id_composicao_mesa').append('<option value="' + lista_composicao[i][0] + '">' + lista_composicao[i][1] + ' || ' + lista_composicao[i][2] + '</option>');
+            $('#id_composicao_mesa').append(new Option(lista_composicao[i][1] + ' || ' + lista_composicao[i][2], lista_composicao[i][0]));
         }
 
         // Caso ainda tenha parlamentares/cargos a serem inseridos, preenche a listagem com
@@ -164,11 +164,11 @@
       		$("#parlamentar-cargo-title").show();
 
           for (i = 0; i < lista_parlamentares.length; i++) {
-              $('#id_parlamentar').append('<option value="' + lista_parlamentares[i][0] + '">' + lista_parlamentares[i][1] + '</option>');
+              $('#id_parlamentar').append(new Option(lista_parlamentares[i][1], lista_parlamentares[i][0]));
           }
 
           for (i = 0; i < lista_cargos.length; i++) {
-              $('#id_cargo').append('<option value="' + lista_cargos[i][0] + '">' + lista_cargos[i][1] + '</option>');
+              $('#id_cargo').append(new Option(lista_cargos[i][1], lista_cargos[i][0]));
           }
       	}
 

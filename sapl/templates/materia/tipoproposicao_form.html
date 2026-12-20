@@ -41,7 +41,7 @@ $(document).ready(function(){
           return;
         }
         response.results.forEach(function (val, index) {
-          var html_radio = `
+          var html_radio = $(`
             <div class="radio">
               <label id="id_tipo_conteudo_related_${val.id}">
                 <input type="radio"
@@ -49,9 +49,9 @@ $(document).ready(function(){
                   id="id_tipo_conteudo_related_${val.id}"
                   value="${val.id}"
                   ${(initial_select ?'checked="checked"':'')}>
-                  ${val.__str__}
               </label>
-            </div>`
+            </div>`)
+            html_radio.find('label').append(document.createTextNode(val.__str__))
             if (val.id === initial_select)
               initial_select=0;
             rad_tip_conteudo.append(html_radio);

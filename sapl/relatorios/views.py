@@ -5,6 +5,7 @@ import re
 from datetime import datetime as dt, datetime
 
 import unidecode
+from django.contrib.auth.decorators import permission_required
 from django.core.exceptions import ObjectDoesNotExist
 from django.db.models import Count, Q, F
 from django.http import Http404, HttpResponse
@@ -19,14 +20,14 @@ from weasyprint import HTML, CSS
 from sapl.audiencia.models import TipoAudienciaPublica, AudienciaPublica
 from sapl.base.models import Autor, CasaLegislativa, AppConfig as SaplAppConfig, AppConfig
 from sapl.comissoes.models import Comissao, Reuniao
-from sapl.materia.models import (Autoria, MateriaLegislativa, Numeracao,
+from sapl.materia.models import (Autoria, MateriaLegislativa,
                                  Tramitacao, UnidadeTramitacao, ConfigEtiquetaMateriaLegislativa, MateriaAssunto,
                                  TipoMateriaLegislativa, MateriaEmTramitacao, DocumentoAcessorio, TipoDocumento,
                                  StatusTramitacao)
 from sapl.norma.models import TipoNormaJuridica, NormaJuridica
-from sapl.parlamentares.models import Parlamentar, SessaoLegislativa, Legislatura
+from sapl.parlamentares.models import SessaoLegislativa, Legislatura
 from sapl.protocoloadm.models import (DocumentoAdministrativo, Protocolo,
-                                      TramitacaoAdministrativo, StatusTramitacaoAdministrativo,
+                                      StatusTramitacaoAdministrativo,
                                       TipoDocumentoAdministrativo)
 from sapl.relatorios.forms import RelatorioNormasPorAutorFilterSet, RelatorioHistoricoTramitacaoAdmFilterSet, \
     RelatorioNormasVigenciaFilterSet, RelatorioNormasMesFilterSet, RelatorioMateriasPorAutorFilterSet, \
@@ -49,32 +50,18 @@ from sapl.sessao.views import (get_identificacao_basica, get_mesa_diretora,
                                get_oradores_ordemdia,
                                get_oradores_explicacoes_pessoais, get_consideracoes_finais,
                                get_ocorrencias_da_sessao, get_assinaturas,
-                               get_correspondencias)
+                               get_correspondencias, get_votos_nominais,
+                               prefetch_materias_sessao, registros_da_materia,
+                               turno_na_sessao)
 from sapl.settings import MEDIA_URL, RATE_LIMITER_RATE
 from sapl.settings import STATIC_ROOT
-from sapl.utils import LISTA_DE_UFS, TrocaTag, filiacao_data, create_barcode, show_results_filter_set, \
+from sapl.utils import LISTA_DE_UFS, filiacao_data, create_barcode, show_results_filter_set, \
     num_materias_por_tipo, parlamentares_ativos, MultiFormatOutputMixin, ratelimit_ip
-from .templates import (pdf_capa_processo_gerar,
-                        pdf_documento_administrativo_gerar, pdf_espelho_gerar,
-                        pdf_etiqueta_protocolo_gerar, pdf_materia_gerar,
-                        pdf_ordem_dia_gerar, pdf_pauta_sessao_gerar,
-                        pdf_protocolo_gerar, pdf_sessao_plenaria_gerar)
+from .templates import pdf_etiqueta_protocolo_gerar
 from sapl.crud.base import make_pagination
 
 from ratelimit.decorators import ratelimit
 from django.utils.decorators import method_decorator
-
-
-def get_kwargs_params(request, fields):
-    kwargs = {}
-    for i in fields:
-        if '__icontains' in i:
-            x = i[:-11]  # remove '__icontains'
-        else:
-            x = i
-        if x in request.GET:
-            kwargs[i] = request.GET[x]
-    return kwargs
 
 
 def get_cabecalho(casa):
@@ -128,375 +115,6 @@ def get_rodape(casa):
     return [linha1, linha2, data_emissao]
 
 
-def get_materias(mats):
-    materias = []
-    for materia in mats:
-        dic = {}
-        dic['titulo'] = materia.tipo.sigla + " " + materia.tipo.descricao \
-                        + " " + str(materia.numero) + "/" + str(materia.ano)
-        dic['txt_ementa'] = materia.ementa
-
-        dic['nom_autor'] = ', '.join(
-            [str(autor) for autor in materia.autores.all()])
-
-        des_status = ''
-        txt_tramitacao = ''
-
-        dic['localizacao_atual'] = " "
-
-        tramitacoes = Tramitacao.objects.filter(
-            unidade_tramitacao_destino__isnull=True).order_by(
-            '-data_tramitacao', '-id')
-
-        for tramitacao in tramitacoes:
-            des_status = tramitacao.status.descricao
-            txt_tramitacao = tramitacao.texto
-
-        # for tramitacao in context.zsql
-        #    .tramitacao_obter_zsql(cod_materia
-        #        =materia.cod_materia,ind_ult_tramitacao=1):
-        #     if tramitacao.cod_unid_tram_dest:
-        #         cod_unid_tram = tramitacao.cod_unid_tram_dest
-        #     else:
-        #         cod_unid_tram = tramitacao.cod_unid_tram_local
-        #     for unidade_tramitacao in
-        #         context.zsql
-        #              .unidade_tramitacao_obter_zsql(
-        #                   cod_unid_tramitacao = cod_unid_tram):
-        #         if unidade_tramitacao.cod_orgao:
-        #             dic['localizacao_atual']=unidade_tramitacao.nom_orgao
-        #         else:
-        #             dic['localizacao_atual']=unidade_tramitacao.nom_comissao
-        #     des_status=tramitacao.des_status
-        #     txt_tramitacao=tramitacao.txt_tramitacao
-
-        dic['des_situacao'] = des_status
-        dic['ultima_acao'] = txt_tramitacao
-
-        dic['norma_vinculada'] = " "
-        # for norma_vinculada in context.zsql
-        #     .materia_buscar_norma_juridica_zsql(cod_materia=materia.cod_materia):
-        #     dic['norma_vinculada']=
-        #       norma_vinculada.des_norma+" "
-        #       +str(norma_vinculada.num_norma)+"/"+str(norma_vinculada.ano_norma)
-
-        materias.append(dic)
-
-    return materias
-
-
-def relatorio_materia(request):
-    '''
-        pdf_materia_gerar.py
-    '''
-
-    response = HttpResponse(content_type='application/pdf')
-    response['Content-Disposition'] = (
-        'inline; filename="relatorio_materia.pdf"')
-
-    casa = CasaLegislativa.objects.first()
-
-    cabecalho = get_cabecalho(casa)
-    rodape = get_rodape(casa)
-    imagem = get_imagem(casa)
-
-    kwargs = get_kwargs_params(request, ['numero',
-                                         'ano',
-                                         'autor',
-                                         'tipo_autor',
-                                         'relator',
-                                         'interessado__icontains'
-                                         ])
-
-    mats = MateriaLegislativa.objects.filter(**kwargs)
-
-    materias = get_materias(mats)
-
-    pdf = pdf_materia_gerar.principal(imagem,
-                                      materias,
-                                      cabecalho,
-                                      rodape)
-
-    response.write(pdf)
-
-    return response
-
-
-def get_capa_processo(prot):
-    protocolos = []
-    for p in prot:
-        dic = {}
-        dic['numero'] = str(p.numero)
-        dic['ano'] = str(p.ano)
-        dic['data'] = str(p.data) + ' - ' + str(p.hora)
-        dic['txt_assunto'] = p.assunto_ementa
-        dic['txt_interessado'] = p.interessado
-        dic['nom_autor'] = " "
-        dic['titulo'] = " "
-
-        if p.autor:
-            dic['nom_autor'] = str(p.autor or ' ')
-        else:
-            dic['nom_autor'] = p.interessado
-
-        dic['natureza'] = ''
-        if p.tipo_processo == 0:
-            dic['natureza'] = 'Administrativo'
-        if p.tipo_processo == 1:
-            dic['natureza'] = 'Legislativo'
-
-        dic['ident_processo'] = str(p.tipo_materia) or str(p.tipo_documento)
-
-        dic['sgl_processo'] = str(p.tipo_materia) or str(p.tipo_documento)
-
-        dic['num_materia'] = ''
-        for materia in MateriaLegislativa.objects.filter(
-                numero_protocolo=p.numero, ano=p.ano):
-            dic['num_materia'] = str(materia.numero) + '/' + str(materia.ano)
-
-        dic['num_documento'] = ''
-        for documento in DocumentoAdministrativo.objects.filter(
-                numero=p.numero):
-            dic['num_documento'] = str(
-                documento.numero) + '/' + str(documento.ano)
-
-        dic['num_processo'] = dic['num_materia'] or dic['num_documento']
-
-        dic['numeracao'] = ''
-        for materia_num in MateriaLegislativa.objects.filter(
-                numero_protocolo=p.numero, ano=p.ano):
-            for numera in Numeracao.objects.filter(materia=materia_num):
-                # FIXME i18n
-                dic['numeracao'] = 'PROCESSO N&#176; ' + \
-                                   str(numera.numero) + '/' + str(numera.ano)
-        dic['anulado'] = ''
-        if p.anulado == 1:
-            dic['anulado'] = 'Nulo'
-
-        protocolos.append(dic)
-    return protocolos
-
-
-def relatorio_capa_processo(request):
-    '''
-        pdf_capa_processo_gerar.py
-    '''
-
-    response = HttpResponse(content_type='application/pdf')
-    response[
-        'Content-Disposition'] = ('inline; filename="relatorio_processo.pdf"')
-
-    casa = CasaLegislativa.objects.first()
-
-    cabecalho = get_cabecalho(casa)
-    rodape = get_rodape(casa)
-    imagem = get_imagem(casa)
-
-    kwargs = get_kwargs_params(request, ['numero',
-                                         'ano',
-                                         'tipo_protocolo',
-                                         'tipo_processo',
-                                         'assunto__icontains',
-                                         # 'interessado__icontains'
-                                         ])
-    protocolos = Protocolo.objects.filter(**kwargs)
-    protocolos_pdf = get_capa_processo(protocolos)
-    pdf = pdf_capa_processo_gerar.principal(imagem,
-                                            protocolos_pdf,
-                                            cabecalho,
-                                            rodape)
-
-    response.write(pdf)
-
-    return response
-
-
-def get_ordem_dia(ordem, sessao):
-    # TODO: fazer implementação de ordem dia
-    pass
-
-
-def relatorio_ordem_dia(request):
-    '''
-        pdf_ordem_dia_gerar.py
-    '''
-
-    response = HttpResponse(content_type='application/pdf')
-
-    response['Content-Disposition'] = (
-        'inline; filename="relatorio_ordem_dia.pdf"')
-
-    casa = CasaLegislativa.objects.first()
-
-    cabecalho = get_cabecalho(casa)
-    rodape = get_rodape(casa)
-    imagem = get_imagem(casa)
-
-    kwargs = get_kwargs_params(request, ['numero_ordem'])
-
-    ordem = OrdemDia.objects.filter(**kwargs)
-
-    sessao = SessaoPlenaria.objects.first()
-    ordem_pdf = get_ordem_dia(ordem, sessao)
-
-    pdf = pdf_ordem_dia_gerar.principal(imagem,
-                                        ordem_pdf,
-                                        cabecalho,
-                                        rodape)
-
-    response.write(pdf)
-
-    return response
-
-
-def relatorio_documento_administrativo(request):
-    '''
-        pdf_documento_administrativo_gerar.py
-    '''
-
-    response = HttpResponse(content_type='application/pdf')
-    response['Content-Disposition'] = (
-        'inline; filename="relatorio_documento_administrativo.pdf"')
-
-    casa = CasaLegislativa.objects.first()
-
-    cabecalho = get_cabecalho(casa)
-    rodape = get_rodape(casa)
-    imagem = get_imagem(casa)
-
-    docs = DocumentoAdministrativo.objects.all()[:50]
-    doc_pdf = get_documento_administrativo(docs)
-
-    pdf = pdf_documento_administrativo_gerar.principal(
-        imagem,
-        doc_pdf,
-        cabecalho,
-        rodape)
-    response.write(pdf)
-
-    return response
-
-
-def get_documento_administrativo(docs):
-    documentos = []
-    for d in docs:
-        dic = {}
-        dic['titulo'] = str(d)
-        dic['txt_assunto'] = d.assunto
-        dic['txt_interessado'] = d.interessado
-
-        des_status = ''
-        txt_tramitacao = ''
-
-        dic['localizacao_atual'] = ' '
-        # Será removido o 'última'?
-        for t in TramitacaoAdministrativo.objects.filter(
-                documento=d, ultima=True):
-            if t.unidade_tramitacao_destino:
-                cod_unid_tram = t.unidade_tramitacao_destino
-            else:
-                cod_unid_tram = t.unidade_tramitacao_destino
-
-            for unidade_tramitacao in UnidadeTramitacao.objects.filter(
-                    id=cod_unid_tram):
-                if unidade_tramitacao.orgao:
-                    dic['localizacao_atual'] = unidade_tramitacao.orgao
-                else:
-                    dic['localizacao_atual'] = unidade_tramitacao.comissao
-
-            des_status = t.status.descricao
-            txt_tramitacao = t.texto
-
-        dic['des_situacao'] = des_status
-        dic['ultima_acao'] = txt_tramitacao
-
-        documentos.append(dic)
-    return documentos
-
-
-def relatorio_espelho(request):
-    '''
-        pdf_espelho_gerar.py
-    '''
-
-    response = HttpResponse(content_type='application/pdf')
-    response['Content-Disposition'] = (
-        'inline; filename="relatorio_espelho.pdf"')
-
-    casa = CasaLegislativa.objects.first()
-
-    cabecalho = get_cabecalho(casa)
-    rodape = get_rodape(casa)
-    imagem = get_imagem(casa)
-
-    mats = MateriaLegislativa.objects.all()[:50]
-    mat_pdf = get_espelho(mats)
-
-    pdf = pdf_espelho_gerar.principal(
-        imagem,
-        mat_pdf,
-        cabecalho,
-        rodape)
-    response.write(pdf)
-
-    return response
-
-
-def get_espelho(mats):
-    materias = []
-    for m in mats:
-        dic = {}
-        dic['titulo'] = str(m)
-        dic['materia'] = str(m.numero) + '/' + str(m.ano)
-        dic['dat_apresentacao'] = str(m.data_apresentacao)
-        dic['txt_ementa'] = m.ementa
-
-        dic['nom_autor'] = []
-        for autoria in Autoria.objects.filter(materia=m, primeiro_autor=True):
-            dic['nom_autor'].append(str(autoria.autor))
-
-        dic['nom_autor'] = ', '.join(dic['nom_autor'])
-
-        des_status = ''
-        txt_tramitacao = ''
-        data_ultima_acao = ''
-
-        dic['localizacao_atual'] = " "
-        for tramitacao in Tramitacao.objects.filter(materia=m):
-            if tramitacao.unidade_tramitacao_destino:
-                cod_unid_tram = tramitacao.unidade_tramitacao_destino
-            else:
-                cod_unid_tram = tramitacao.unidade_tramitacao_local
-
-            for unidade_tramitacao in UnidadeTramitacao.objects.filter(
-                    id=cod_unid_tram.id):
-                if unidade_tramitacao.orgao:
-                    dic['localizacao_atual'] = unidade_tramitacao.orgao
-                elif unidade_tramitacao.parlamentar:
-                    dic['localizacao_atual'] = unidade_tramitacao.parlamentar
-                else:
-                    dic['localizacao_atual'] = unidade_tramitacao.comissao
-
-            des_status = tramitacao.status
-            txt_tramitacao = tramitacao.texto
-            data_ultima_acao = tramitacao.data_tramitacao
-
-        dic['des_situacao'] = des_status
-        dic['ultima_acao'] = txt_tramitacao
-        dic['data_ultima_acao'] = data_ultima_acao
-
-        dic['norma_juridica_vinculada'] = str(_('Não há nenhuma \
-                                           norma jurídica vinculada'))
-        # TODO
-        # for norma in context.zsql.materia_buscar_norma_juridica_zsql(
-        #       cod_materia=materia.cod_materia):
-        #     dic['norma_juridica_vinculada'] = norma.des_norma + " " + \
-        #         str(norma.num_norma) + "/" + str(norma.ano_norma)
-
-        materias.append(dic)
-    return materias
-
-
 def remove_html_comments(text):
     """
         Assume comentários bem formados <!-- texto --> e
@@ -527,6 +145,7 @@ def is_empty(value):
     txt = re.sub(r'\s+|<br.*/>|\n|&nbsp;', '', value)
 
     return True if not txt.strip() else False
+
 
 
 def get_sessao_plenaria(sessao, casa, user):
@@ -650,16 +269,17 @@ def get_sessao_plenaria(sessao, casa, user):
 
     # Lista das matérias do Expediente, incluindo o resultado das votacoes
     lst_expediente_materia = []
-    for expediente_materia in ExpedienteMateria.objects.select_related("materia").filter(sessao_plenaria=sessao):
+    for expediente_materia in prefetch_materias_sessao(
+            ExpedienteMateria.objects.filter(sessao_plenaria=sessao)):
         # seleciona os detalhes de uma matéria
         materia = expediente_materia.materia
-        materia_em_tramitacao = materia.materiaemtramitacao_set.first()
+        materia_em_tramitacao = materia._met_prefetch[0] if materia._met_prefetch else None
 
         dic_expediente_materia = {
             "num_ordem": expediente_materia.numero_ordem,
             "id_materia": f"{materia.tipo.sigla} {materia.tipo.descricao} {str(materia.numero)}/{str(materia.ano)}",
             "des_numeracao": ' ',
-            "des_turno": get_turno(materia, data_sessao)[0],
+            "des_turno": turno_na_sessao(materia, data_sessao),
             "situacao": materia_em_tramitacao.tramitacao.status if materia_em_tramitacao else _("Não informada"),
             "txt_ementa": str(materia.ementa),
             "materia_observacao": materia.observacao,
@@ -669,13 +289,12 @@ def get_sessao_plenaria(sessao, casa, user):
             "votacao_observacao": ' '
         }
 
-        numeracao = Numeracao.objects.filter(
-            materia=expediente_materia.materia).first()
+        numeracao = materia._numeracao_prefetch[0] if materia._numeracao_prefetch else None
         if numeracao:
             dic_expediente_materia["des_numeracao"] = (
                     str(numeracao.numero_materia) + '/' + str(numeracao.ano_materia))
 
-        autoria = materia.autoria_set.all()
+        autoria = materia._autoria_prefetch
         dic_expediente_materia['num_autores'] = 'Autores' if len(
             autoria) > 1 else 'Autor'
         if autoria:
@@ -686,12 +305,7 @@ def get_sessao_plenaria(sessao, casa, user):
         else:
             dic_expediente_materia["nom_autor"] = 'Desconhecido'
 
-        rv = expediente_materia.registrovotacao_set.filter(
-            materia=expediente_materia.materia).first()
-        rp = expediente_materia.retiradapauta_set.filter(
-            materia=expediente_materia.materia).first()
-        rl = expediente_materia.registroleitura_set.filter(
-            materia=expediente_materia.materia).first()
+        rv, rp, rl = registros_da_materia(expediente_materia)
         if rv:
             resultado = rv.tipo_resultado_votacao.nome
             resultado_observacao = rv.observacao
@@ -715,30 +329,14 @@ def get_sessao_plenaria(sessao, casa, user):
         lst_expediente_materia.append(dic_expediente_materia)
 
     # Lista dos votos nominais das matérias do Expediente
-    lst_expediente_materia_vot_nom = []
-
-    materias_expediente_votacao_nominal = ExpedienteMateria.objects.filter(sessao_plenaria=sessao, tipo_votacao=2) \
-        .order_by('numero_ordem')
-
-    for mevn in materias_expediente_votacao_nominal:
-        votos_materia = []
-        titulo_materia = mevn.materia
-        registro = RegistroVotacao.objects.filter(expediente=mevn)
-
-        if registro:
-            for vp in VotoParlamentar.objects.filter(votacao__in=registro).order_by('parlamentar'):
-                votos_materia.append(vp)
-
-        lst_expediente_materia_vot_nom.append({
-            "titulo": titulo_materia,
-            "votos": votos_materia
-        })
+    lst_expediente_materia_vot_nom = get_votos_nominais(
+        sessao.id, ExpedienteMateria, 'expediente')
 
     # Lista dos oradores do Expediente
     lst_oradores_expediente = []
-    for orador_expediente in OradorExpediente.objects.filter(sessao_plenaria=sessao).order_by('numero_ordem'):
-        parlamentar = Parlamentar.objects.get(
-            id=orador_expediente.parlamentar.id)
+    for orador_expediente in OradorExpediente.objects.select_related(
+            'parlamentar').filter(sessao_plenaria=sessao).order_by('numero_ordem'):
+        parlamentar = orador_expediente.parlamentar
         lst_oradores_expediente.append({
             "num_ordem": orador_expediente.numero_ordem,
             "nom_parlamentar": parlamentar.nome_parlamentar,
@@ -758,7 +356,8 @@ def get_sessao_plenaria(sessao, casa, user):
 
     # Lista das matérias da Ordem do Dia, incluindo o resultado das votacoes
     lst_votacao = []
-    for votacao in OrdemDia.objects.filter(sessao_plenaria=sessao):
+    for votacao in prefetch_materias_sessao(
+            OrdemDia.objects.filter(sessao_plenaria=sessao)):
         # seleciona os detalhes de uma matéria
         materia = votacao.materia
         dic_votacao = {
@@ -772,14 +371,14 @@ def get_sessao_plenaria(sessao, casa, user):
             "des_numeracao": ' '
         }
 
-        numeracao = materia.numeracao_set.first()
+        numeracao = materia._numeracao_prefetch[0] if materia._numeracao_prefetch else None
         if numeracao:
             dic_votacao["des_numeracao"] = (
                     str(numeracao.numero_materia) + '/' + str(numeracao.ano_materia))
 
-        materia_em_tramitacao = materia.materiaemtramitacao_set.first()
+        materia_em_tramitacao = materia._met_prefetch[0] if materia._met_prefetch else None
         dic_votacao.update({
-            "des_turno": get_turno(materia, data_sessao)[0],
+            "des_turno": turno_na_sessao(materia, data_sessao),
             # https://github.com/interlegis/sapl/issues/1009
             "txt_ementa": html.unescape(materia.ementa),
             "materia_observacao": materia.observacao,
@@ -788,7 +387,7 @@ def get_sessao_plenaria(sessao, casa, user):
             "situacao": materia_em_tramitacao.tramitacao.status if materia_em_tramitacao else _("Não informada")
         })
 
-        autoria = materia.autoria_set.all()
+        autoria = materia._autoria_prefetch
         dic_votacao['num_autores'] = 'Autores' if len(autoria) > 1 else 'Autor'
         if autoria:
             for a in autoria:
@@ -798,12 +397,7 @@ def get_sessao_plenaria(sessao, casa, user):
         else:
             dic_votacao["nom_autor"] = 'Desconhecido'
 
-        rv = votacao.registrovotacao_set.filter(
-            materia=votacao.materia).first()
-        rp = votacao.retiradapauta_set.filter(
-            materia=votacao.materia).first()
-        rl = votacao.registroleitura_set.filter(
-            materia=votacao.materia).first()
+        rv, rp, rl = registros_da_materia(votacao)
         if rv:
             resultado = rv.tipo_resultado_votacao.nome
             resultado_observacao = rv.observacao
@@ -826,34 +420,16 @@ def get_sessao_plenaria(sessao, casa, user):
         lst_votacao.append(dic_votacao)
 
     # Lista dos votos nominais das matérias da Ordem do Dia
-    lst_votacao_vot_nom = []
-
-    materias_ordem_dia_votacao_nominal = OrdemDia.objects.filter(sessao_plenaria=sessao, tipo_votacao=2) \
-        .order_by('numero_ordem')
-
-    for modvn in materias_ordem_dia_votacao_nominal:
-        votos_materia_od = []
-        t_materia = modvn.materia
-        registro_od = RegistroVotacao.objects.filter(ordem=modvn)
-
-        if registro_od:
-            for vp_od in VotoParlamentar.objects.filter(votacao__in=registro_od).order_by('parlamentar'):
-                votos_materia_od.append(vp_od)
-
-        lst_votacao_vot_nom.append({
-            "titulo": t_materia,
-            "votos": votos_materia_od
-        })
+    lst_votacao_vot_nom = get_votos_nominais(sessao.id, OrdemDia, 'ordem')
 
     # Lista dos oradores da Ordem do Dia
     lst_oradores_ordemdia = []
 
-    oradores_ordem_dia = OradorOrdemDia.objects.filter(
-        sessao_plenaria=sessao).order_by('numero_ordem')
+    oradores_ordem_dia = OradorOrdemDia.objects.select_related(
+        'parlamentar').filter(sessao_plenaria=sessao).order_by('numero_ordem')
 
     for orador_ordemdia in oradores_ordem_dia:
-        parlamentar_orador = Parlamentar.objects.get(
-            id=orador_ordemdia.parlamentar.id)
+        parlamentar_orador = orador_ordemdia.parlamentar
 
         lst_oradores_ordemdia.append({
             "num_ordem": orador_ordemdia.numero_ordem,
@@ -931,196 +507,8 @@ def get_sessao_plenaria(sessao, casa, user):
             lst_consideracoes)
 
 
-def get_turno(materia, data_sessao=None):
-    """Turno e situação de uma matéria.
 
-    `data_sessao` corta as tramitações posteriores à sessão, como já fazem
-    `get_materias_expediente` / `get_materias_ordem_do_dia` em
-    sapl.sessao.views. Sem esse corte, o PDF do resumo exibia um turno
-    registrado depois da sessão que ele documenta.
-    """
-    descricao_turno = ''
-    descricao_tramitacao = ''
-    tramitacoes = materia.tramitacao_set.order_by(
-        '-data_tramitacao', '-id').all()
-    if data_sessao:
-        tramitacoes = tramitacoes.filter(data_tramitacao__lte=data_sessao)
-    tramitacoes_turno = tramitacoes.exclude(turno="")
-
-    if tramitacoes:
-        if tramitacoes_turno:
-            for t in Tramitacao.TURNO_CHOICES:
-                if t[0] == tramitacoes_turno.first().turno:
-                    descricao_turno = str(t[1])
-                    break
-        descricao_tramitacao = tramitacoes.first(
-        ).status.descricao if tramitacoes.first().status else 'Não informada'
-    return descricao_turno, descricao_tramitacao
-
-
-def relatorio_sessao_plenaria(request, pk):
-    '''
-        pdf_sessao_plenaria_gerar.py
-    '''
-    logger = logging.getLogger(__name__)
-    username = request.user.username
-    response = HttpResponse(content_type='application/pdf')
-    response['Content-Disposition'] = (
-        'inline; filename="relatorio_protocolo.pdf"')
-
-    casa = CasaLegislativa.objects.first()
-
-    if not casa:
-        raise Http404
-
-    rodape = get_rodape(casa)
-    imagem = get_imagem(casa)
-
-    try:
-        logger.debug("user=" + username +
-                     ". Tentando obter SessaoPlenaria com id={}.".format(pk))
-        sessao = restringe_sessoes_visiveis(
-            SessaoPlenaria.objects.all(), request.user).get(id=pk)
-    except ObjectDoesNotExist as e:
-        logger.error("user=" + username +
-                     ". Essa SessaoPlenaria não existe (pk={}). ".format(pk) + str(e))
-        raise Http404('Essa página não existe')
-
-    (inf_basicas_dic,
-     cont_mult_dic,
-     lst_mesa,
-     lst_presenca_sessao,
-     lst_ausencia_sessao,
-     lst_correspondencias,
-     lst_expedientes,
-     lst_expediente_materia,
-     lst_expediente_materia_vot_nom,
-     lst_oradores_expediente,
-     lst_presenca_ordem_dia,
-     lst_votacao,
-     lst_votacao_vot_nom,
-     lst_oradores_ordemdia,
-     lst_oradores,
-     lst_ocorrencias,
-     lst_consideracoes) = get_sessao_plenaria(sessao, casa, request.user)
-
-    for idx in range(len(lst_expedientes)):
-        txt_expedientes = lst_expedientes[idx]['txt_expediente']
-        txt_expedientes = TrocaTag(txt_expedientes, '<table', 'table>', 6, 6,
-                                   'expedientes', '</para><blockTable style = "', 'blockTable><para>')
-        lst_expedientes[idx]['txt_expediente'] = txt_expedientes
-
-    pdf = pdf_sessao_plenaria_gerar.principal(
-        rodape,
-        imagem,
-        inf_basicas_dic,
-        cont_mult_dic,
-        lst_mesa,
-        lst_presenca_sessao,
-        lst_ausencia_sessao,
-        lst_correspondencias,
-        lst_expedientes,
-        lst_expediente_materia,
-        lst_expediente_materia_vot_nom,
-        lst_oradores_expediente,
-        lst_presenca_ordem_dia,
-        lst_votacao,
-        lst_votacao_vot_nom,
-        lst_oradores_ordemdia,
-        lst_oradores,
-        lst_ocorrencias,
-        lst_consideracoes)
-
-    response.write(pdf)
-    return response
-
-
-def get_protocolos(prots):
-    protocolos = []
-    for protocolo in prots:
-        dic = {}
-
-        dic['titulo'] = str(protocolo.numero) + '/' + str(protocolo.ano)
-
-        ts = timezone.localtime(protocolo.timestamp)
-        if protocolo.timestamp:
-            dic['data'] = ts.strftime("%d/%m/%Y") + ' - <b>Horário:</b>' + \
-                          ts.strftime("%H:%m")
-        else:
-            dic['data'] = protocolo.data.strftime("%d/%m/%Y") + ' - <b>Horário:</b>' \
-                          + protocolo.hora.strftime("%H:%m")
-
-        dic['txt_assunto'] = protocolo.assunto_ementa
-
-        dic['txt_interessado'] = protocolo.interessado
-
-        dic['nom_autor'] = " "
-
-        if protocolo.autor:
-            if protocolo.autor.parlamentar:
-                dic['nom_autor'] = protocolo.autor.parlamentar.nome_completo
-            elif protocolo.autor.comissao:
-                dic['nom_autor'] = protocolo.autor.comissao.nome
-
-        dic['natureza'] = ''
-
-        if protocolo.tipo_documento:
-            dic['natureza'] = 'Administrativo'
-            dic['processo'] = protocolo.tipo_documento.descricao
-        elif protocolo.tipo_materia:
-            dic['natureza'] = 'Legislativo'
-            dic['processo'] = protocolo.tipo_materia.descricao
-        else:
-            dic['natureza'] = 'Indefinida'
-            dic['processo'] = ''
-
-        dic['anulado'] = ''
-        if protocolo.anulado:
-            dic['anulado'] = 'Nulo'
-
-        protocolos.append(dic)
-
-    return protocolos
-
-
-def relatorio_protocolo(request):
-    '''
-        pdf_protocolo_gerar.py
-    '''
-
-    response = HttpResponse(content_type='application/pdf')
-    response[
-        'Content-Disposition'] = (
-        'inline; filename="relatorio_protocolo.pdf"')
-
-    casa = CasaLegislativa.objects.first()
-
-    cabecalho = get_cabecalho(casa)
-    rodape = get_rodape(casa)
-    imagem = get_imagem(casa)
-
-    kwargs = get_kwargs_params(request, ['numero',
-                                         'ano',
-                                         'tipo_protocolo',
-                                         'tipo_processo',
-                                         'autor',
-                                         'assunto__icontains',
-                                         'interessado__icontains'])
-
-    protocolos = Protocolo.objects.filter(**kwargs)
-
-    protocolo_data = get_protocolos(protocolos)
-
-    pdf = pdf_protocolo_gerar.principal(imagem,
-                                        protocolo_data,
-                                        cabecalho,
-                                        rodape)
-
-    response.write(pdf)
-
-    return response
-
-
+@permission_required('protocoloadm.detail_protocolo')
 def relatorio_etiqueta_protocolo(request, nro, ano):
     '''
         pdf_etiqueta_protocolo_gerar.py
@@ -1222,165 +610,6 @@ def get_etiqueta_protocolos(prots):
 
         protocolos.append(dic)
     return protocolos
-
-
-def relatorio_pauta_sessao(request, pk):
-    '''
-        pdf__pauta_sessao_gerar.py
-    '''
-
-    response = HttpResponse(content_type='application/pdf')
-    response[
-        'Content-Disposition'] = (
-        'inline; filename="relatorio_pauta_sessao.pdf"')
-
-    casa = CasaLegislativa.objects.first()
-
-    rodape = get_rodape(casa)
-    imagem = get_imagem(casa)
-
-    sessao = SessaoPlenaria.objects.get(id=pk)
-
-    lst_expediente_materia, lst_votacao, inf_basicas_dic, expedientes = get_pauta_sessao(
-        sessao, casa)
-    pdf = pdf_pauta_sessao_gerar.principal(rodape,
-                                           imagem,
-                                           inf_basicas_dic,
-                                           lst_expediente_materia,
-                                           lst_votacao,
-                                           expedientes)
-
-    response.write(pdf)
-
-    return response
-
-
-def get_pauta_sessao(sessao, casa):
-    inf_basicas_dic = {}
-    inf_basicas_dic["nom_sessao"] = sessao.tipo.nome
-    inf_basicas_dic["num_sessao_plen"] = sessao.numero
-    inf_basicas_dic["num_legislatura"] = sessao.legislatura
-    inf_basicas_dic["num_sessao_leg"] = sessao.sessao_legislativa.numero
-    inf_basicas_dic["dat_inicio_sessao"] = sessao.data_inicio
-    inf_basicas_dic["hr_inicio_sessao"] = sessao.hora_inicio
-    inf_basicas_dic["dat_fim_sessao"] = sessao.data_fim
-    inf_basicas_dic["hr_fim_sessao"] = sessao.hora_fim
-    inf_basicas_dic["nom_camara"] = casa.nome
-
-    lst_expediente_materia = []
-    for expediente_materia in ExpedienteMateria.objects.filter(sessao_plenaria=sessao):
-
-        materia = MateriaLegislativa.objects.filter(
-            id=expediente_materia.materia.id).first()
-
-        dic_expediente_materia = {}
-        dic_expediente_materia["tipo_materia"] = materia.tipo.sigla + \
-                                                 ' - ' + materia.tipo.descricao
-        dic_expediente_materia["num_ordem"] = str(
-            expediente_materia.numero_ordem)
-        dic_expediente_materia["id_materia"] = str(
-            materia.numero) + "/" + str(materia.ano)
-        dic_expediente_materia["txt_ementa"] = materia.ementa
-        dic_expediente_materia["materia_observacao"] = materia.observacao
-
-        dic_expediente_materia["ordem_observacao"] = str(
-            expediente_materia.observacao)
-
-        dic_expediente_materia["des_numeracao"] = ' '
-
-        numeracao = Numeracao.objects.filter(materia=materia)
-        if numeracao:
-            numeracao = numeracao.first()
-            dic_expediente_materia["des_numeracao"] = str(numeracao)
-
-        dic_expediente_materia["nom_autor"] = ''
-        autoria = materia.autoria_set.all()
-        dic_expediente_materia['num_autores'] = 'Autores' if len(
-            autoria) > 1 else 'Autor'
-        if autoria:
-            for a in autoria:
-                if a.autor.nome:
-                    dic_expediente_materia['nom_autor'] += a.autor.nome + ', '
-            dic_expediente_materia['nom_autor'] = dic_expediente_materia['nom_autor'][:-2]
-        else:
-            dic_expediente_materia["nom_autor"] = 'Desconhecido'
-
-        turno, tramitacao = get_turno(materia)
-
-        dic_expediente_materia["des_turno"] = turno
-        dic_expediente_materia["des_situacao"] = tramitacao
-
-        lst_expediente_materia.append(dic_expediente_materia)
-
-    lst_votacao = []
-    for votacao in OrdemDia.objects.filter(
-            sessao_plenaria=sessao):
-        materia = MateriaLegislativa.objects.filter(
-            id=votacao.materia.id).first()
-        dic_votacao = {}
-        dic_votacao["tipo_materia"] = materia.tipo.sigla + \
-                                      ' - ' + materia.tipo.descricao
-        dic_votacao["num_ordem"] = votacao.numero_ordem
-        dic_votacao["id_materia"] = str(
-            materia.numero) + "/" + str(materia.ano)
-        dic_votacao["txt_ementa"] = materia.ementa
-        dic_votacao["ordem_observacao"] = votacao.observacao
-
-        dic_votacao["des_numeracao"] = ' '
-
-        numeracao = Numeracao.objects.filter(materia=votacao.materia).first()
-        if numeracao:
-            dic_votacao["des_numeracao"] = str(
-                numeracao.numero_materia) + '/' + str(numeracao.ano_materia)
-
-        turno, tramitacao = get_turno(materia)
-        dic_votacao["des_turno"] = turno
-        dic_votacao["des_situacao"] = tramitacao
-
-        dic_votacao["nom_autor"] = ''
-        autoria = materia.autoria_set.all()
-        dic_votacao['num_autores'] = 'Autores' if len(autoria) > 1 else 'Autor'
-        if autoria:
-            for a in autoria:
-                if a.autor.nome:
-                    dic_votacao['nom_autor'] += a.autor.nome + ', '
-            dic_votacao['nom_autor'] = dic_votacao['nom_autor'][:-2]
-        else:
-            dic_votacao["nom_autor"] = 'Desconhecido'
-
-        lst_votacao.append(dic_votacao)
-
-    expediente = ExpedienteSessao.objects.filter(
-        sessao_plenaria_id=sessao.id)
-    expedientes = []
-    for e in expediente:
-        tipo = e.tipo
-        conteudo = e.conteudo
-        if not is_empty(conteudo):
-            # unescape HTML codes
-            # https://github.com/interlegis/sapl/issues/1046
-            conteudo = re.sub(r'style=".*?"', '', conteudo)
-            conteudo = re.sub(r'class=".*?"', '', conteudo)
-            # OSTicket Ticket #796450
-            conteudo = re.sub(r'align=".*?"', '', conteudo)
-            conteudo = re.sub(r'<p\s+>', '<p>', conteudo)
-            # OSTicket Ticket #796450
-            conteudo = re.sub(r'<br\s+/>', '<br/>', conteudo)
-            conteudo = html.unescape(conteudo)
-
-            # escape special character '&'
-            #   https://github.com/interlegis/sapl/issues/1009
-            conteudo = conteudo.replace('&', '&amp;')
-
-            # https://github.com/interlegis/sapl/issues/2386
-            conteudo = remove_html_comments(conteudo)
-        ex = {'tipo': tipo, 'conteudo': conteudo}
-        expedientes.append(ex)
-
-    return (lst_expediente_materia,
-            lst_votacao,
-            inf_basicas_dic,
-            expedientes)
 
 
 def make_pdf(base_url, main_template, header_template, main_css='', header_css=''):
@@ -1872,15 +1101,24 @@ class RelatoriosListView(TemplateView):
 class RelatorioMixin:
     # TODO: verificar se todos os relatorios de sistema/relatorios extendem esse Mixin
     def get(self, request, *args, **kwargs):
-        super(RelatorioMixin, self).get(request)
-
         # TODO: import as global
         from sapl.utils import is_report_allowed
         if not is_report_allowed(request):
             raise Http404()
 
+        # Faz o que o BaseFilterView.get faz, sem chamá-lo: ele montaria o
+        # contexto, que seria montado de novo abaixo para a tela ou o PDF.
+        self.filterset = self.get_filterset(self.get_filterset_class())
+
+        if not self.filterset.is_bound or self.filterset.is_valid() \
+                or not self.get_strict():
+            self.object_list = self.filterset.qs
+        else:
+            self.object_list = self.filterset.queryset.none()
+
         is_relatorio = request.GET.get('relatorio')
-        context = self.get_context_data(filter=self.filterset)
+        context = self.get_context_data(filter=self.filterset,
+                                        object_list=self.object_list)
 
         # Com o form inválido, volta à tela com os erros em vez de um PDF vazio
         if is_relatorio and self.filterset.form.is_valid():
@@ -1962,6 +1200,12 @@ class RelatorioVotacoesNominaisView(RelatorioMixin, MultiFormatOutputMixin, Filt
             qs = RegistroVotacao.objects.filter(query_params).order_by(*order_fields)
         return qs
 
+    def get_paginate_by(self, queryset):
+        # O PDF lista todas as votações, sem paginar
+        if 'relatorio' in self.request.GET:
+            return None
+        return super().get_paginate_by(queryset)
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
 
@@ -2004,7 +1248,6 @@ class RelatorioVotacoesNominaisView(RelatorioMixin, MultiFormatOutputMixin, Filt
 
             context['qtde_votacoes'] = paginator.count
         else:
-            self.paginate_by = None
             context['qtde_votacoes'] = len(context['object_list'])
 
         return context
@@ -2055,28 +1298,10 @@ class RelatorioPresencaSessaoView(RelatorioMixin, FilterView):
         context = super().get_context_data(**kwargs)
         context['title'] = _('Presença dos parlamentares nas sessões')
 
-        # Verifica se os campos foram preenchidos
+        # Verifica se os campos foram preenchidos. A legislatura é
+        # obrigatória e o período incompleto é recusado pelo form
+        # (RelatorioPresencaSessaoForm).
         if not self.filterset.form.is_valid():
-            return context
-
-        cd = self.filterset.form.cleaned_data
-        if not cd['data_inicio'] and not cd['sessao_legislativa'] \
-                and not cd['legislatura']:
-            msg = _(
-                "Formulário inválido! Preencha pelo menos algum dos campos Período, Legislatura ou Sessão Legislativa.")
-            messages.error(self.request, msg)
-            return context
-
-        # Caso a data tenha sido preenchida, verifica se foi preenchida
-        # corretamente
-        if self.request.GET.get('data_inicio_0') and not self.request.GET.get('data_inicio_1'):
-            msg = _("Formulário inválido! Preencha a data do Período Final.")
-            messages.error(self.request, msg)
-            return context
-
-        if not self.request.GET.get('data_inicio_0') and self.request.GET.get('data_inicio_1'):
-            msg = _("Formulário inválido! Preencha a data do Período Inicial.")
-            messages.error(self.request, msg)
             return context
 
         param0 = {}
@@ -2262,7 +1487,7 @@ class RelatorioPresencaSessaoView(RelatorioMixin, FilterView):
         context['total_ordemdia'] = total_ordemdia
         context['total_sessao'] = context['object_list'].count()
         context['parlamentares'] = parlamentares_presencas
-        context['periodo'] = f"{self.request.GET['data_inicio_0']} - {self.request.GET['data_inicio_1']}"
+        context['periodo'] = f"{self.request.GET.get('data_inicio_0', '')} - {self.request.GET.get('data_inicio_1', '')}"
         context['sessao_legislativa'] = ''
         context['legislatura'] = ''
         context['exibir_ordem'] = self.request.GET.get(

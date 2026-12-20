@@ -16,11 +16,11 @@
           function(data, status) {
             if ($(".ementa-materia").length === 0){
               $("#div_id_tipo").closest('.row').after($('<div class="row"/>').append($('<div class="col-12"/>').append(
-                $('<div class="alert alert-info ementa-materia"/>').html(data.ementa)
+                $('<div class="alert alert-info ementa-materia"/>').text(data.ementa)
               )))
             }
             else {
-                $('.ementa-materia').html(data.ementa)
+                $('.ementa-materia').text(data.ementa)
             }
         });
       }

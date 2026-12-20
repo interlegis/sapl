@@ -1,8 +1,8 @@
 {% if materia_expediente %}
     <fieldset>
-        <p align="justify" style="margin-top: 0">
-            <strong>Matérias do Expediente: </strong>
-            {% for m in materia_expediente %}
+        {% for m in materia_expediente %}
+            <p align="justify" style="margin-top: 0;{% if not forloop.last %} margin-bottom: 0;{% endif %}">
+                {% if forloop.first %}<strong>Matérias do Expediente: </strong>{% endif %}
                 <b>{{ m.numero }} - {{ m.titulo }}</b>,
                 {{ m.ementa }}
                 {% if m.observacao %} - Obs.: {{ m.observacao }} {% endif %}
@@ -24,7 +24,7 @@
                         Abstenções: {{ m.voto_abstencoes }},
                     {% endif %}
                 {% endif %}
-                <strong>Resultado:</b> {{ m.resultado }}</strong>
+                <strong>Resultado: {{ m.resultado }}</strong>
                 {% if m.resultado_observacao %} - Obs.: {{ m.resultado_observacao }} {% endif %}
                 {% if m.voto_nominal %}
                     <b>Votos Nominais :</b>
@@ -34,7 +34,7 @@
                     {% endfor %}
                 {% endif %}
                 ;
-            {% endfor %}
-        </p>
+            </p>
+        {% endfor %}
     </fieldset>
 {% endif %}

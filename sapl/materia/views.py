@@ -27,6 +27,7 @@ from django.shortcuts import render
 from django.template import loader
 from django.urls import reverse
 from django.utils import formats, timezone
+from django.utils.html import format_html
 from django.utils.translation import ugettext_lazy as _
 from django.views.generic import CreateView, ListView, TemplateView, UpdateView
 from django.views.generic.base import RedirectView
@@ -849,8 +850,8 @@ class ProposicaoCrud(Crud):
             context['subnav_template_name'] = ''
             context['AppConfig'] = sapl.base.models.AppConfig.objects.all().last()
 
-            context['title'] = '%s <small>(%s)</small>' % (
-                self.object, self.object.autor)
+            context['title'] = format_html(
+                '{} <small>({})</small>', self.object, self.object.autor)
 
             context['user'] = self.request.user
             context['proposicao'] = Proposicao.objects.get(
@@ -1625,7 +1626,8 @@ class AutoriaMultiCreateView(PermissionRequiredForAppCrudMixin, FormView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['title'] = '%s <small>(%s)</small>' % (
+        context['title'] = format_html(
+            '{} <small>({})</small>',
             _('Adicionar Várias Autorias'), self.materia)
         return context
 
@@ -1659,7 +1661,8 @@ class DespachoInicialMultiCreateView(PermissionRequiredForAppCrudMixin, FormView
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['title'] = '%s <small>(%s)</small>' % (
+        context['title'] = format_html(
+            '{} <small>({})</small>',
             _('Adicionar Vários Despachos'), self.materia)
         context['root_pk'] = self.kwargs['pk']
         context['subnav_template_name'] = 'materia/subnav.yaml'
@@ -2872,8 +2875,8 @@ class TipoMateriaCrud(CrudAux):
         template_name = "materia/tipomaterialegislativa_list.html"
 
         def hook_sigla(self, obj, default, url):
-            return '<a href="{}" pk="{}">{}</a>'.format(
-                url, obj.id, obj.sigla), ''
+            return format_html(
+                '<a href="{}" pk="{}">{}</a>', url, obj.id, obj.sigla), ''
 
         def get(self, request, *args, **kwargs):
             if TipoMateriaLegislativa.objects.filter(
