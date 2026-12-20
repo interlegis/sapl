@@ -3,6 +3,8 @@
 {% load crispy_forms_tags %}
 
 {% block base_content %}
+{# Tema moderno: filtros e resultados do relatório em cartões (só apresentação). #}
+<div class="tm-rel">
   {% if not show_results %}
     {% crispy filter.form %}
   {% endif %}
@@ -54,4 +56,5 @@
     <h3>Estatísticas das normas do ano:</h3><br>
     <h3>{{quant_vigente}} vigente(s) / {{quant_nao_vigente}} não vigente(s)</h3>
   {% endif %}
+</div>
 {% endblock base_content %}
