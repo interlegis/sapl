@@ -1,5 +1,5 @@
 {% extends "crud/list.html" %}
-{% load i18n common_tags crispy_forms_tags%}
+{% load i18n common_tags crispy_forms_tags cropping %}
 
 {% block actions %}
   {% if user.is_authenticated and perms.comissoes.add_composicao %}
@@ -46,34 +46,31 @@
     </div>
     </div>
   {% endif %}
-  <div class="container-table">
-    <table class="table table-striped table-hover table-link-ordering">
-      <thead>
-        <tr>
-          <th>Participações em Comissão</th>
-          <th>Cargo</th>
-          <th>Titular?</th>
-          <th>Designação</th>
-          <th>Desligamento</th>
-          <th>Motivo</th>
-          <th>Observações</th>
-        </tr>
-      </thead>
-      <tbody>
-      {% for p in participacao_set %}
-      <tr>
-        <td>
-          <a href="{% url 'sapl.comissoes:participacao_detail' p.pk %}">{{ p.parlamentar }}</a>
-        </td>
-        <td>{{p.cargo}}</td>
-        <td>{{p.titular|yesno:"Sim,Não"}}</td>
-        <td>{{p.data_designacao}}</td>
-        <td>{{p.data_desligamento|default:""}}</td>
-        <td>{{p.motivo_desligamento}}</td>
-        <td>{{p.observacao}}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-    </table>
+  {# Tema moderno: cada participação em um cartão, com os mesmos campos da tabela anterior. #}
+  <div class="tm-memb-grid">
+    {% for p in participacao_set %}
+      <a class="tm-memb" href="{% url 'sapl.comissoes:participacao_detail' p.pk %}">
+        <span class="tm-avatar tm-avatar--lg">
+          {% if p.parlamentar.fotografia %}
+            <img src="{% cropped_thumbnail p.parlamentar "cropping" %}" alt="{{ p.parlamentar }}">
+          {% else %}
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a5 5 0 0 1 0 10a5 5 0 0 1 0-10M4 21a8 8 0 0 1 16 0"/></svg>
+          {% endif %}
+        </span>
+        <span class="tm-memb__tx">
+          <b>{{ p.parlamentar }}</b>
+          <span class="tm-cargo">{{ p.cargo }}</span>
+          <dl>
+            <div><dt>Titular</dt><dd>{{ p.titular|yesno:"Sim,Não" }}</dd></div>
+            <div><dt>Designação</dt><dd>{{ p.data_designacao|date:"d/m/Y" }}</dd></div>
+            {% if p.data_desligamento %}<div><dt>Desligamento</dt><dd>{{ p.data_desligamento|date:"d/m/Y" }}</dd></div>{% endif %}
+            {% if p.motivo_desligamento %}<div><dt>Motivo</dt><dd>{{ p.motivo_desligamento }}</dd></div>{% endif %}
+            {% if p.observacao %}<div><dt>Observações</dt><dd>{{ p.observacao }}</dd></div>{% endif %}
+          </dl>
+        </span>
+      </a>
+    {% empty %}
+      <p class="tm-ficha__vazio">{% trans 'Nenhuma participação cadastrada neste período.' %}</p>
+    {% endfor %}
   </div>
 {% endblock %}
