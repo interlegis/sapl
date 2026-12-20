@@ -2,6 +2,8 @@
 {% load i18n %}
 {% load crispy_forms_tags %}
 {% block base_content %}
+{# Tema moderno: filtros e resultados do relatório em cartões (só apresentação). #}
+<div class="tm-rel">
   <fieldset>
   <div class="ancora">
           <p class="titulo-conteudo">Conteúdo</p>
@@ -57,4 +59,5 @@
       </table>
   </fieldset>
   {% include 'paginacao.html'%}
+</div>
 {% endblock %}
