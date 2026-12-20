@@ -4,6 +4,8 @@
 {% load webpack_static from webpack_loader %}
 
 {% block base_content %}
+{# Tema moderno: filtros e resultados do relatório em cartões (só apresentação). #}
+<div class="tm-rel">
 	{% if not filter_url %}
 		{% crispy filter.form %}
 	{% endif %}
@@ -37,4 +39,5 @@
 		<font size="5"><p align="center">Nenhum sessão com ata foi encontrada!</p></font>
     {% endif %}
   {% endif %}
+</div>
 {% endblock base_content %}
