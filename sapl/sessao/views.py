@@ -914,7 +914,9 @@ class MateriaOrdemDiaCrud(MasterDetailCrud):
 
         def get_queryset(self):
             return prefetch_materias_sessao(
-                super().get_queryset().select_related('sessao_plenaria'),
+                super().get_queryset().select_related(
+                    'sessao_plenaria', 'tramitacao__materia__tipo',
+                    'tramitacao__status'),
                 com_situacao=False)
 
 

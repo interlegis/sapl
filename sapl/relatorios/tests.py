@@ -548,6 +548,7 @@ def test_consultas_nao_crescem_com_numero_de_materias():
             get_sessao_plenaria(sessao, casa, AnonymousUser())
         return len(q)
 
+    conta(0)  # aquece o cache: o AppConfig.attr só vai ao banco na 1ª chamada
     assert conta(2) == conta(8)
 
 
