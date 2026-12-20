@@ -43,7 +43,7 @@ from sapl.materia.views import MateriaLegislativaPesquisaView
 from sapl.parlamentares.models import (Filiacao, Legislatura, Mandato,
                                        Parlamentar, SessaoLegislativa)
 from sapl.protocoloadm.models import TipoDocumentoAdministrativo, \
-    DocumentoAdministrativo
+    DocumentoAdministrativo, pode_ver_documento_adm
 from sapl.sessao.apps import AppConfig
 from sapl.sessao.forms import ExpedienteMateriaForm, OrdemDiaForm, OrdemExpedienteLeituraForm, \
     CorrespondenciaForm, CorrespondenciaEmLoteFilterSet
@@ -5417,13 +5417,16 @@ def recuperar_documento(request):
 
     qs = DocumentoAdministrativo.objects.order_by('-id')
     qs = qs.filter(tipo_id=tipo, ano=ano, numero=numero)
-
-    is_anon = request.user.is_anonymous
-    is_restrito = qs.filter(restrito=True).exists()
-    if is_anon and not is_ostensivo or is_anon and is_restrito or not qs.exists():
-        return JsonResponse({'detail': 'Documento administrativo não encontrado.'})
-
     d = qs.first()
+
+    # a busca é do formulário de correspondência: além de quem pode ver o
+    # documento, vale para quem cadastra correspondências
+    gerencia_correspondencias = any(
+        request.user.has_perm(perm) for perm in (
+            'sessao.add_correspondencia', 'sessao.change_correspondencia'))
+    if not d or not (gerencia_correspondencias or
+                     pode_ver_documento_adm(request.user, d)):
+        return JsonResponse({'detail': 'Documento administrativo não encontrado.'})
     return JsonResponse(
         {
             'id': d.id,

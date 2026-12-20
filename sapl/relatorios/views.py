@@ -28,7 +28,8 @@ from sapl.norma.models import TipoNormaJuridica, NormaJuridica
 from sapl.parlamentares.models import SessaoLegislativa, Legislatura
 from sapl.protocoloadm.models import (DocumentoAdministrativo, Protocolo,
                                       StatusTramitacaoAdministrativo,
-                                      TipoDocumentoAdministrativo)
+                                      TipoDocumentoAdministrativo,
+                                      restringe_documentos_adm_visiveis)
 from sapl.relatorios.forms import RelatorioNormasPorAutorFilterSet, RelatorioHistoricoTramitacaoAdmFilterSet, \
     RelatorioNormasVigenciaFilterSet, RelatorioNormasMesFilterSet, RelatorioMateriasPorAutorFilterSet, \
     RelatorioMateriasPorAnoAutorTipoFilterSet, RelatorioMateriasTramitacaoFilterSet, RelatorioAudienciaFilterSet, \
@@ -2110,6 +2111,10 @@ class RelatorioHistoricoTramitacaoAdmView(RelatorioMixin, FilterView):
     filterset_class = RelatorioHistoricoTramitacaoAdmFilterSet
     template_name = 'relatorios/RelatorioHistoricoTramitacaoAdm_filter.html'
     relatorio = relatorio_historico_tramitacao_adm
+
+    def get_queryset(self):
+        return restringe_documentos_adm_visiveis(
+            super().get_queryset(), self.request.user)
 
     def get_context_data(self, **kwargs):
         context = super(RelatorioHistoricoTramitacaoAdmView,

@@ -59,8 +59,16 @@ def test_anexacoes_no_modo_restritivo(api, usuario, anexados):
 
     assert api().get(URL_ANEXADO).status_code == 401
 
+    # as permissões do model não bastam: é preciso poder ver os documentos
+    sem_documentos = usuario('sem_documentos', 'protocoloadm.list_anexado',
+                             'protocoloadm.detail_anexado')
+    response = api(sem_documentos).get(URL_ANEXADO)
+    assert response.status_code == 200
+    assert ids(response) == set()
+
     leitor = usuario('leitor', 'protocoloadm.list_anexado',
-                     'protocoloadm.detail_anexado')
+                     'protocoloadm.detail_anexado',
+                     'protocoloadm.detail_documentoadministrativo')
     response = api(leitor).get(URL_ANEXADO)
     assert response.status_code == 200
     assert ids(response) == {a.pk for a in anexados.values()}

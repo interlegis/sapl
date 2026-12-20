@@ -42,7 +42,6 @@
         {% endif %}
 
         {% for d in page_obj %}
-          {% if request.user.is_anonymous and not d.restrito or not request.user.is_anonymous%}
           <tr>
             <td>
               <a href="{% url 'sapl.protocoloadm:documentoadministrativo_detail' d.id %}"><strong>{{d}}</strong></a></br>
@@ -77,7 +76,6 @@
             </td>
 
           </tr>
-        {% endif %}
         {% endfor %}
       {% else  %}
         <tr><td><h3>Nenhum documento encontrado com essas especificações</h3></tr>

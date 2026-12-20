@@ -54,7 +54,8 @@ from sapl.materia.forms import (AnexadaForm, AutoriaForm, AutoriaMultiCreateForm
                                 TipoProposicaoForm, TramitacaoForm, TramitacaoUpdateForm, ConfigEtiquetaMateriaLegislativaForms)
 from sapl.norma.models import LegislacaoCitada
 from sapl.parlamentares.models import Legislatura
-from sapl.protocoloadm.models import Protocolo
+from sapl.protocoloadm.models import (Protocolo,
+                                      restringe_documentos_adm_visiveis)
 from sapl.settings import MEDIA_ROOT, RATE_LIMITER_RATE
 from sapl.utils import (autor_label, autor_modal, gerar_hash_arquivo, get_base_url, pdf_url_fetcher,
                         get_client_ip, get_mime_type_from_file_extension, lista_anexados,
@@ -1892,6 +1893,11 @@ class MateriaLegislativaCrud(Crud):
             context['user'] = self.request.user
             context['materia'] = MateriaLegislativa.objects.get(
                 pk=self.kwargs['pk'])
+            # documentos administrativos vinculados que o usuário pode ver
+            context['vinculos_docadm'] = restringe_documentos_adm_visiveis(
+                self.object.documentoadministrativo_vinculado_set
+                .select_related('documento', 'documento__tipo'),
+                self.request.user, 'documento__')
             return context
 
     class ListView(Crud.ListView, RedirectView):

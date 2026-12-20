@@ -1,5 +1,6 @@
 import re
 
+from django.contrib.auth.models import AnonymousUser
 from django.db import models
 from django.utils import timezone
 from django.utils.functional import cached_property
@@ -350,6 +351,35 @@ def pode_ver_documento_adm(user, documento):
     if SaplAppConfig.attr('documentos_administrativos') == DOC_ADM_OSTENSIVO:
         return not (documento.restrito and user.is_anonymous)
     return user.has_perm('protocoloadm.detail_documentoadministrativo')
+
+
+def restringe_documentos_adm_visiveis(qs, user, prefixo=''):
+    """Restringe o queryset aos documentos administrativos que o usuário
+    pode ver, com as regras de pode_ver_documento_adm.
+
+    Num queryset de outro model, `prefixo` é o caminho até o documento,
+    como 'documento__'.
+    """
+    if SaplAppConfig.attr('documentos_administrativos') == DOC_ADM_OSTENSIVO:
+        if user.is_anonymous:
+            return qs.filter(**{prefixo + 'restrito': False})
+        return qs
+    if user.has_perm('protocoloadm.detail_documentoadministrativo'):
+        return qs
+    return qs.none()
+
+
+def pode_acompanhar_documento_adm(user, documento, email):
+    """Indica se uma inscrição de `user` no acompanhamento do documento pode
+    receber as tramitações em `email`. O endereço não passa por login: o
+    documento que não é público só vai para o e-mail do cadastro de um
+    usuário que pode vê-lo."""
+    if pode_ver_documento_adm(AnonymousUser(), documento):
+        return True
+    email_cadastro = (getattr(user, 'email', '') or '').strip().lower()
+    return bool(email_cadastro) and \
+        email_cadastro == (email or '').strip().lower() and \
+        pode_ver_documento_adm(user, documento)
 
 
 class DocumentoAcessorioAdministrativo(models.Model):
