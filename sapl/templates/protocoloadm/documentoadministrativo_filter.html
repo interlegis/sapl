@@ -32,57 +32,47 @@
   {% if not show_results %} {% crispy filter.form %} {% endif %}
 
   {% if show_results %}
-    <table class="table table-striped table-bordered">
-      <thead class="thead-default"><tr><td><h3>Resultados</h3></td></tr></thead>
-      {% if page_obj|length %}
-        {% if numero_res > 1 %}
-          <h3>Pesquisa concluída com sucesso! Foram encontrados {{numero_res}} documentos.</h3>
-        {% elif numero_res == 1 %}
-          <h3>Pesquisa concluída com sucesso! Foi encontrado {{numero_res}} documento.</h3>
-        {% endif %}
-
-        {% for d in page_obj %}
-          {% if request.user.is_anonymous and not d.restrito or not request.user.is_anonymous%}
-          <tr>
-            <td>
-              <a href="{% url 'sapl.protocoloadm:documentoadministrativo_detail' d.id %}"><strong>{{d}}</strong></a></br>
-                <strong>Interessado:</strong>&nbsp;{{ d.interessado|default_if_none:"Não informado"}}
-                </br>
-              <strong>Assunto:</strong>&nbsp;{{ d.assunto }}
-                </br>
-              {% if d.protocolo %}
-                <strong>Protocolo:</strong>&nbsp;<a href="{% url 'sapl.protocoloadm:protocolo_mostrar' d.protocolo.id %}">{{ d.protocolo}}</a></br>
-              {% endif %}
+    {# Tema moderno: os mesmos campos de cada documento, em cartões. #}
+    <h2 class="tm-sec">{% trans 'Resultados' %}</h2>
+    {% if page_obj|length %}
+      <p class="result-count">
+        {% if numero_res > 1 %}Pesquisa concluída com sucesso! Foram encontrados <strong>{{numero_res}}</strong> documentos.
+        {% elif numero_res == 1 %}Pesquisa concluída com sucesso! Foi encontrado <strong>{{numero_res}}</strong> documento.{% endif %}
+      </p>
+      <div class="tm-docadm">
+      {% for d in page_obj %}
+        {% if request.user.is_anonymous and not d.restrito or not request.user.is_anonymous%}
+          <article class="tm-docadm__it">
+            <div class="tm-docadm__tx">
+              <h3><a href="{% url 'sapl.protocoloadm:documentoadministrativo_detail' d.id %}">{{d}}</a></h3>
+              <p class="tm-docadm__as">{{ d.assunto }}</p>
+              <dl class="tm-card__dl">
+                <div><dt>Interessado</dt><dd>{{ d.interessado|default_if_none:"Não informado"}}</dd></div>
+                {% if d.protocolo %}<div><dt>Protocolo</dt><dd><a href="{% url 'sapl.protocoloadm:protocolo_mostrar' d.protocolo.id %}">{{ d.protocolo}}</a></dd></div>{% endif %}
                 {% define d.tramitacaoadministrativo_set.last as tram %}
                 {% if tram.unidade_tramitacao_destino %}
-                <strong>Localização Atual:</strong> &nbsp;{{tram.unidade_tramitacao_destino}}
-                    </br>
-                   <strong>Status:</strong> {{tram.status}}
-                    </br>
+                  <div><dt>Localização Atual</dt><dd>{{tram.unidade_tramitacao_destino}}</dd></div>
+                  <div><dt>Status</dt><dd>{{tram.status}}</dd></div>
                 {% endif %}
-                {% define d.documentoacessorioadministrativo_set.all as access %}
-                {% if access.exists %}
-                        <strong>Documentos Acessórios:</strong>
-                        <a href="{% url 'sapl.protocoloadm:documentoacessorioadministrativo_list' d.id %}">
-                            {{ access.count }}
-                        </a>
-                        </br>
-                    {% endif %}
-              {% if d.texto_integral %}
-                <strong><a href="{{ d.texto_integral.url }}">Texto Integral</a></strong></br>
+              </dl>
+            </div>
+            <div class="tm-item__ac">
+              {% define d.documentoacessorioadministrativo_set.all as access %}
+              {% if access.exists %}
+                <a class="tm-item__bt" href="{% url 'sapl.protocoloadm:documentoacessorioadministrativo_list' d.id %}">Documentos Acessórios <b>{{ access.count }}</b></a>
               {% endif %}
+              {% if d.texto_integral %}<a class="tm-item__bt" href="{{ d.texto_integral.url }}">Texto Integral</a>{% endif %}
               {% if d.tramitacao and mail_service_configured and google_recaptcha_configured %}
-                <a href="{% url 'sapl.protocoloadm:acompanhar_documento' d.id %}">Acompanhar Documento</a>
+                <a class="tm-item__bt" href="{% url 'sapl.protocoloadm:acompanhar_documento' d.id %}">Acompanhar Documento</a>
               {% endif %}
-            </td>
-
-          </tr>
+            </div>
+          </article>
         {% endif %}
-        {% endfor %}
-      {% else  %}
-        <tr><td><h3>Nenhum documento encontrado com essas especificações</h3></tr>
-      {% endif %}
-    </table>
+      {% endfor %}
+      </div>
+    {% else  %}
+      <div class="tm-vazio"><b>Nenhum documento encontrado com essas especificações</b></div>
+    {% endif %}
     {% include "paginacao.html" %}
   {% endif %}
 {% endblock detail_content %}
