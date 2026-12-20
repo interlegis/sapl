@@ -47,7 +47,7 @@ from sapl.protocoloadm.models import Protocolo, DocumentoAdministrativo,\
     VinculoDocAdminMateria, pode_ver_documento_adm,\
     pode_acompanhar_documento_adm, restringe_documentos_adm_visiveis
 from sapl.relatorios.views import relatorio_doc_administrativos
-from sapl.utils import (create_barcode, filter_url_sem_pagina, get_base_url, get_client_ip,
+from sapl.utils import (EnderecoPublicoObrigatorioMixin, create_barcode, filter_url_sem_pagina, get_base_url, get_client_ip,
                         get_mime_type_from_file_extension, lista_anexados,
                         show_results_filter_set, mail_service_configured, from_date_to_datetime_utc,
                         google_recaptcha_configured, get_tempfile_dir, MultiFormatOutputMixin, ratelimit_ip)
@@ -261,7 +261,8 @@ class AcompanhamentoExcluirView(TemplateView):
         return HttpResponseRedirect(self.get_success_url())
 
 
-class AcompanhamentoDocumentoView(CreateView):
+class AcompanhamentoDocumentoView(EnderecoPublicoObrigatorioMixin, CreateView):
+    servico_indisponivel = _('Acompanhamento de documentos indisponível')
     template_name = "protocoloadm/acompanhamento_documento.html"
 
     logger = logging.getLogger(__name__)

@@ -107,6 +107,8 @@ write_env_file() {
   # O nginx da imagem repassa ao gunicorn só o IP do cliente, já resolvido
   # (docker/config/nginx/sapl.conf), com ou sem proxy à frente dele.
   : "${API_NUM_PROXIES:=1}"
+  : "${ALLOWED_HOSTS:=*}"
+  : "${SAPL_BASE_URL:=}"
 
   tmp="$(mktemp)"
   {
@@ -130,6 +132,8 @@ write_env_file() {
     printf 'MAX_SHARDS_PER_NODE=%s\n' "$MAX_SHARDS_PER_NODE"
     printf 'ENABLE_SAPN=%s\n' "$ENABLE_SAPN"
     printf 'API_NUM_PROXIES=%s\n' "$API_NUM_PROXIES"
+    printf 'ALLOWED_HOSTS=%s\n' "$ALLOWED_HOSTS"
+    printf 'SAPL_BASE_URL=%s\n' "$SAPL_BASE_URL"
   } > "$tmp"
 
   chmod 600 "$tmp"

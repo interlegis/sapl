@@ -20,7 +20,7 @@ from crispy_forms.layout import Button, HTML, Fieldset, Div
 from django import forms
 from django.apps import apps
 from django.conf import settings
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.contrib.contenttypes.fields import (GenericForeignKey, GenericRel,
                                                 GenericRelation)
 from django.core.cache import cache
@@ -34,6 +34,7 @@ from django.db.models import Q
 from django.db.models.fields.related import ForeignKey
 from django.forms import BaseForm
 from django.forms.widgets import SplitDateTimeWidget, ClearableFileInput
+from django.shortcuts import redirect
 from django.http.response import JsonResponse, HttpResponse
 from django.utils import six, timezone
 from django.utils.safestring import mark_safe
@@ -500,9 +501,33 @@ def pdf_url_fetcher(url, *args, **kwargs):
     }
 
 
+def endereco_publico_configurado():
+    """Se os links enviados por e-mail não dependem de um Host escolhido
+    pelo cliente: SAPL_BASE_URL definido ou ALLOWED_HOSTS sem '*'."""
+    return bool(settings.SAPL_BASE_URL) or '*' not in settings.ALLOWED_HOSTS
+
+
+class EnderecoPublicoObrigatorioMixin:
+    """Desativa a tela que envia por e-mail links montados com
+    get_base_url quando, sem endereço público configurado, o Host dos
+    links seria o escolhido por quem faz a requisição."""
+    servico_indisponivel = _('Serviço indisponível')
+
+    def dispatch(self, request, *args, **kwargs):
+        if endereco_publico_configurado():
+            return super().dispatch(request, *args, **kwargs)
+        logging.getLogger(__name__).warning(
+            '%s bloqueado: defina SAPL_BASE_URL ou ALLOWED_HOSTS.',
+            type(self).__name__)
+        messages.error(request, _(
+            '{}: o endereço público do SAPL não foi configurado. Procure o '
+            'administrador do sistema.').format(self.servico_indisponivel))
+        return redirect(request.META.get('HTTP_REFERER', '/'))
+
+
 def get_base_url(request):
-    # TODO substituir por Site.objects.get_current().domain
-    # from django.contrib.sites.models import Site
+    if settings.SAPL_BASE_URL:
+        return settings.SAPL_BASE_URL
 
     current_domain = request.get_host()
     protocol = 'https' if request.is_secure() else 'http'

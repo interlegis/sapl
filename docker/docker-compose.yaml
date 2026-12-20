@@ -56,6 +56,13 @@ services:
       SOLR_URL: http://solr:solr@saplsolr:8983
       IS_ZK_EMBEDDED: 'True'
       ENABLE_SAPN: 'False'
+      # Endereço público (só esquema e host) usado nos links enviados por
+      # e-mail. Sem ele, e com ALLOWED_HOSTS aberto, a recuperação de senha
+      # fica desativada.
+      # SAPL_BASE_URL: https://sapl.casa.leg.br
+      # Opcional. Se restringir, inclua os hosts das sondas de saúde (IP do
+      # pod, localhost), que senão recebem 400.
+      # ALLOWED_HOSTS: sapl.casa.leg.br,localhost
       TZ: America/Sao_Paulo
     volumes:
       - sapl_data:/var/interlegis/sapl/data

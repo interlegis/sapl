@@ -385,7 +385,8 @@ def test_historico_de_tramitacoes_mostra_so_os_visiveis(
 # Acompanhamento por e-mail ---------------------------------------------------
 
 @pytest.fixture
-def email_configurado(monkeypatch):
+def email_configurado(monkeypatch, settings):
+    settings.SAPL_BASE_URL = 'https://sapl.casa.leg.br'
     for modulo in ('sapl.protocoloadm.views', 'sapl.base.email_utils'):
         monkeypatch.setattr(modulo + '.mail_service_configured',
                             lambda *args, **kwargs: True)

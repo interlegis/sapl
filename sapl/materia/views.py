@@ -57,7 +57,7 @@ from sapl.parlamentares.models import Legislatura
 from sapl.protocoloadm.models import (Protocolo,
                                       restringe_documentos_adm_visiveis)
 from sapl.settings import MEDIA_ROOT, RATE_LIMITER_RATE
-from sapl.utils import (autor_label, autor_modal, gerar_hash_arquivo, get_base_url, pdf_url_fetcher,
+from sapl.utils import (EnderecoPublicoObrigatorioMixin, autor_label, autor_modal, gerar_hash_arquivo, get_base_url, pdf_url_fetcher,
                         get_client_ip, get_mime_type_from_file_extension, lista_anexados,
                         mail_service_configured, montar_row_autor, SEPARADOR_HASH_PROPOSICAO,
                         show_results_filter_set, get_tempfile_dir,
@@ -2147,7 +2147,8 @@ class MateriaLegislativaPesquisaView(MultiFormatOutputMixin, FilterView):
         return context
 
 
-class AcompanhamentoMateriaView(CreateView):
+class AcompanhamentoMateriaView(EnderecoPublicoObrigatorioMixin, CreateView):
+    servico_indisponivel = _('Acompanhamento de matérias indisponível')
     logger = logging.getLogger(__name__)
     template_name = "materia/acompanhamento_materia.html"
 

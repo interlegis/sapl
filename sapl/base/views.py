@@ -3,8 +3,10 @@ import collections
 import itertools
 import logging
 import os
+from urllib.parse import urlparse
 
 from django.apps.registry import apps
+from django.conf import settings as django_settings
 from django.contrib import messages
 from django.contrib.auth import authenticate, login, get_user_model, views
 from django.contrib.auth.mixins import PermissionRequiredMixin
@@ -55,7 +57,8 @@ from sapl.settings import EMAIL_SEND_USER, RATE_LIMITER_RATE
 from sapl.utils import (gerar_hash_arquivo, intervalos_tem_intersecao, mail_service_configured,
                         SEPARADOR_HASH_PROPOSICAO, show_results_filter_set, google_recaptcha_configured,
                         get_client_ip, sapn_is_enabled, is_weak_password, ratelimit_ip,
-                        filter_url_sem_pagina)
+                        filter_url_sem_pagina, get_base_url,
+                        EnderecoPublicoObrigatorioMixin)
 from .forms import (AlterarSenhaForm, CasaLegislativaForm, ConfiguracoesAppForm, EstatisticasAcessoNormasForm)
 from .models import AppConfig, CasaLegislativa
 
@@ -122,7 +125,10 @@ class ConfirmarEmailView(TemplateView):
         return self.render_to_response(context)
 
 
-class RecuperarSenhaEmailView(PasswordResetView):
+class RecuperarSenhaEmailView(EnderecoPublicoObrigatorioMixin,
+                              PasswordResetView):
+    """Com SAPL_BASE_URL definido, o link do e-mail usa esse endereço em
+    vez do cabeçalho Host da requisição."""
     logger = logging.getLogger(__name__)
 
     success_url = reverse_lazy('sapl.base:recuperar_senha_finalizado')
@@ -131,24 +137,31 @@ class RecuperarSenhaEmailView(PasswordResetView):
     template_name = 'base/recuperar_senha_email_form.html'
     from_email = EMAIL_SEND_USER
     form_class = RecuperarSenhaForm
+    servico_indisponivel = _('Recuperação de senha indisponível')
 
-    def get(self, request, *args, **kwargs):
+    def form_valid(self, form):
+        if not django_settings.SAPL_BASE_URL:
+            return super().form_valid(form)
 
+        base = urlparse(django_settings.SAPL_BASE_URL)
+        form.save(
+            domain_override=base.netloc,
+            use_https=base.scheme == 'https',
+            token_generator=self.token_generator,
+            from_email=self.from_email,
+            email_template_name=self.email_template_name,
+            subject_template_name=self.subject_template_name,
+            request=self.request,
+            html_email_template_name=self.html_email_template_name,
+            extra_email_context=self.extra_email_context)
+        return super(PasswordResetView, self).form_valid(form)
+
+    def dispatch(self, request, *args, **kwargs):
         if not google_recaptcha_configured():
             self.logger.warning(_('Google Recaptcha não configurado!'))
             messages.error(request, _('Google Recaptcha não configurado!'))
             return redirect(request.META.get('HTTP_REFERER', '/'))
-
-        return PasswordResetView.get(self, request, *args, **kwargs)
-
-    def post(self, request, *args, **kwargs):
-
-        if not google_recaptcha_configured():
-            self.logger.warning(_('Google Recaptcha não configurado!'))
-            messages.error(request, _('Google Recaptcha não configurado!'))
-            return redirect(request.META.get('HTTP_REFERER', '/'))
-
-        return PasswordResetView.post(self, request, *args, **kwargs)
+        return super().dispatch(request, *args, **kwargs)
 
 
 class RecuperarSenhaFinalizadoView(PasswordResetDoneView):
@@ -246,8 +259,7 @@ class AutorCrud(CrudAux):
                     kwargs['uidb64'] = urlsafe_base64_encode(
                         force_bytes(user.pk))
                     assunto = "SAPL - Confirmação de Conta"
-                    full_url = self.request.get_raw_uri()
-                    url_base = full_url[:full_url.find('sistema') - 1]
+                    url_base = get_base_url(self.request)
 
                     mensagem = (
                             "Este e-mail foi utilizado para fazer cadastro no " +

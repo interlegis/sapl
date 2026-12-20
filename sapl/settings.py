@@ -16,8 +16,10 @@ See https://docs.djangoproject.com/en/1.8/howto/deployment/checklist/
 import logging
 import socket
 import sys
+from urllib.parse import urlparse
 
-from decouple import config
+from decouple import Csv, config
+from django.core.exceptions import ImproperlyConfigured
 from dj_database_url import parse as db_url
 from easy_thumbnails.conf import Settings as thumbnail_settings
 from unipath import Path
@@ -38,7 +40,22 @@ DEBUG = config('DEBUG', default=False, cast=bool)
 
 MESSAGE_STORAGE = 'django.contrib.messages.storage.session.SessionStorage'
 
-ALLOWED_HOSTS = ['*']
+ALLOWED_HOSTS = config('ALLOWED_HOSTS', cast=Csv(), default='*')
+
+# Endereço público canônico da instância (ex.: https://sapl.casa.leg.br).
+# Quando definido, os links enviados por e-mail (recuperação de senha,
+# confirmação de conta, acompanhamento de matéria/documento) usam este
+# endereço em vez do cabeçalho Host da requisição.
+# Só esquema e host (e porta): o caminho viria duplicado nos links montados
+# com reverse().
+SAPL_BASE_URL = config('SAPL_BASE_URL', default='').rstrip('/')
+if SAPL_BASE_URL:
+    _base = urlparse(SAPL_BASE_URL)
+    if _base.scheme not in ('http', 'https') or not _base.netloc or \
+            _base.path or _base.params or _base.query or _base.fragment:
+        raise ImproperlyConfigured(
+            'SAPL_BASE_URL deve ter só esquema e host, como '
+            'https://sapl.casa.leg.br (recebido: %r).' % SAPL_BASE_URL)
 
 LOGIN_REDIRECT_URL = '/'
 LOGIN_URL = '/login/?next='
