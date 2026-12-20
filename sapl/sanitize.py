@@ -21,6 +21,7 @@ de re-sanitizados.
 """
 
 import html
+import re
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
@@ -79,6 +80,10 @@ RICH_TEXT_FIELDS = {
     },
 }
 
+LINK_TEXT_FIELDS = {
+    'materia.Tramitacao': {'texto'},
+}
+
 # Campos que não devem ser tocados em hipótese alguma.
 SANITIZE_EXEMPT_FIELDS = {
     # xml é XML fornecido pela equipe do LexML; já é escapado em pretty_xml
@@ -95,10 +100,10 @@ def model_key(model):
 def sanitize_scope(model, fieldname):
     """Retorna a política de sanitização do campo."""
     key = model_key(model)
-    if key == 'materia.Tramitacao' and fieldname == 'texto':
-        return 'links'
     if fieldname in SANITIZE_EXEMPT_FIELDS.get(key, ()):
         return 'exempt'
+    if fieldname in LINK_TEXT_FIELDS.get(key, ()):
+        return 'links'
     if fieldname in RICH_TEXT_FIELDS.get(key, ()):
         return 'rich'
     return 'plain'
@@ -139,15 +144,24 @@ def sanitize_html(value, rich=False):
 
 
 _validar_url = URLValidator(schemes=['http', 'https'])
+_REL_LINK = 'nofollow ugc noopener noreferrer'
+_LINK_SEM_DESTINO = re.compile(
+    rf'<a(?: rel="{_REL_LINK}"| target="_blank")*>([^<]*)</a>')
 
 
 def _atributo_link(tag, nome, valor):
     # O nh3 também passa pelo filtro o rel que ele próprio acrescentou.
-    if nome == 'rel' and valor == 'noopener noreferrer':
+    if nome == 'rel' and valor == _REL_LINK:
         return valor
-    if nome == 'target' and valor == '_blank':
-        return valor
-    if nome == 'href' and '\\' not in valor:
+    if nome == 'target' and valor.lower() == '_blank':
+        return '_blank'
+    if nome == 'href':
+        # O navegador ignora tabulações e quebras de linha no endereço.
+        valor = valor.translate({9: None, 10: None, 13: None})
+        valor = valor.strip().replace(' ', '%20')
+        # O URLValidator do Django 2.2 não limita o tamanho da entrada.
+        if '\\' in valor or len(valor) > 2048:
+            return None
         try:
             _validar_url(valor)
             url = urlsplit(valor)
@@ -160,11 +174,17 @@ def _atributo_link(tag, nome, valor):
 
 def sanitizar_links_tramitacao(valor):
     """Produz HTML para exibição, inclusive de tramitações anteriores."""
-    return nh3.clean(
-        str(valor or ''), tags={'a'}, attributes={'a': {'href', 'target'}},
+    limpo = nh3.clean(
+        str(valor or ''), tags={'a'}, attributes={'a': {'href'}},
+        # Recusar outros alvos antes de gerar rel mantém a ordem dos
+        # atributos estável mesmo quando target vem antes de href.
+        tag_attribute_values={'a': {'target': {'_blank'}}},
         attribute_filter=_atributo_link, url_schemes={'http', 'https'},
         clean_content_tags=SANITIZE_CLEAN_CONTENT_TAGS,
-        link_rel='noopener noreferrer', strip_comments=True)
+        link_rel=_REL_LINK, strip_comments=True)
+    # Sem href só resta o rótulo. Regravar não pode mudar a ordem dos
+    # atributos e diferenciar o texto da matéria daquele das anexadas.
+    return _LINK_SEM_DESTINO.sub(r'\1', limpo)
 
 
 def sanitize_field(model, fieldname, value):

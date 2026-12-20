@@ -25,7 +25,7 @@ def verificar_links(html):
     assert f'href="{DIARIO}"' in html
     assert '>Ofício</a>' in html and '>publicação</a>' in html
     assert 'target="_blank"' in html
-    assert 'rel="noopener noreferrer"' in html
+    assert 'rel="nofollow ugc noopener noreferrer"' in html
     assert '&lt;a ' not in html
     assert '&amp;amp;' not in html
 
@@ -114,8 +114,8 @@ def test_ultima_acao_e_detalhe_de_registro_antigo(client):
     assert atual.status_code == 200 and b'oficio.pdf' not in atual.content
 
 
-@pytest.mark.django_db
-def test_formulario_anexada_e_api(admin_client, client):
+@pytest.fixture
+def materia_com_anexada(db):
     baker.make(AppConfig, tramitacao_materia=True)
     materia = baker.make(MateriaLegislativa)
     anexa = baker.make(MateriaLegislativa)
@@ -128,6 +128,12 @@ def test_formulario_anexada_e_api(admin_client, client):
              'unidade_tramitacao_destino': destino.pk,
              'status': baker.make(StatusTramitacao).pk, 'texto': ACAO}
     criar = reverse('sapl.materia:tramitacao_create', args=[materia.pk])
+    return materia, anexa, criar, dados
+
+
+@pytest.mark.django_db
+def test_formulario_anexada_e_api(admin_client, client, materia_com_anexada):
+    materia, anexa, criar, dados = materia_com_anexada
     assert admin_client.post(criar, dados).status_code == 302
     acao = materia.tramitacao_set.get()
     verificar_links(acao.texto)
@@ -184,3 +190,131 @@ def test_api_grava_apenas_links_permitidos(admin_client, client):
     verificar_links(acao.texto)
     assert 'foto.png' not in acao.texto
     assert client.get(url).json()['texto'] == acao.texto
+
+
+@pytest.mark.parametrize('destino, esperado', [
+    ('https://example.org/Ofício 046.pdf',
+     'https://example.org/Ofício%20046.pdf'),
+    (f' {DIARIO} ', DIARIO),
+    (DIARIO + '\n', DIARIO),
+    ('https://example.org/\tdoc\r\n.pdf', 'https://example.org/doc.pdf'),
+    ('https://example.org/?q=Câmara Municipal',
+     'https://example.org/?q=Câmara%20Municipal'),
+    ('https://example.org/a%20b', 'https://example.org/a%20b'),
+])
+def test_normaliza_destino_sem_perder_link(destino, esperado):
+    entrada = f'<a href="{destino}">Anexo</a>'
+    salvo = sanitize_field(Tramitacao, 'texto', entrada)
+    assert f'href="{esperado}"' in salvo
+    assert sanitize_field(Tramitacao, 'texto', salvo) == salvo
+
+
+def test_limite_do_destino_normalizado_antes_do_validador(monkeypatch):
+    url = 'https://example.org/'.ljust(2048, 'a')
+    entrada = f'<a href="{url}">Anexo</a>'
+    assert url in sanitize_field(Tramitacao, 'texto', entrada)
+
+    validados = []
+    monkeypatch.setattr('sapl.sanitize._validar_url', validados.append)
+    for longo in [url + 'b', url[:-2] + ' b']:
+        entrada = f'<a href="{longo}">Anexo</a>'
+        assert sanitize_field(Tramitacao, 'texto', entrada) == 'Anexo'
+    assert not validados
+
+
+@pytest.mark.parametrize('destino', [
+    '/doc', 'www.example.org', '//example.org', 'https://example.org\\doc', '',
+    'https://example.org:0/doc', 'https://user:pass@example.org/',
+    'https://exemplo invalido/doc', ' javascript:void(0) ',
+])
+def test_link_recusado_deixa_apenas_rotulo_estavel(destino):
+    entrada = f'<a href="{destino}" target="_blank">Ofício A &amp; B</a>'
+    salvo = sanitize_field(Tramitacao, 'texto', entrada)
+    assert salvo == 'Ofício A & B'
+    assert sanitize_field(Tramitacao, 'texto', salvo) == salvo
+
+
+def test_rel_gerado_em_todos_os_links_inclusive_sem_nova_aba():
+    salvo = sanitize_field(Tramitacao, 'texto', ACAO)
+    assert salvo.count('rel="nofollow ugc noopener noreferrer"') == 2
+    assert salvo.count('target="_blank"') == 1
+
+
+@pytest.mark.django_db
+def test_quadro_da_sessao_filtra_legado_sem_regravar(client):
+    materia = baker.make(MateriaLegislativa, numero=11, ano=2026)
+    status = baker.make(StatusTramitacao, descricao='Em análise')
+    acao = baker.make(Tramitacao, materia=materia, status=status)
+    legado = ('A &amp; B <a href="/doc">Ofício</a> e '
+              f'<a href="{OFICIO}" target="_blank" onclick="extra">PDF</a>'
+              f' ou <a href="{DIARIO}">Diário &amp; atos</a>.'
+              '<img src="foto.png"><script>remover</script>')
+    Tramitacao.objects.filter(pk=acao.pk).update(texto=legado)
+    simples = baker.make(Tramitacao, materia=materia, status=status,
+                         texto='A & B, prazo < 10')
+    resposta = client.get('/sessao/recuperar-tramitacao/', {
+        'tipo_materia': materia.tipo_id, 'numero_materia': materia.numero,
+        'ano_materia': materia.ano})
+    assert resposta.status_code == 200
+    dados = resposta.json()
+    quadro = dados[str(acao.pk)]
+    assert quadro['texto'] == sanitize_field(Tramitacao, 'texto', legado)
+    assert quadro['status'] == 'Em análise'
+    assert quadro['partes_texto'] == [
+        'A & B Ofício e ',
+        {'texto': 'PDF', 'href': OFICIO, 'target': '_blank',
+         'rel': 'nofollow ugc noopener noreferrer'},
+        ' ou ',
+        {'texto': 'Diário & atos', 'href': DIARIO,
+         'rel': 'nofollow ugc noopener noreferrer'}, '.']
+    assert dados[str(simples.pk)]['texto'] == simples.texto
+    assert 'partes_texto' not in dados[str(simples.pk)]
+    acao.refresh_from_db()
+    assert acao.texto == legado
+
+
+@pytest.mark.django_db
+def test_reenvio_pela_api_mantem_exclusao_e_nova_tramitacao(
+        admin_client, materia_com_anexada):
+    materia, anexa, criar, dados = materia_com_anexada
+    dados['texto'] = '<a href="/doc" target="_blank">Ofício</a>'
+    assert admin_client.post(criar, dados).status_code == 302
+    acao = materia.tramitacao_set.get()
+    url = f'/api/materia/tramitacao/{acao.pk}/'
+    resposta = admin_client.patch(url, {'texto': acao.texto},
+                                  content_type='application/json')
+    assert resposta.status_code == 200
+    acao.refresh_from_db()
+    assert acao.texto == anexa.tramitacao_set.get().texto
+    excluir = reverse('sapl.materia:tramitacao_delete', args=[acao.pk])
+    resposta = admin_client.post(excluir, {'confirmar': 'confirmar'})
+    assert resposta.status_code == 302
+    assert not materia.tramitacao_set.exists()
+    assert not anexa.tramitacao_set.exists()
+    dados['texto'] = ACAO
+    assert admin_client.post(criar, dados).status_code == 302
+    nova = materia.tramitacao_set.get()
+    verificar_links(nova.texto)
+    assert nova.texto == anexa.tramitacao_set.get().texto
+
+
+def test_ajuda_de_links_na_criacao_edicao_e_lote():
+    from sapl.materia.forms import (TramitacaoEmLoteForm, TramitacaoForm,
+                                    TramitacaoUpdateForm)
+
+    for classe in (TramitacaoForm, TramitacaoUpdateForm, TramitacaoEmLoteForm):
+        ajuda = str(classe.base_fields['texto'].help_text)
+        assert 'http://' in ajuda and 'https://' in ajuda
+        assert '&lt;a href=' in ajuda and '<a ' not in ajuda
+
+
+@pytest.mark.parametrize('alvo', ['outra', '_self', '_blank', '_BLANK'])
+def test_alvo_antes_do_destino_nao_altera_texto_ao_regravar(alvo):
+    entrada = f'<a target="{alvo}" href="{DIARIO}">Diário</a>'
+    salvo = sanitize_field(Tramitacao, 'texto', entrada)
+    assert f'href="{DIARIO}"' in salvo
+    assert sanitize_field(Tramitacao, 'texto', salvo) == salvo
+    if alvo.lower() == '_blank':
+        assert 'target="_blank"' in salvo
+    else:
+        assert 'target=' not in salvo
