@@ -4011,60 +4011,6 @@ class PautaSessaoDetailView(PautaMultiFormatOutputMixin, DetailView):
     def hook_situacao(self, obj):
         return str(obj['situacao'])
 
-    SITUACOES_PAUTA = (
-        ('rejeit', 'rej', _('Rejeitadas')),
-        ('retirad', 'ret', _('Retiradas de pauta')),
-        ('aprovad', 'ok', _('Aprovadas')),
-        ('vota', 'vot', _('Em votação')),
-    )
-
-    def classe_situacao(self, situacao):
-        texto = str(situacao).lower()
-        for trecho, classe, _rotulo in self.SITUACOES_PAUTA:
-            if trecho in texto:
-                return classe
-        return 'out'
-
-    def get_navegacao_pautas(self, materias_expediente, materias_ordem):
-        """Dados usados apenas pelo layout da pauta: pauta anterior/próxima,
-        lista de pautas recentes para o seletor e resumo por situação."""
-        sessao = self.object
-        qs = self.get_queryset().select_related(
-            'tipo', 'sessao_legislativa', 'legislatura')
-        ordem = ('data_inicio', 'pk')
-        anterior = qs.filter(
-            Q(data_inicio__lt=sessao.data_inicio) |
-            Q(data_inicio=sessao.data_inicio, pk__lt=sessao.pk)
-        ).order_by(*['-' + c for c in ordem]).first()
-        proxima = qs.filter(
-            Q(data_inicio__gt=sessao.data_inicio) |
-            Q(data_inicio=sessao.data_inicio, pk__gt=sessao.pk)
-        ).order_by(*ordem).first()
-        recentes = list(qs.order_by('-data_inicio', '-pk')[:12])
-        if sessao not in recentes:
-            recentes.append(sessao)
-            recentes.sort(key=lambda s: (s.data_inicio, s.pk), reverse=True)
-
-        for m in materias_expediente + materias_ordem:
-            m['situacao_classe'] = self.classe_situacao(m['situacao'])
-
-        resumo = []
-        rotulos = {c: r for _t, c, r in self.SITUACOES_PAUTA}
-        for classe in ('ok', 'vot', 'ret', 'rej'):
-            rotulo = rotulos[classe]
-            total = len([m for m in materias_ordem
-                         if m['situacao_classe'] == classe])
-            if total:
-                resumo.append({'classe': classe, 'rotulo': rotulo,
-                               'total': total})
-
-        return {
-            'pauta_anterior': anterior,
-            'pauta_proxima': proxima,
-            'pautas_recentes': recentes,
-            'pauta_resumo': resumo,
-        }
-
     def get(self, request, *args, **kwargs):
         from sapl.relatorios.views import relatorio_pauta_sessao_weasy  # Evitar import ciclico
 
@@ -4216,11 +4162,6 @@ class PautaSessaoDetailView(PautaMultiFormatOutputMixin, DetailView):
             'materias_ordem': materias_ordem,
             'subnav_template_name': 'sessao/pauta_subnav.yaml'
         })
-
-        # =====================================================================
-        # Apoio ao layout da pauta (navegação entre pautas e cores da situação)
-        context.update(self.get_navegacao_pautas(materias_expediente,
-                                                 materias_ordem))
 
         # Verifica se é um PDF
         if request.build_absolute_uri().split('/')[-1] == 'pdf':
