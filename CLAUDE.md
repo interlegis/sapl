@@ -115,7 +115,9 @@ python manage.py waffle_switch <switch_name> on|off
 | `DATABASE_URL` | PostgreSQL connection string |
 | `SECRET_KEY` | Django secret key |
 | `DEBUG` | Debug mode |
-| `REDIS_URL` | Redis host:port |
+| `REDIS_URL` | `redis[s]://[[user]:password@]host[:port]`; any `/db` path is ignored |
+| `RATELIMIT_REDIS_DB` | Redis DB for the `rl:*` keys, shared by Django and nginx (default 1) |
+| `NGINX_REDIS_POOL_SIZE` | Redis connections per nginx worker (default 4) |
 | `CACHE_BACKEND` | `file` or `redis` |
 | `POD_NAMESPACE` | K8s namespace (used in cache key prefix) |
 | `USE_SOLR` | Enable Haystack/Solr full-text search |

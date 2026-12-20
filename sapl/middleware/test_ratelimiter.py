@@ -286,7 +286,12 @@ def _seed_prefix_blocklist():
     saved_fetched_at = RateLimitMiddleware._ip_prefix_blocklist_fetched_at
 
     def _seed(prefixes):
-        RateLimitMiddleware._ip_prefix_blocklist = set(prefixes)
+        # Same normalisation as _refresh_ip_prefix_blocklist applies.
+        normalized = set()
+        for p in prefixes:
+            stripped = p.rstrip('.')
+            normalized.add(stripped + '.' if stripped.count('.') < 3 else stripped)
+        RateLimitMiddleware._ip_prefix_blocklist = normalized
         RateLimitMiddleware._ip_prefix_blocklist_fetched_at = time.time()
 
     yield _seed
@@ -304,10 +309,11 @@ def test_is_ip_prefix_blocked_matches_dot_boundary(_seed_prefix_blocklist):
     assert mw._is_ip_prefix_blocked('103.124.2255') is False
 
 
-def test_is_ip_prefix_blocked_exact_match(_seed_prefix_blocklist):
+def test_is_ip_prefix_blocked_ignores_non_ipv4(_seed_prefix_blocklist):
     mw, _ = _make_middleware()
     _seed_prefix_blocklist(['103.124.225'])
-    assert mw._is_ip_prefix_blocked('103.124.225') is True
+    assert mw._is_ip_prefix_blocked('103.124.225') is False
+    assert mw._is_ip_prefix_blocked('2001:db8::1') is False
 
 
 def test_is_ip_prefix_blocked_full_address_matches_only_exactly(_seed_prefix_blocklist):
@@ -363,7 +369,7 @@ def test_refresh_ip_prefix_blocklist_populates_set(_seed_prefix_blocklist):
         mw._refresh_ip_prefix_blocklist()
 
     mock_client.smembers.assert_called_once_with(RL_IP_PREFIX_BLOCKLIST)
-    assert RateLimitMiddleware._ip_prefix_blocklist == {'103.124.225', '45.177.154'}
+    assert RateLimitMiddleware._ip_prefix_blocklist == {'103.124.225.', '45.177.154.'}
 
 
 # ---------------------------------------------------------------------------

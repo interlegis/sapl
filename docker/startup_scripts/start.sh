@@ -110,6 +110,9 @@ write_env_file() {
   : "${ALLOWED_HOSTS:=*}"
   : "${SAPL_BASE_URL:=}"
   : "${REDIS_URL:=}"
+  : "${RATELIMIT_REDIS_DB:=1}"
+  : "${NGINX_REDIS_POOL_SIZE:=4}"
+  export RATELIMIT_REDIS_DB NGINX_REDIS_POOL_SIZE
   : "${CACHE_BACKEND:=file}"
   : "${POD_NAMESPACE:=sapl}"
   # nginx burst defaults — 2× each zone's sustained rate.
@@ -145,6 +148,7 @@ write_env_file() {
     printf 'ALLOWED_HOSTS=%s\n' "$ALLOWED_HOSTS"
     printf 'SAPL_BASE_URL=%s\n' "$SAPL_BASE_URL"
     printf 'REDIS_URL=%s\n' "$REDIS_URL"
+    printf 'RATELIMIT_REDIS_DB=%s\n' "$RATELIMIT_REDIS_DB"
     printf 'CACHE_BACKEND=%s\n' "$CACHE_BACKEND"
     printf 'POD_NAMESPACE=%s\n' "$POD_NAMESPACE"
     printf 'NGINX_BURST_GENERAL=%s\n' "$NGINX_BURST_GENERAL"
@@ -356,6 +360,16 @@ start_services() {
   envsubst '${NGINX_BURST_GENERAL} ${NGINX_BURST_MEDIA} ${NGINX_BURST_API} ${NGINX_BURST_HEAVY}' \
     < /etc/nginx/conf.d/sapl.conf.template \
     > /etc/nginx/conf.d/sapl.conf
+  # sapl_redis.lua connects through nginx sockets, which resolve REDIS_URL's
+  # host only with a resolver directive, not via /etc/resolv.conf. Its search
+  # domains are not applied either: use a name the nameserver resolves as is.
+  local ns
+  ns=$(awk '/^nameserver/ { print ($2 ~ /:/ ? "[" $2 "]" : $2) }' /etc/resolv.conf | tr '\n' ' ')
+  if [[ -n "$ns" ]]; then
+    printf 'resolver %s valid=30s ipv6=off;\nresolver_timeout 2s;\n' "$ns" \
+      > /etc/nginx/conf.d/resolver.conf
+    log "nginx resolver: $ns"
+  fi
   log "Starting nginx..."
   exec /usr/sbin/nginx -g "daemon off;"
 }

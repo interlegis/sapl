@@ -58,7 +58,7 @@ from sapl.sessao.views import (get_identificacao_basica, get_mesa_diretora,
 from sapl.settings import MEDIA_URL
 from sapl.settings import STATIC_ROOT
 from sapl.utils import LISTA_DE_UFS, pdf_url_fetcher, filiacao_data, create_barcode, show_results_filter_set, \
-    num_materias_por_tipo, parlamentares_ativos, MultiFormatOutputMixin, is_report_allowed
+    num_materias_por_tipo, parlamentares_ativos, MultiFormatOutputMixin
 from .rml import escapa_rml
 from .templates import pdf_etiqueta_protocolo_gerar
 from sapl.crud.base import make_pagination
@@ -1102,6 +1102,8 @@ class RelatoriosListView(TemplateView):
 class RelatorioMixin:
     # TODO: verificar se todos os relatorios de sistema/relatorios extendem esse Mixin
     def get(self, request, *args, **kwargs):
+        # TODO: import as global
+        from sapl.utils import is_report_allowed
         if not is_report_allowed(request):
             raise Http404()
 
