@@ -1,3 +1,5 @@
+import html
+
 import pytest
 from django.db.models.signals import pre_save
 from django.template import Context, Template
@@ -226,3 +228,32 @@ def test_tipo_dispositivo_form_rejeita_fragmento_desbalanceado():
     dados['rotulo_sufixo_html'] = ''
     form = TipoDispositivoForm(data=dados, instance=td)
     assert 'rotulo_prefixo_html' not in form.errors
+
+
+@pytest.mark.parametrize('valor', [
+    '&lt;img src=x onerror=alert(1)&gt;',
+    '&amp;lt;script&amp;gt;alert(1)&amp;lt;/script&amp;gt;',
+    'Ofício &lt;b&gt;urgente&lt;/b&gt;',
+])
+def test_plain_nao_grava_marcacao_codificada_em_entidades(valor):
+    texto = sanitize_html(valor)
+    assert '<' not in texto
+    assert sanitize_html(texto) == texto
+
+
+def _codifica(valor, niveis):
+    for __ in range(niveis):
+        valor = html.escape(valor, quote=False)
+    return valor
+
+
+@pytest.mark.parametrize('niveis', range(0, 9))
+def test_plain_nao_devolve_marcacao_em_nenhum_nivel_de_codificacao(niveis):
+    texto = sanitize_html(_codifica('<img src=x onerror=alert(1)>', niveis))
+    assert '<' not in texto
+
+
+def test_avatar_html_poe_a_url_entre_aspas():
+    parlamentar = baker.prepare(Parlamentar, fotografia='x" onerror="a.jpg')
+    assert 'onerror="a.jpg"' not in str(parlamentar.avatar_html)
+    assert 'src="' in str(parlamentar.avatar_html)
