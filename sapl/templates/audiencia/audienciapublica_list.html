@@ -1,0 +1,28 @@
+{% extends "crud/list.html" %}
+{% load i18n common_tags %}
+
+{% block container_table_list %}
+  {# Tema moderno: as mesmas colunas da tabela (número, nome, tipo, matéria e data), em cartões agrupados por mês. #}
+  {% if not rows %}
+    <p>{{ NO_ENTRIES_MSG }}</p>
+  {% else %}
+    <div class="result-count">{% blocktrans with verbose_name_plural=view.verbose_name_plural %}Total de {{ verbose_name_plural }}: <strong>{{count}}</strong>{% endblocktrans %}</div>
+    <div class="tm-lista">
+      {% for a in object_list %}
+        {% ifchanged a.data|date:"F Y" %}<h3 class="tm-lista__mes">{{ a.data|date:"F \d\e Y" }}</h3>{% endifchanged %}
+        <article class="tm-item">
+          <span class="tm-item__dt"><b>{{ a.data|date:"d" }}</b><span>{{ a.data|date:"M" }}</span></span>
+          <div class="tm-item__tx">
+            <h3><a href="{% url 'sapl.audiencia:audienciapublica_detail' a.pk %}">{{ a.nome }}</a></h3>
+            <div class="tm-item__meta">
+              <span class="tm-pill tm-pill--azul">Nº {{ a.numero|stringformat:"03d" }}/{{ a.ano }}</span>
+              <span class="tm-pill">{{ a.tipo }}</span>
+              {% if a.materia %}<a class="tm-pill" href="{% url 'sapl.materia:materialegislativa_detail' a.materia.pk %}">{{ a.materia }}</a>{% endif %}
+            </div>
+          </div>
+          <a class="tm-item__bt" href="{% url 'sapl.audiencia:audienciapublica_detail' a.pk %}">{% trans 'Detalhes' %} →</a>
+        </article>
+      {% endfor %}
+    </div>
+  {% endif %}
+{% endblock container_table_list %}
