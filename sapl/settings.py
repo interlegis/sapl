@@ -263,6 +263,8 @@ POD_NAMESPACE = config('POD_NAMESPACE', default=host)
 # ---------------------------------------------------------------------------
 REDIS_URL = config('REDIS_URL', default='')
 CACHE_BACKEND = config('CACHE_BACKEND', default='file')
+# Redis DB holding the rl:* keys. nginx (blocklist.lua) reads the same env var.
+RATELIMIT_REDIS_DB = config('RATELIMIT_REDIS_DB', default=1, cast=int)
 
 # Avoid the double-dot in cache_page keys that occurs when this is '' (default).
 # Namespace isolation is already handled by CACHES['default']['KEY_PREFIX'];
@@ -270,13 +272,20 @@ CACHE_BACKEND = config('CACHE_BACKEND', default='file')
 CACHE_MIDDLEWARE_KEY_PREFIX = 'p'
 
 
-def _build_cache_layer(pod_namespace, cache_backend, redis_url):
+def _redis_db_url(redis_url, db):
+    """Return redis_url pointing at db, replacing any DB path it already has."""
+    from urllib.parse import urlsplit
+    return urlsplit(redis_url)._replace(path=f'/{db}').geturl()
+
+
+def _build_cache_layer(pod_namespace, cache_backend, redis_url,
+                       ratelimit_db=1):
     """
     Return the CACHES dict for the given runtime environment.
 
     Two backends are always defined:
       default   — DB 0: page/view/static-file cache, KEY_PREFIX isolates tenants.
-      ratelimit — DB 1: rate-limiter counters; pass-through KEY_FUNCTION keeps
+      ratelimit — DB ratelimit_db (RATELIMIT_REDIS_DB, default 1): rate-limiter counters; pass-through KEY_FUNCTION keeps
                   raw 'rl:*' keys consistent between RateLimitMiddleware
                   (get_redis_connection) and @ratelimit decorator paths.
 
@@ -293,7 +302,7 @@ def _build_cache_layer(pod_namespace, cache_backend, redis_url):
         return {
             'default': {
                 'BACKEND': 'django_redis.cache.RedisCache',
-                'LOCATION': f'{redis_url}/0',
+                'LOCATION': _redis_db_url(redis_url, 0),
                 'KEY_PREFIX': f'cache:{pod_namespace}',
                 'TIMEOUT': 300,
                 'OPTIONS': {
@@ -304,7 +313,7 @@ def _build_cache_layer(pod_namespace, cache_backend, redis_url):
             },
             'ratelimit': {
                 'BACKEND': 'django_redis.cache.RedisCache',
-                'LOCATION': f'{redis_url}/1',
+                'LOCATION': _redis_db_url(redis_url, ratelimit_db),
                 'KEY_FUNCTION': 'sapl.middleware.ratelimit.make_ratelimit_cache_key',
                 'OPTIONS': {
                     'CLIENT_CLASS': 'django_redis.client.DefaultClient',
@@ -330,7 +339,8 @@ def _build_cache_layer(pod_namespace, cache_backend, redis_url):
     }
 
 
-CACHES = _build_cache_layer(POD_NAMESPACE, CACHE_BACKEND, REDIS_URL)
+CACHES = _build_cache_layer(POD_NAMESPACE, CACHE_BACKEND, REDIS_URL,
+                            RATELIMIT_REDIS_DB)
 
 RATELIMIT_USE_CACHE = 'ratelimit'
 
@@ -470,13 +480,14 @@ RATE_LIMIT_404_THRESHOLD = config('RATE_LIMIT_404_THRESHOLD', default=20, cast=i
 
 # Paths exempt from rate limiting at the Django layer.
 # Regex strings matched against request.path.
-# /painel/<pk>/dados is a high-frequency polling endpoint (will become WebSocket);
-# it is also exempt at the nginx layer (location block with no limit_req).
+# Keep in sync with the nginx locations that set $sapl_rl_bypass (sapl.conf).
+# /painel/<pk>/dados is a high-frequency polling endpoint (will become WebSocket).
 RATE_LIMIT_BYPASS_PATHS = [
     r'^/painel/\d+/dados$',
     r'^/voto-individual/',
-    r'^/sessao/\d+',
-    r'^/sessao/pauta-sessao/\d+/',
+    # Screens used to run a live session; keep in sync with sapl.conf.
+    r'^/sessao/\d+/(\d+/|matordemdia|matexp|votacao_bloco|leitura_bloco|presenca'
+    r'|painel|mesa|ordemdia|expediente|orador|reordena|retiradapauta|transf-mat-)',
 ]
 
 # API quota — daily and weekly call caps for all /api/ callers (anon and auth).

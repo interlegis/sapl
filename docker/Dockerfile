@@ -100,6 +100,8 @@ RUN if [ "$WITH_NGINX" = "1" ]; then \
       cp docker/config/nginx/blocklist.lua /etc/nginx/blocklist.lua; \
       mkdir -p /usr/lib/lua/resty; \
       cp docker/config/nginx/resty_redis.lua /usr/lib/lua/resty/redis.lua; \
+      cp docker/config/nginx/sapl_redis.lua  /usr/lib/lua/sapl_redis.lua; \
+      cp docker/config/nginx/sapl_blocklist.lua /usr/lib/lua/sapl_blocklist.lua; \
       if [ -f "docker/geoip/GeoLite2-ASN.mmdb" ]; then \
         cp docker/geoip/GeoLite2-ASN.mmdb /etc/nginx/geoip/GeoLite2-ASN.mmdb; \
         echo "[geoip] GeoLite2-ASN.mmdb installed."; \

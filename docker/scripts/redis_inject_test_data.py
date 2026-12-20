@@ -38,7 +38,7 @@ except ImportError:
 
 # ── config ────────────────────────────────────────────────────────────────
 REDIS_URL = config("REDIS_URL", default="redis://localhost:6379")
-RATELIMIT_DB = 1          # DB1 is the rate-limiter database
+RATELIMIT_DB = config("RATELIMIT_REDIS_DB", default=1, cast=int)
 CLEAR = config("CLEAR", default="0").lower() in ("1", "true", "yes")
 
 # Synthetic values — tweak to exercise different code paths
