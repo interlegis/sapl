@@ -582,3 +582,5 @@ def test_ata_usa_um_paragrafo_por_materia(template, variavel, titulo):
 
     assert html.count('<p ') == 3
     assert html.count(titulo) == 1
+    # O último parágrafo mantém a margem de baixo antes do bloco seguinte
+    assert html.count('margin-bottom: 0') == 2
