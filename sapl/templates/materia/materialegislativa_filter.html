@@ -60,7 +60,7 @@
                 <header class="tm-mat__top">
                   <a class="tm-mat__id" href="{% url 'sapl.materia:materialegislativa_detail' m.id %}">{{m.tipo.sigla}} {{m.numero}}/{{m.ano}}</a>
                   <a class="tm-mat__tipo" href="{% url 'sapl.materia:materialegislativa_detail' m.id %}">{{m.tipo}}</a>
-                  {% if m.tramitacao_set.first.status %}<span class="tm-mat__status">{{m.tramitacao_set.first.status}}</span>{% endif %}
+                  {% if not tipo_listagem or tipo_listagem == '1' %}{% if m.tramitacao_set.first.status %}<span class="tm-mat__status">{{m.tramitacao_set.first.status}}</span>{% endif %}{% endif %}
                   <a class="tm-mat__etiqueta" href="{% url 'sapl.relatorios:etiqueta_materia_legislativa' m.pk %}" title="Etiqueta Individual"><img src="{% webpack_static 'img/etiqueta.png' %}" alt="Etiqueta Individual"></a>
                 </header>
 
