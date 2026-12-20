@@ -33,7 +33,7 @@ services:
     networks:
       - sapl-net
   sapl:
-    image: interlegis/sapl:3.1.165-RC5
+    image: interlegis/sapl:3.1.165
 #    build:
 #      context: ../
 #      dockerfile: ./docker/Dockerfile

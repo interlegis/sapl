@@ -60,7 +60,7 @@ if SAPL_BASE_URL:
 LOGIN_REDIRECT_URL = '/'
 LOGIN_URL = '/login/?next='
 
-SAPL_VERSION = '3.1.165-RC5'
+SAPL_VERSION = '3.1.165'
 
 if DEBUG:
     EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
