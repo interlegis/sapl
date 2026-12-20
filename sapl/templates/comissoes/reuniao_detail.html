@@ -1,59 +1,95 @@
 {% extends "crud/detail_detail.html" %}
-{% load i18n %}
+{% load i18n common_tags %}
+
+{% block title %}{% endblock %}
 
 {% block detail_content %}
-    {{ block.super }}
-    <h2 class="legend">Pauta</h2>
-    {% if mats %}
-        <p>Total de Registros: <b>{{ num_mats }}</b></p>
-        <table class="table table-striped table-hover">
-            <thead><tr><th>Matéria</th></tr></thead>
-            <tbody>
-                {% for mat in mats %}
-                    <tr><td><a href="{% url 'sapl.materia:materialegislativa_detail' mat.pk %}">{{mat}}</a></td></tr>
-                {% endfor %}
-            </tbody>
-        </table>
-        {% if perms.comissoes.add_reuniao %}
-            <div class="actions btn-group float-right" role="group">
-                <a href="{% url 'sapl.comissoes:pauta_add' reuniao_pk %}" class="btn btn-outline-primary">{% trans 'Adicionar Matéria(s)' %}</a>
-                {% if num_mats == 1 %}
-                    <a href="{% url 'sapl.comissoes:pauta_remove' reuniao_pk %}" class="btn btn-outline-primary btn-outline-danger">
-                        {% trans 'Remover Matéria' %}
-                    </a>
-                {% else %}
-                    <a href="{% url 'sapl.comissoes:pauta_remove' reuniao_pk %}" class="btn btn-outline-primary btn-outline-danger">
-                        {% trans 'Remover Matéria(s)' %}
-                    </a>
-                {% endif %}
-            </div>
+  {# Tema moderno: os mesmos campos da reunião, em faixa de destaque e cartões. #}
+  {% include "comissoes/comissao_faixa.html" with comissao=object.comissao sem_tipo=True %}
+
+  <section class="tm-faixa tm-faixa--sub">
+    <div class="tm-faixa__tx">
+      <span class="tm-faixa__tag tm-faixa__tag--gold">{% trans 'Reunião' %}</span>
+      <span class="tm-faixa__tag">Nº {{ object.numero }}</span>
+      <h1>{% trans 'Reunião' %} {{ object.nome }}</h1>
+    </div>
+    <dl class="tm-faixa__meta">
+      <div><dt>{% trans 'Data' %}</dt><dd>{{ object.data|date:"d/m/Y" }}</dd></div>
+      {% if object.hora_inicio %}<div><dt>{% trans 'Horário' %}</dt><dd>{{ object.hora_inicio|time:"H:i" }}{% if object.hora_fim %} – {{ object.hora_fim|time:"H:i" }}{% endif %}</dd></div>{% endif %}
+    </dl>
+  </section>
+
+  <div class="tm-perfil__grid">
+    <div>
+      <section class="tm-ficha">
+        <h2 class="tm-ficha__t">{% trans 'Documentos e mídia' %}</h2>
+        <div class="tm-midia">
+          {% if object.upload_pauta %}<a class="tm-midia__it" href="{{ object.upload_pauta.url }}"><b>{% trans 'Pauta' %}</b><span>{{ object.upload_pauta.name|file_extension|upper }}</span></a>
+          {% else %}<span class="tm-midia__it tm-midia__it--off"><b>{% trans 'Pauta' %}</b><span>{% trans 'Não disponível' %}</span></span>{% endif %}
+          {% if object.upload_ata %}<a class="tm-midia__it" href="{{ object.upload_ata.url }}"><b>{% trans 'Ata' %}</b><span>{{ object.upload_ata.name|file_extension|upper }}</span></a>
+          {% else %}<span class="tm-midia__it tm-midia__it--off"><b>{% trans 'Ata' %}</b><span>{% trans 'Não disponível' %}</span></span>{% endif %}
+          {% if object.upload_anexo %}<a class="tm-midia__it" href="{{ object.upload_anexo.url }}"><b>{% trans 'Anexo' %}</b><span>{{ object.upload_anexo.name|file_extension|upper }}</span></a>
+          {% else %}<span class="tm-midia__it tm-midia__it--off"><b>{% trans 'Anexo' %}</b><span>{% trans 'Não disponível' %}</span></span>{% endif %}
+          {% if object.url_audio %}<a class="tm-midia__it" href="{{ object.url_audio }}"><b>{% trans 'Áudio' %}</b><span>{% trans 'Ouvir' %}</span></a>
+          {% else %}<span class="tm-midia__it tm-midia__it--off"><b>{% trans 'Áudio' %}</b><span>{% trans 'Não disponível' %}</span></span>{% endif %}
+          {% if object.url_video %}<a class="tm-midia__it" href="{{ object.url_video }}"><b>{% trans 'Vídeo' %}</b><span>{% trans 'Assistir' %}</span></a>
+          {% else %}<span class="tm-midia__it tm-midia__it--off"><b>{% trans 'Vídeo' %}</b><span>{% trans 'Não disponível' %}</span></span>{% endif %}
+        </div>
+      </section>
+
+      <section class="tm-ficha tm-ficha--mt">
+        <h2 class="tm-ficha__t">{% trans 'Pauta' %}{% if mats %} <small class="tm-ficha__n">{{ num_mats }}</small>{% endif %}</h2>
+        {% if mats %}
+          <ul class="tm-links">
+            {% for mat in mats %}
+              <li><a href="{% url 'sapl.materia:materialegislativa_detail' mat.pk %}">{{ mat }}</a></li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="tm-ficha__vazio">{% trans 'Nenhuma matéria cadastrada na pauta desta reunião.' %}</p>
         {% endif %}
-    {% else %}
         {% if perms.comissoes.add_reuniao %}
+          <div class="tm-ficha__ac">
             <a href="{% url 'sapl.comissoes:pauta_add' reuniao_pk %}" class="btn btn-outline-primary">{% trans 'Adicionar Matéria(s)' %}</a>
+            {% if mats %}
+              <a href="{% url 'sapl.comissoes:pauta_remove' reuniao_pk %}" class="btn btn-outline-primary btn-outline-danger">{% if num_mats == 1 %}{% trans 'Remover Matéria' %}{% else %}{% trans 'Remover Matéria(s)' %}{% endif %}</a>
+            {% endif %}
+          </div>
         {% endif %}
-    {% endif %}
-    <br /><br />
-    <h2 class="legend">Documentos Acessórios</h2>
-    {% if docs %}
-        <p>Total de registros: <b>{{ num_docs }}</b></p>
-        <table class="table table-striped table-hover">
-            <thead><tr><th>Documento Acessório</th></tr></thead>
-            <tbody>
-                {% for doc in docs %}
-                    <tr><td><a href="{% url 'sapl.comissoes:documentoacessorio_detail' doc.pk %}">{{ doc.nome }}</a></td></tr>
-                {% endfor %}
-            </tbody>
-        </table>
-        {% if perms.comissoes.add_reuniao %}
-            <a href="{% url 'sapl.comissoes:documentoacessorio_create' reuniao_pk %}" class="btn btn-outline-primary float-right">
-                {% trans 'Adicionar Documento' %}
-            </a>
+      </section>
+
+      <section class="tm-ficha tm-ficha--mt">
+        <h2 class="tm-ficha__t">{% trans 'Documentos Acessórios' %}{% if docs %} <small class="tm-ficha__n">{{ num_docs }}</small>{% endif %}</h2>
+        {% if docs %}
+          <ul class="tm-links">
+            {% for doc in docs %}
+              <li><a href="{% url 'sapl.comissoes:documentoacessorio_detail' doc.pk %}">{{ doc.nome }}</a></li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="tm-ficha__vazio">{% trans 'Nenhum documento acessório.' %}</p>
         {% endif %}
-    {% else %}
         {% if perms.comissoes.add_reuniao %}
+          <div class="tm-ficha__ac">
             <a href="{% url 'sapl.comissoes:documentoacessorio_create' reuniao_pk %}" class="btn btn-outline-primary">{% trans 'Adicionar Documento' %}</a>
+          </div>
         {% endif %}
-    {% endif %}
-    <br /><br />
+      </section>
+    </div>
+
+    <section class="tm-ficha">
+      <h2 class="tm-ficha__t">{% trans 'Dados da reunião' %}</h2>
+      <dl class="tm-dl">
+        <div><dt>{% trans 'Número' %}</dt><dd>{{ object.numero }}</dd></div>
+        <div><dt>{% trans 'Nome' %}</dt><dd>{{ object.nome }}</dd></div>
+        <div><dt>{% trans 'Período da composição' %}</dt><dd>{{ object.periodo }}</dd></div>
+        <div><dt>{% trans 'Data' %}</dt><dd>{{ object.data|date:"d/m/Y" }}</dd></div>
+        <div><dt>{% trans 'Início' %}</dt><dd>{{ object.hora_inicio|time:"H:i"|default:"—" }}</dd></div>
+        <div><dt>{% trans 'Término' %}</dt><dd>{{ object.hora_fim|time:"H:i"|default:"—" }}</dd></div>
+        <div><dt>{% trans 'Tema' %}</dt><dd>{{ object.tema|default:"Não informado" }}</dd></div>
+        <div><dt>{% trans 'Local' %}</dt><dd>{{ object.local_reuniao|default:"Não informado" }}</dd></div>
+        <div><dt>{% trans 'Observação' %}</dt><dd>{{ object.observacao|default:"—"|linebreaksbr }}</dd></div>
+      </dl>
+    </section>
+  </div>
 {% endblock detail_content %}

@@ -4,52 +4,34 @@
 {% load crispy_forms_tags %}
 {% block actions %} {% endblock %}
 
-{% block title %}
-	<h1 class="page-header">
-		Matérias em Tramitação <small>({{object}})</small>
-	</h1>
-{% endblock %}
+{% block title %}{% endblock %}
 
 {% block detail_content %}
-	<fieldset>
-        <legend>{{ comissao }}</legend>
-        <b>Há {{ qtde }} matéria(s) em tramitação nesta unidade.</b> <br><br>
-        <table class="table table-striped">
-            <thead>
-            <tr>
-                <th>Matéria</th>
-                <th>Ementa</th>
-                <th>Situação</th>
-                <th>Data Fim Prazo da Última Tramitação</th>
-            </tr>
-            </thead>
-            <tbody>
-            {% for materia_em_tramitacao in page_obj %}
-                <tr>
-                    <td style="width: 20%">
-                        <a href="{% url 'sapl.materia:materialegislativa_detail' materia_em_tramitacao.materia.id %}">
-                            {{ materia_em_tramitacao.materia.tipo.sigla }} {{ materia_em_tramitacao.materia.numero }}
-                            {{ materia_em_tramitacao.materia.ano }} - {{ materia_em_tramitacao.materia.tipo }}
-                        </a><br>
-                        {{ materia_em_tramitacao.materia }}<br>
-                        <b>Autor:</b>{{ materia_em_tramitacao.materia.autoria_set.first.autor.nome }}
-                    </td>
-                    <td style="width: 60%">
-                        {{ materia_em_tramitacao.materia.ementa|dont_break_out }}
-                    </td>
-                    <td>
-                        {{ materia_em_tramitacao.tramitacao.status.descricao|linebreaksbr }}
-                    </td>
-                    <td>
-                        {% if materia_em_tramitacao.tramitacao.data_fim_prazo %}
-                            {{ materia_em_tramitacao.tramitacao.data_fim_prazo }}
-                        {% else %}
-                            Não definida.
-                        {% endif %}
-                    </td>
-                </tr>
-            {% endfor %}
-            </tbody>
-        </table>
-	</fieldset>
+  {# Tema moderno: as mesmas colunas da tabela (matéria, ementa, situação e fim do prazo), em cartões. #}
+  {% include "comissoes/comissao_faixa.html" with comissao=object sem_tipo=True %}
+  <h2 class="tm-sec">{% trans 'Matérias em Tramitação' %}</h2>
+  {% if qtde %}
+    <p class="result-count">Há <strong>{{ qtde }}</strong> matéria(s) em tramitação nesta unidade.</p>
+    <div class="tm-tram">
+      {% for materia_em_tramitacao in page_obj %}
+        <article class="tm-tram__it">
+          <div class="tm-tram__mat">
+            <a href="{% url 'sapl.materia:materialegislativa_detail' materia_em_tramitacao.materia.id %}">{{ materia_em_tramitacao.materia.tipo.sigla }} {{ materia_em_tramitacao.materia.numero }}/{{ materia_em_tramitacao.materia.ano }}</a>
+            <span>{{ materia_em_tramitacao.materia.tipo }}</span>
+            <span><b>Autor:</b> {{ materia_em_tramitacao.materia.autoria_set.first.autor.nome }}</span>
+          </div>
+          <p class="tm-tram__em">{{ materia_em_tramitacao.materia.ementa|dont_break_out }}</p>
+          <dl class="tm-tram__dl">
+            <div><dt>{% trans 'Situação' %}</dt><dd>{{ materia_em_tramitacao.tramitacao.status.descricao|linebreaksbr }}</dd></div>
+            <div><dt>{% trans 'Fim do prazo' %}</dt><dd>{% if materia_em_tramitacao.tramitacao.data_fim_prazo %}{{ materia_em_tramitacao.tramitacao.data_fim_prazo }}{% else %}Não definida.{% endif %}</dd></div>
+          </dl>
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="tm-vazio">
+      <b>Há 0 matéria(s) em tramitação nesta unidade.</b>
+      <p>{% trans 'No momento nenhuma matéria está com esta comissão como unidade de tramitação.' %}</p>
+    </div>
+  {% endif %}
 {% endblock detail_content %}

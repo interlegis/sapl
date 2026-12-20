@@ -1,0 +1,15 @@
+{% load i18n %}
+{# Tema moderno: faixa de destaque da comissão, com os mesmos dados da ficha. #}
+<section class="tm-faixa">
+  <div class="tm-faixa__tx">
+    <span class="tm-faixa__tag tm-faixa__tag--gold">{{ comissao.sigla }}</span>
+    {% if not sem_tipo %}<span class="tm-faixa__tag">{{ comissao.tipo }}</span>{% endif %}
+    <span class="tm-faixa__tag">{% if comissao.ativa %}{% trans 'Ativa' %}{% else %}{% trans 'Inativa' %}{% endif %}</span>
+    <h1>{{ comissao.nome }}</h1>
+  </div>
+  <dl class="tm-faixa__meta">
+    <div><dt>{% trans 'Criada em' %}</dt><dd>{{ comissao.data_criacao|date:"d/m/Y" }}</dd></div>
+    {% if comissao.agenda_reuniao %}<div><dt>{% trans 'Reuniões' %}</dt><dd>{{ comissao.agenda_reuniao }}</dd></div>{% endif %}
+    {% if comissao.local_reuniao %}<div><dt>{% trans 'Local' %}</dt><dd>{{ comissao.local_reuniao }}</dd></div>{% endif %}
+  </dl>
+</section>

@@ -5,19 +5,7 @@
 
 {% block detail_content %}
   {# Tema moderno: os mesmos campos da ficha da comissão, em faixa de destaque e cartões. #}
-  <section class="tm-faixa">
-    <div class="tm-faixa__tx">
-      <span class="tm-faixa__tag tm-faixa__tag--gold">{{ object.sigla }}</span>
-      <span class="tm-faixa__tag">{{ object.tipo }}</span>
-      <span class="tm-faixa__tag">{% if object.ativa %}{% trans 'Ativa' %}{% else %}{% trans 'Inativa' %}{% endif %}</span>
-      <h1>{{ object.nome }}</h1>
-    </div>
-    <dl class="tm-faixa__meta">
-      <div><dt>{% trans 'Criada em' %}</dt><dd>{{ object.data_criacao|date:"d/m/Y" }}</dd></div>
-      {% if object.agenda_reuniao %}<div><dt>{% trans 'Reuniões' %}</dt><dd>{{ object.agenda_reuniao }}</dd></div>{% endif %}
-      {% if object.local_reuniao %}<div><dt>{% trans 'Local' %}</dt><dd>{{ object.local_reuniao }}</dd></div>{% endif %}
-    </dl>
-  </section>
+  {% include "comissoes/comissao_faixa.html" with comissao=object %}
 
   <div class="tm-perfil__grid">
     <div>
