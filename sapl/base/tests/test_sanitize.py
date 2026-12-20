@@ -113,7 +113,7 @@ def test_sanitize_scope():
     assert sanitize_scope(TramitacaoAdministrativo, 'texto') == 'plain'
     assert sanitize_scope(ExpedienteSessao, 'conteudo') == 'rich'
     assert sanitize_scope(LexmlProvedor, 'xml') == 'exempt'
-    assert sanitize_scope(TipoTextoArticulado, 'rodape_global') == 'exempt'
+    assert sanitize_scope(TipoTextoArticulado, 'rodape_global') == 'rich'
     assert sanitize_scope(Parlamentar, 'biografia') == 'rich'
 
 

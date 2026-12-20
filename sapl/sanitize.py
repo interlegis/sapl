@@ -71,6 +71,7 @@ RICH_TEXT_FIELDS = {
     'sessao.OcorrenciaSessao': {'conteudo'},
     'sessao.ConsideracoesFinais': {'conteudo'},
     'compilacao.Dispositivo': {'texto', 'texto_atualizador'},
+    'compilacao.TipoTextoArticulado': {'rodape_global'},
     'compilacao.TipoDispositivo': {
         'rotulo_prefixo_html', 'rotulo_sufixo_html',
         'texto_prefixo_html', 'texto_sufixo_html',
@@ -82,8 +83,6 @@ RICH_TEXT_FIELDS = {
 SANITIZE_EXEMPT_FIELDS = {
     # xml é XML fornecido pela equipe do LexML; já é escapado em pretty_xml
     'lexml.LexmlProvedor': {'xml'},
-    # rodape_global é interpolado dentro de um content: de CSS
-    'compilacao.TipoTextoArticulado': {'rodape_global'},
 }
 
 
