@@ -49,8 +49,10 @@
                 <a href="{% url 'sapl.parlamentares:mesadiretora_list' %}?mesa={{ md.id }}" class="btn btn-sm btn-link float-right mb-2">
                   <i class="fas fa-external-link-alt"></i>
                 </a>
-                {# Destaque para a Presidência; os demais cargos em cartões #}
-                {% for composicao in md.composicaomesa_set.all %}
+                {# Destaque para a Presidência; os demais cargos em cartões. #}
+                {# 'with' guarda a lista para as duas voltas usarem a mesma consulta. #}
+                {% with composicoes=md.composicaomesa_set.all %}
+                {% for composicao in composicoes %}
                   {% if composicao.cargo.descricao|lower|slice:":10" == "presidente" %}
                     <div class="tm-mesa-destaque">
                       <span class="tm-avatar tm-avatar--xl">
@@ -72,7 +74,7 @@
                   <p class="text-muted">{% trans 'Composição não cadastrada.' %}</p>
                 {% endfor %}
                 <div class="tm-mesa-grid">
-                  {% for composicao in md.composicaomesa_set.all %}
+                  {% for composicao in composicoes %}
                     {% if composicao.cargo.descricao|lower|slice:":10" != "presidente" %}
                       <a class="tm-pessoa" href="{% url 'sapl.parlamentares:parlamentar_detail' composicao.parlamentar.pk %}">
                         <span class="tm-avatar tm-avatar--lg">
@@ -90,6 +92,7 @@
                     {% endif %}
                   {% endfor %}
                 </div>
+                {% endwith %}
               </div>
           {% endfor %}
         </div>
