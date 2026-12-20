@@ -13,3 +13,12 @@
     {% endif %}
   </div>
 {% endblock base_content %}
+
+{% block container_table_list %}
+  {# Tema moderno: para o público (bancadas, blocos...), a mesma lista em cartões; quem administra as tabelas continua com a tabela. #}
+  {% if perms.base.view_tabelas_auxiliares %}
+    {{ block.super }}
+  {% else %}
+    {% include "crud/lista_cartoes.html" %}
+  {% endif %}
+{% endblock container_table_list %}

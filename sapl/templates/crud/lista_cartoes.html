@@ -1,0 +1,25 @@
+{% load i18n common_tags %}
+{# Tema moderno: as mesmas linhas e colunas da tabela, em cartões. A primeira coluna vira o título; as outras, pares nome/valor. #}
+{% if not rows %}
+  <p class="tm-ficha__vazio">{{ NO_ENTRIES_MSG }}</p>
+{% else %}
+  <div class="result-count">{% blocktrans with verbose_name_plural=view.verbose_name_plural %}Total de {{ verbose_name_plural }}: <strong>{{count}}</strong>{% endblocktrans %}</div>
+  <div class="tm-cards{% if linha_tempo %} tm-cards--tempo{% endif %}">
+    {% for value_list in rows %}
+      <article class="tm-card">
+        {% for value, href in value_list %}
+          {% if forloop.first %}
+            <h3 class="tm-card__t">{% if href %}<a href="{{ href }}">{{ value|safe|default:"" }}</a>{% else %}{{ value|safe|default:"" }}{% endif %}</h3>
+            <dl class="tm-card__dl">
+          {% else %}
+            <div>
+              <dt>{% for name in headers %}{% if forloop.counter == forloop.parentloop.counter %}{{ name }}{% endif %}{% endfor %}</dt>
+              <dd>{% if href %}<a href="{{ href }}">{{ value|safe|default:"—" }}</a>{% elif value|url %}<a href="{{ value|safe }}">{{ value|safe }}</a>{% else %}{{ value|safe|default:"—" }}{% endif %}</dd>
+            </div>
+          {% endif %}
+          {% if forloop.last %}</dl>{% endif %}
+        {% endfor %}
+      </article>
+    {% endfor %}
+  </div>
+{% endif %}
