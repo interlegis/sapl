@@ -1,3 +1,4 @@
+import datetime
 from contextlib import contextmanager
 from datetime import date, time
 from unittest import mock
@@ -5,21 +6,27 @@ from urllib.parse import urlparse
 
 import pytest
 from django.conf import settings
-from django.contrib.auth.models import Permission
+from django.contrib.auth.models import AnonymousUser, Permission
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import resolve, reverse
 from model_bakery import baker
 
 from sapl.base.models import Autor, CasaLegislativa
-from sapl.materia.models import Autoria, MateriaLegislativa
+from sapl.materia.models import (Autoria, MateriaLegislativa, Numeracao,
+                                 StatusTramitacao, Tramitacao)
 from sapl.norma.models import AutoriaNorma, NormaJuridica
-from sapl.parlamentares.models import Legislatura
+from sapl.parlamentares.models import Legislatura, Parlamentar
 from sapl.protocoloadm.models import Protocolo
 from sapl.relatorios import urls as relatorios_urls
 from sapl.relatorios import views as relatorios_views
 from sapl.relatorios.templates import pdf_etiqueta_protocolo_gerar
 from sapl.relatorios.views import get_sessao_plenaria
-from sapl.sessao.models import (ExpedienteSessao, OrdemDia, RegistroVotacao,
-                                SessaoPlenaria, TipoExpediente)
+from sapl.sessao.models import (ExpedienteMateria, ExpedienteSessao, OrdemDia,
+                                OradorExpediente, OradorOrdemDia,
+                                RegistroLeitura, RegistroVotacao,
+                                RetiradaPauta, SessaoPlenaria, TipoExpediente,
+                                TipoResultadoVotacao, VotoParlamentar)
 from sapl.sessao.views import get_expedientes
 
 
@@ -490,3 +497,68 @@ def test_votacoes_nominais_pdf_lista_todas_as_votacoes(client, pdf_html,
     assert 'Foram encontradas 3 votações.' in pdf_html['html']
     for i in range(3):
         assert 'Ementa da votação {}'.format(i) in pdf_html['html']
+
+
+def cria_sessao_com_materias(n):
+    sessao = baker.make(SessaoPlenaria, data_inicio=datetime.date(2026, 5, 10),
+                        data_fim=None)
+    parls = baker.make(Parlamentar, _quantity=3)
+    status = baker.make(StatusTramitacao, descricao='Em análise')
+    tipo_res = baker.make(TipoResultadoVotacao, nome='Aprovado')
+    for i in range(n):
+        for model, campo in ((ExpedienteMateria, 'expediente'),
+                             (OrdemDia, 'ordem')):
+            m = baker.make(MateriaLegislativa,
+                           ementa='ementa %d' % i)
+            for j, primeiro in enumerate((True, False)):
+                autor = baker.make(Autor, nome='Autor %d-%d' % (i, j))
+                baker.make(Autoria, materia=m, primeiro_autor=primeiro,
+                           autor=autor)
+            baker.make(Numeracao, materia=m)
+            for d, turno in ((1, 'P'), (5, 'S'), (30, 'U')):
+                baker.make(Tramitacao, materia=m, status=status, turno=turno,
+                           data_tramitacao=datetime.date(2026, 5, d))
+            item = baker.make(model, sessao_plenaria=sessao, materia=m,
+                              numero_ordem=n - i, tipo_votacao=(i % 4) + 1,
+                              observacao='obs')
+            if i % 4 == 0:
+                baker.make(RegistroLeitura, materia=m, **{campo: item})
+            elif i % 4 == 1:
+                rv = baker.make(RegistroVotacao, materia=m,
+                                tipo_resultado_votacao=tipo_res,
+                                **{campo: item})
+                for p in parls:
+                    baker.make(VotoParlamentar, votacao=rv, parlamentar=p,
+                               voto='Sim', **{campo: item})
+            elif i % 4 == 2:
+                baker.make(RetiradaPauta, materia=m, **{campo: item})
+    for p in parls:
+        baker.make(OradorExpediente, sessao_plenaria=sessao, parlamentar=p)
+        baker.make(OradorOrdemDia, sessao_plenaria=sessao, parlamentar=p)
+    return sessao
+
+
+@pytest.mark.django_db
+def test_consultas_nao_crescem_com_numero_de_materias():
+    casa = baker.make(CasaLegislativa)
+
+    def conta(n):
+        sessao = cria_sessao_com_materias(n)
+        with CaptureQueriesContext(connection) as q:
+            get_sessao_plenaria(sessao, casa, AnonymousUser())
+        return len(q)
+
+    conta(0)  # aquece o cache: o AppConfig.attr só vai ao banco na 1ª chamada
+    assert conta(2) == conta(8)
+
+
+@pytest.mark.django_db
+def test_turno_ignora_tramitacao_posterior_a_sessao():
+    casa = baker.make(CasaLegislativa)
+    sessao = cria_sessao_com_materias(1)
+    (_, _, _, _, _, _, _, lst_expediente_materia, _, _, _, lst_votacao,
+     *_) = get_sessao_plenaria(sessao, casa, AnonymousUser())
+    # tramitações de 01/05 (1º turno), 05/05 (2º) e 30/05 (único);
+    # a sessão é em 10/05
+    assert lst_expediente_materia[0]['des_turno'] == 'Segundo'
+    assert lst_votacao[0]['des_turno'] == 'Segundo'

@@ -914,7 +914,9 @@ class MateriaOrdemDiaCrud(MasterDetailCrud):
 
         def get_queryset(self):
             return prefetch_materias_sessao(
-                super().get_queryset().select_related('sessao_plenaria'),
+                super().get_queryset().select_related(
+                    'sessao_plenaria', 'tramitacao__materia__tipo',
+                    'tramitacao__status'),
                 com_situacao=False)
 
 
@@ -2056,7 +2058,8 @@ def prefetch_materias_sessao(qs, com_situacao=True):
         Prefetch('materia__numeracao_set', to_attr='_numeracao_prefetch'),
         Prefetch(
             'materia__autoria_set',
-            queryset=Autoria.objects.select_related('autor'),
+            queryset=Autoria.objects.select_related('autor').prefetch_related(
+                'autor__autor_related'),
             to_attr='_autoria_prefetch'),
         Prefetch(
             'registrovotacao_set',
@@ -2077,6 +2080,25 @@ def prefetch_materias_sessao(qs, com_situacao=True):
             to_attr='_met_prefetch'))
     return qs.select_related('materia', 'materia__tipo').prefetch_related(
         *prefetches)
+
+
+def turno_na_sessao(materia, data_sessao):
+    """Turno da última tramitação com turno até `data_sessao`, lido do
+    `_tramitacao_prefetch` de `prefetch_materias_sessao`."""
+    tramitacao = next((t for t in materia._tramitacao_prefetch
+                       if t.data_tramitacao <= data_sessao), None)
+    return get_turno(tramitacao.turno) if tramitacao else ''
+
+
+def registros_da_materia(item):
+    """Votação, retirada e leitura da matéria atual de um item de pauta
+    (ExpedienteMateria ou OrdemDia) preparado por `prefetch_materias_sessao`."""
+    def primeiro(registros):
+        return next((r for r in registros
+                     if r.materia_id == item.materia_id), None)
+    return (primeiro(item._votacao_prefetch),
+            primeiro(item._retirada_prefetch),
+            primeiro(item._leitura_prefetch))
 
 
 def agrupa_votos_por_materia(campo, ids):
@@ -2107,16 +2129,7 @@ def get_materias_expediente(sessao_plenaria):
         'expediente', [m.id for m in expedientes])
 
     for m in expedientes:
-        tramitacao = next(
-            (t for t in m.materia._tramitacao_prefetch
-             if t.data_tramitacao <= data_sessao), '')
-
-        rv = next((r for r in m._votacao_prefetch
-                   if r.materia_id == m.materia_id), None)
-        rp = next((r for r in m._retirada_prefetch
-                   if r.materia_id == m.materia_id), None)
-        rl = next((r for r in m._leitura_prefetch
-                   if r.materia_id == m.materia_id), None)
+        rv, rp, rl = registros_da_materia(m)
         if rv:
             resultado = rv.tipo_resultado_votacao.nome
             resultado_observacao = rv.observacao
@@ -2154,7 +2167,7 @@ def get_materias_expediente(sessao_plenaria):
             'ementa': m.materia.ementa,
             'titulo': m.materia,
             'numero': m.numero_ordem,
-            'turno': get_turno(tramitacao.turno) if tramitacao else None,
+            'turno': turno_na_sessao(m.materia, data_sessao) or None,
             'situacao': materia_em_tramitacao.tramitacao.status if materia_em_tramitacao else _("Não informada"),
             'resultado': resultado,
             'resultado_observacao': resultado_observacao,
@@ -2274,17 +2287,7 @@ def get_materias_ordem_do_dia(sessao_plenaria):
         'ordem', [o.id for o in ordens])
 
     for o in ordens:
-        tramitacao = next(
-            (t for t in o.materia._tramitacao_prefetch
-             if t.data_tramitacao <= data_sessao), '')
-
-        # Verificar resultado
-        rv = next((r for r in o._votacao_prefetch
-                   if r.materia_id == o.materia_id), None)
-        rp = next((r for r in o._retirada_prefetch
-                   if r.materia_id == o.materia_id), None)
-        rl = next((r for r in o._leitura_prefetch
-                   if r.materia_id == o.materia_id), None)
+        rv, rp, rl = registros_da_materia(o)
         if rv:
             resultado = rv.tipo_resultado_votacao.nome
             resultado_observacao = rv.observacao
@@ -2323,7 +2326,7 @@ def get_materias_ordem_do_dia(sessao_plenaria):
             'ementa_observacao': o.observacao,
             'titulo': o.materia,
             'numero': o.numero_ordem,
-            'turno': get_turno(tramitacao.turno) if tramitacao else None,
+            'turno': turno_na_sessao(o.materia, data_sessao) or None,
             'situacao': materia_em_tramitacao.tramitacao.status if materia_em_tramitacao else _("Não informada"),
             'resultado': resultado,
             'resultado_observacao': resultado_observacao,
@@ -2416,7 +2419,7 @@ def get_votos_nominais(sessao_plenaria_id, model, campo):
     """
     materias = list(model.objects.filter(
         sessao_plenaria_id=sessao_plenaria_id, tipo_votacao=2
-    ).select_related('materia').order_by('numero_ordem'))
+    ).select_related('materia__tipo').order_by('numero_ordem'))
 
     votos_por_materia = defaultdict(list)
     if materias:

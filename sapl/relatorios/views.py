@@ -20,12 +20,12 @@ from weasyprint import HTML, CSS
 from sapl.audiencia.models import TipoAudienciaPublica, AudienciaPublica
 from sapl.base.models import Autor, CasaLegislativa, AppConfig as SaplAppConfig, AppConfig
 from sapl.comissoes.models import Comissao, Reuniao
-from sapl.materia.models import (Autoria, MateriaLegislativa, Numeracao,
+from sapl.materia.models import (Autoria, MateriaLegislativa,
                                  Tramitacao, UnidadeTramitacao, ConfigEtiquetaMateriaLegislativa, MateriaAssunto,
                                  TipoMateriaLegislativa, MateriaEmTramitacao, DocumentoAcessorio, TipoDocumento,
                                  StatusTramitacao)
 from sapl.norma.models import TipoNormaJuridica, NormaJuridica
-from sapl.parlamentares.models import Parlamentar, SessaoLegislativa, Legislatura
+from sapl.parlamentares.models import SessaoLegislativa, Legislatura
 from sapl.protocoloadm.models import (DocumentoAdministrativo, Protocolo,
                                       StatusTramitacaoAdministrativo,
                                       TipoDocumentoAdministrativo)
@@ -50,7 +50,9 @@ from sapl.sessao.views import (get_identificacao_basica, get_mesa_diretora,
                                get_oradores_ordemdia,
                                get_oradores_explicacoes_pessoais, get_consideracoes_finais,
                                get_ocorrencias_da_sessao, get_assinaturas,
-                               get_correspondencias)
+                               get_correspondencias, get_votos_nominais,
+                               prefetch_materias_sessao, registros_da_materia,
+                               turno_na_sessao)
 from sapl.settings import MEDIA_URL, RATE_LIMITER_RATE
 from sapl.settings import STATIC_ROOT
 from sapl.utils import LISTA_DE_UFS, filiacao_data, create_barcode, show_results_filter_set, \
@@ -143,6 +145,7 @@ def is_empty(value):
     txt = re.sub(r'\s+|<br.*/>|\n|&nbsp;', '', value)
 
     return True if not txt.strip() else False
+
 
 
 def get_sessao_plenaria(sessao, casa, user):
@@ -266,16 +269,17 @@ def get_sessao_plenaria(sessao, casa, user):
 
     # Lista das matérias do Expediente, incluindo o resultado das votacoes
     lst_expediente_materia = []
-    for expediente_materia in ExpedienteMateria.objects.select_related("materia").filter(sessao_plenaria=sessao):
+    for expediente_materia in prefetch_materias_sessao(
+            ExpedienteMateria.objects.filter(sessao_plenaria=sessao)):
         # seleciona os detalhes de uma matéria
         materia = expediente_materia.materia
-        materia_em_tramitacao = materia.materiaemtramitacao_set.first()
+        materia_em_tramitacao = materia._met_prefetch[0] if materia._met_prefetch else None
 
         dic_expediente_materia = {
             "num_ordem": expediente_materia.numero_ordem,
             "id_materia": f"{materia.tipo.sigla} {materia.tipo.descricao} {str(materia.numero)}/{str(materia.ano)}",
             "des_numeracao": ' ',
-            "des_turno": get_turno(materia, data_sessao)[0],
+            "des_turno": turno_na_sessao(materia, data_sessao),
             "situacao": materia_em_tramitacao.tramitacao.status if materia_em_tramitacao else _("Não informada"),
             "txt_ementa": str(materia.ementa),
             "materia_observacao": materia.observacao,
@@ -285,13 +289,12 @@ def get_sessao_plenaria(sessao, casa, user):
             "votacao_observacao": ' '
         }
 
-        numeracao = Numeracao.objects.filter(
-            materia=expediente_materia.materia).first()
+        numeracao = materia._numeracao_prefetch[0] if materia._numeracao_prefetch else None
         if numeracao:
             dic_expediente_materia["des_numeracao"] = (
                     str(numeracao.numero_materia) + '/' + str(numeracao.ano_materia))
 
-        autoria = materia.autoria_set.all()
+        autoria = materia._autoria_prefetch
         dic_expediente_materia['num_autores'] = 'Autores' if len(
             autoria) > 1 else 'Autor'
         if autoria:
@@ -302,12 +305,7 @@ def get_sessao_plenaria(sessao, casa, user):
         else:
             dic_expediente_materia["nom_autor"] = 'Desconhecido'
 
-        rv = expediente_materia.registrovotacao_set.filter(
-            materia=expediente_materia.materia).first()
-        rp = expediente_materia.retiradapauta_set.filter(
-            materia=expediente_materia.materia).first()
-        rl = expediente_materia.registroleitura_set.filter(
-            materia=expediente_materia.materia).first()
+        rv, rp, rl = registros_da_materia(expediente_materia)
         if rv:
             resultado = rv.tipo_resultado_votacao.nome
             resultado_observacao = rv.observacao
@@ -331,30 +329,14 @@ def get_sessao_plenaria(sessao, casa, user):
         lst_expediente_materia.append(dic_expediente_materia)
 
     # Lista dos votos nominais das matérias do Expediente
-    lst_expediente_materia_vot_nom = []
-
-    materias_expediente_votacao_nominal = ExpedienteMateria.objects.filter(sessao_plenaria=sessao, tipo_votacao=2) \
-        .order_by('numero_ordem')
-
-    for mevn in materias_expediente_votacao_nominal:
-        votos_materia = []
-        titulo_materia = mevn.materia
-        registro = RegistroVotacao.objects.filter(expediente=mevn)
-
-        if registro:
-            for vp in VotoParlamentar.objects.filter(votacao__in=registro).order_by('parlamentar'):
-                votos_materia.append(vp)
-
-        lst_expediente_materia_vot_nom.append({
-            "titulo": titulo_materia,
-            "votos": votos_materia
-        })
+    lst_expediente_materia_vot_nom = get_votos_nominais(
+        sessao.id, ExpedienteMateria, 'expediente')
 
     # Lista dos oradores do Expediente
     lst_oradores_expediente = []
-    for orador_expediente in OradorExpediente.objects.filter(sessao_plenaria=sessao).order_by('numero_ordem'):
-        parlamentar = Parlamentar.objects.get(
-            id=orador_expediente.parlamentar.id)
+    for orador_expediente in OradorExpediente.objects.select_related(
+            'parlamentar').filter(sessao_plenaria=sessao).order_by('numero_ordem'):
+        parlamentar = orador_expediente.parlamentar
         lst_oradores_expediente.append({
             "num_ordem": orador_expediente.numero_ordem,
             "nom_parlamentar": parlamentar.nome_parlamentar,
@@ -374,7 +356,8 @@ def get_sessao_plenaria(sessao, casa, user):
 
     # Lista das matérias da Ordem do Dia, incluindo o resultado das votacoes
     lst_votacao = []
-    for votacao in OrdemDia.objects.filter(sessao_plenaria=sessao):
+    for votacao in prefetch_materias_sessao(
+            OrdemDia.objects.filter(sessao_plenaria=sessao)):
         # seleciona os detalhes de uma matéria
         materia = votacao.materia
         dic_votacao = {
@@ -388,14 +371,14 @@ def get_sessao_plenaria(sessao, casa, user):
             "des_numeracao": ' '
         }
 
-        numeracao = materia.numeracao_set.first()
+        numeracao = materia._numeracao_prefetch[0] if materia._numeracao_prefetch else None
         if numeracao:
             dic_votacao["des_numeracao"] = (
                     str(numeracao.numero_materia) + '/' + str(numeracao.ano_materia))
 
-        materia_em_tramitacao = materia.materiaemtramitacao_set.first()
+        materia_em_tramitacao = materia._met_prefetch[0] if materia._met_prefetch else None
         dic_votacao.update({
-            "des_turno": get_turno(materia, data_sessao)[0],
+            "des_turno": turno_na_sessao(materia, data_sessao),
             # https://github.com/interlegis/sapl/issues/1009
             "txt_ementa": html.unescape(materia.ementa),
             "materia_observacao": materia.observacao,
@@ -404,7 +387,7 @@ def get_sessao_plenaria(sessao, casa, user):
             "situacao": materia_em_tramitacao.tramitacao.status if materia_em_tramitacao else _("Não informada")
         })
 
-        autoria = materia.autoria_set.all()
+        autoria = materia._autoria_prefetch
         dic_votacao['num_autores'] = 'Autores' if len(autoria) > 1 else 'Autor'
         if autoria:
             for a in autoria:
@@ -414,12 +397,7 @@ def get_sessao_plenaria(sessao, casa, user):
         else:
             dic_votacao["nom_autor"] = 'Desconhecido'
 
-        rv = votacao.registrovotacao_set.filter(
-            materia=votacao.materia).first()
-        rp = votacao.retiradapauta_set.filter(
-            materia=votacao.materia).first()
-        rl = votacao.registroleitura_set.filter(
-            materia=votacao.materia).first()
+        rv, rp, rl = registros_da_materia(votacao)
         if rv:
             resultado = rv.tipo_resultado_votacao.nome
             resultado_observacao = rv.observacao
@@ -442,34 +420,16 @@ def get_sessao_plenaria(sessao, casa, user):
         lst_votacao.append(dic_votacao)
 
     # Lista dos votos nominais das matérias da Ordem do Dia
-    lst_votacao_vot_nom = []
-
-    materias_ordem_dia_votacao_nominal = OrdemDia.objects.filter(sessao_plenaria=sessao, tipo_votacao=2) \
-        .order_by('numero_ordem')
-
-    for modvn in materias_ordem_dia_votacao_nominal:
-        votos_materia_od = []
-        t_materia = modvn.materia
-        registro_od = RegistroVotacao.objects.filter(ordem=modvn)
-
-        if registro_od:
-            for vp_od in VotoParlamentar.objects.filter(votacao__in=registro_od).order_by('parlamentar'):
-                votos_materia_od.append(vp_od)
-
-        lst_votacao_vot_nom.append({
-            "titulo": t_materia,
-            "votos": votos_materia_od
-        })
+    lst_votacao_vot_nom = get_votos_nominais(sessao.id, OrdemDia, 'ordem')
 
     # Lista dos oradores da Ordem do Dia
     lst_oradores_ordemdia = []
 
-    oradores_ordem_dia = OradorOrdemDia.objects.filter(
-        sessao_plenaria=sessao).order_by('numero_ordem')
+    oradores_ordem_dia = OradorOrdemDia.objects.select_related(
+        'parlamentar').filter(sessao_plenaria=sessao).order_by('numero_ordem')
 
     for orador_ordemdia in oradores_ordem_dia:
-        parlamentar_orador = Parlamentar.objects.get(
-            id=orador_ordemdia.parlamentar.id)
+        parlamentar_orador = orador_ordemdia.parlamentar
 
         lst_oradores_ordemdia.append({
             "num_ordem": orador_ordemdia.numero_ordem,
@@ -546,32 +506,6 @@ def get_sessao_plenaria(sessao, casa, user):
             lst_ocorrencias,
             lst_consideracoes)
 
-
-def get_turno(materia, data_sessao=None):
-    """Turno e situação de uma matéria.
-
-    `data_sessao` corta as tramitações posteriores à sessão, como já fazem
-    `get_materias_expediente` / `get_materias_ordem_do_dia` em
-    sapl.sessao.views. Sem esse corte, o PDF do resumo exibia um turno
-    registrado depois da sessão que ele documenta.
-    """
-    descricao_turno = ''
-    descricao_tramitacao = ''
-    tramitacoes = materia.tramitacao_set.order_by(
-        '-data_tramitacao', '-id').all()
-    if data_sessao:
-        tramitacoes = tramitacoes.filter(data_tramitacao__lte=data_sessao)
-    tramitacoes_turno = tramitacoes.exclude(turno="")
-
-    if tramitacoes:
-        if tramitacoes_turno:
-            for t in Tramitacao.TURNO_CHOICES:
-                if t[0] == tramitacoes_turno.first().turno:
-                    descricao_turno = str(t[1])
-                    break
-        descricao_tramitacao = tramitacoes.first(
-        ).status.descricao if tramitacoes.first().status else 'Não informada'
-    return descricao_turno, descricao_tramitacao
 
 
 @permission_required('protocoloadm.detail_protocolo')
