@@ -9,26 +9,8 @@
 {% block base_content %}
 <div class="tm-pauta">
 
-  {# Seletor de pautas: evita ter que ir até "Pesquisar Pauta" para trocar de sessão #}
   <div class="tm-pauta-nav hidden-print">
-    <label for="tm-pauta-select" class="tm-pauta-nav__lbl">{% trans 'Pauta da sessão' %}</label>
-    <select id="tm-pauta-select" class="custom-select tm-pauta-nav__select">
-      {% for p in pautas_recentes %}
-        <option value="{% url 'sapl.sessao:pauta_sessao_detail' p.pk %}"{% if p.pk == object.pk %} selected{% endif %}>
-          {{ p }} — {{ p.data_inicio|date:"d/m/Y" }}
-        </option>
-      {% endfor %}
-    </select>
-    {% if pauta_anterior %}
-      <a class="btn btn-outline-primary" href="{% url 'sapl.sessao:pauta_sessao_detail' pauta_anterior.pk %}" title="{{ pauta_anterior }}">‹ {% trans 'Anterior' %}</a>
-    {% else %}
-      <span class="btn btn-outline-primary disabled">‹ {% trans 'Anterior' %}</span>
-    {% endif %}
-    {% if pauta_proxima %}
-      <a class="btn btn-outline-primary" href="{% url 'sapl.sessao:pauta_sessao_detail' pauta_proxima.pk %}" title="{{ pauta_proxima }}">{% trans 'Próxima' %} ›</a>
-    {% else %}
-      <span class="btn btn-outline-primary disabled">{% trans 'Próxima' %} ›</span>
-    {% endif %}
+    <span class="tm-pauta-nav__lbl">{% trans 'Procurando outra sessão?' %}</span>
     <a class="btn btn-primary" href="{% url 'sapl.sessao:pesquisar_pauta' %}">{% trans 'Buscar pautas' %}</a>
   </div>
 
@@ -109,14 +91,6 @@
       <section class="tm-pauta-sec" id="tm-pauta-ordem">
         <h2>{% trans 'Matérias da Ordem do Dia' %} <span>{{ materias_ordem|length }}</span></h2>
         {% if materias_ordem %}
-          {% if pauta_resumo %}
-            <div class="tm-pauta-filtros hidden-print" role="group" aria-label="{% trans 'Filtrar por situação' %}">
-              <button type="button" class="tm-pauta-f on" data-sit="">{% trans 'Todas' %} <b>{{ materias_ordem|length }}</b></button>
-              {% for r in pauta_resumo %}
-                <button type="button" class="tm-pauta-f tm-sit--{{ r.classe }}" data-sit="{{ r.classe }}">{{ r.rotulo }} <b>{{ r.total }}</b></button>
-              {% endfor %}
-            </div>
-          {% endif %}
           {% for m in materias_ordem %}
             {% include "sessao/pauta_sessao_item.html" %}
           {% endfor %}
@@ -129,21 +103,3 @@
   </div>
 </div>
 {% endblock base_content %}
-
-{% block extra_js %}
-<script type="text/javascript">
-  $(function () {
-    $('#tm-pauta-select').on('change', function () {
-      window.location.href = this.value;
-    });
-    $('.tm-pauta-f').on('click', function () {
-      var sit = $(this).data('sit');
-      $('.tm-pauta-f').removeClass('on');
-      $(this).addClass('on');
-      $('#tm-pauta-ordem .tm-pauta-it').each(function () {
-        $(this).toggle(!sit || $(this).data('sit') === sit);
-      });
-    });
-  });
-</script>
-{% endblock %}
