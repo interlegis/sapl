@@ -3,6 +3,8 @@
 {% load crispy_forms_tags %}
 
 {% block base_content %}
+{# Tema moderno: filtros e resultados do relatório em cartões (só apresentação). #}
+<div class="tm-rel">
   {% if not show_results %}
     <br>
     {% crispy filter.form %}
@@ -64,4 +66,5 @@
       <tr><td><h3 style="text-align: left;">Nenhuma matéria encontrada com esses parâmetros.</h3></td></tr><br><br>
     {% endif %}
   {% endif %}
+</div>
 {% endblock base_content %}
