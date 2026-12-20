@@ -13,7 +13,8 @@ def user():
 
 def test_login_aparece_na_barra_para_usuario_nao_logado(client):
     response = client.get('/')
-    assert '<a class="nav-link" href="/login/"><img src="/static/sapl/frontend/img/user.png"></a>' in str(
+    # Tema moderno: o ícone de usuário virou o botão "Entrar".
+    assert '<a class="nav-link tm-btn-entrar" href="/login/">Entrar</a>' in str(
         response.content)
 
 
