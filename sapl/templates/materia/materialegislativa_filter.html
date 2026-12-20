@@ -38,7 +38,7 @@
     {% endif %}
 
     {% if show_results %}
-      <table class="table table-striped table-bordered">
+      <table class="table tm-mat-table">
         <thead class="thead-default">
           <tr><td><h3>{% trans "Resultados" %}</h3></td></tr>
         </thead>
@@ -54,71 +54,67 @@
           {% endif %}
 
           {% for m in page_obj %}
-            <tr>
+            <tr class="tm-mat-row">
               <td>
-                <strong><a href="{% url 'sapl.materia:materialegislativa_detail' m.id %}">{{m.tipo.sigla}} {{m.numero}}/{{m.ano}} - {{m.tipo}}</strong></a>
-                <a href="{% url 'sapl.relatorios:etiqueta_materia_legislativa' m.pk %}"><img src="{% webpack_static 'img/etiqueta.png' %}" alt="Etiqueta Individual"></a>
-                </br>
-                <strong>Ementa:</strong>&nbsp;{{ m.ementa|dont_break_out }}
-                </br>
-                {% if m.data_apresentacao %}
-                   <strong>Apresentação: </strong>{{ m.data_apresentacao }}
-                   </br>
-                {% endif %}
-                {% if m.data_fim_prazo %}
-                   <strong>Data Fim Prazo (Matéria): </strong>{{ m.data_fim_prazo|default_if_none:"" }}
-                   </br>
-                {% endif %}
-                {% if m.numeracao_set.first %}
-                   <strong>Processo: </strong>{{ m.numeracao_set.first.numero_materia }} / {{ m.numeracao_set.first.ano_materia }}
-                   </br>
-                {% endif %}
-                {% if m.numero_protocolo %}
-                    <strong>Protocolo: </strong>{{m.numero_protocolo}}/{{m.ano}}, <strong>Data Protocolo: </strong>
-                    {{ m.data_entrada_protocolo|localtime|date:"d/m/Y"|default_if_none:"Não informado" }} -
-                    <strong>Horário:</strong> {{ m.data_entrada_protocolo|localtime|date:"G:i:s" }}
-                   </br>
-                {% endif %}
-                {% if m.autoria_set.all %}
-                  <strong>Autor:</strong>
-                  {% for a in m.autoria_set.all %}
-                    {% if not forloop.first %}
-                         </br> {{a.autor}}
-                    {% else %}
-                         &nbsp;{{a.autor}}
+              <article class="tm-mat">
+                <header class="tm-mat__top">
+                  <a class="tm-mat__id" href="{% url 'sapl.materia:materialegislativa_detail' m.id %}">{{m.tipo.sigla}} {{m.numero}}/{{m.ano}}</a>
+                  <a class="tm-mat__tipo" href="{% url 'sapl.materia:materialegislativa_detail' m.id %}">{{m.tipo}}</a>
+                  {% if not tipo_listagem or tipo_listagem == '1' %}{% if m.tramitacao_set.first.status %}<span class="tm-mat__status">{{m.tramitacao_set.first.status}}</span>{% endif %}{% endif %}
+                  <a class="tm-mat__etiqueta" href="{% url 'sapl.relatorios:etiqueta_materia_legislativa' m.pk %}" title="Etiqueta Individual"><img src="{% webpack_static 'img/etiqueta.png' %}" alt="Etiqueta Individual"></a>
+                </header>
+
+                <p class="tm-mat__ementa">{{ m.ementa|dont_break_out }}</p>
+
+                <dl class="tm-mat__grid">
+                  {% if m.autoria_set.all %}
+                    <div><dt>{% if m.autoria_set.all|length > 1 %}Autores{% else %}Autor{% endif %}</dt><dd>{% for a in m.autoria_set.all %}{{a.autor}}{% if not forloop.last %}, {% endif %}{% endfor %}</dd></div>
+                  {% endif %}
+                  {% if m.data_apresentacao %}
+                    <div><dt>Apresentação</dt><dd>{{ m.data_apresentacao|date:"d/m/Y" }}</dd></div>
+                  {% endif %}
+                  {% if m.numero_protocolo %}
+                    <div><dt>Protocolo</dt><dd>{{m.numero_protocolo}}/{{m.ano}} · {{ m.data_entrada_protocolo|localtime|date:"d/m/Y"|default_if_none:"Não informado" }} {{ m.data_entrada_protocolo|localtime|date:"G:i:s" }}</dd></div>
+                  {% endif %}
+                  {% if m.numeracao_set.first %}
+                    <div><dt>Processo</dt><dd>{{ m.numeracao_set.first.numero_materia }} / {{ m.numeracao_set.first.ano_materia }}</dd></div>
+                  {% endif %}
+                  {% if m.data_fim_prazo %}
+                    <div><dt>Fim do prazo (matéria)</dt><dd>{{ m.data_fim_prazo|date:"d/m/Y" }}</dd></div>
+                  {% endif %}
+                  {% if not tipo_listagem or tipo_listagem == '1' %}
+                    {% if m.tramitacao_set.first.unidade_tramitacao_destino %}
+                      <div><dt>Localização atual</dt><dd>{{m.tramitacao_set.first.unidade_tramitacao_destino}}</dd></div>
                     {% endif %}
-                  {% endfor %}
-                  </br>
-                {% endif %}
+                    {% if m.tramitacao_set.first.data_fim_prazo %}
+                      <div><dt>Fim do prazo (tramitação)</dt><dd>{{m.tramitacao_set.first.data_fim_prazo|date:"d/m/Y"}}</dd></div>
+                    {% endif %}
+                    {% if m|resultado_votacao %}
+                      <div><dt>Resultado</dt><dd>{{m|resultado_votacao}}</dd></div>
+                    {% endif %}
+                    {% if m.tramitacao_set.first.data_tramitacao %}
+                      <div><dt>Última tramitação</dt><dd>{{m.tramitacao_set.first.data_tramitacao|date:"d/m/Y"}}</dd></div>
+                      {% if m.tramitacao_set.first.texto %}
+                        <div class="tm-mat__wide"><dt>Última ação</dt><dd>{{m.tramitacao_set.first.texto}}</dd></div>
+                      {% endif %}
+                    {% endif %}
+                    {% if m.relatoria_set.all %}
+                      <div class="tm-mat__wide"><dt>Relatorias</dt><dd>{% for r in m.relatoria_set.all %}{{r.parlamentar}} ({{r.comissao}}){% if not forloop.last %} · {% endif %}{% endfor %}</dd></div>
+                    {% endif %}
+                  {% endif %}
+                </dl>
 
                 {% if not tipo_listagem or tipo_listagem == '1' %}
-                  {% for r in m.relatoria_set.all %}
-                    {% if forloop.first %}<strong>Relatorias:</strong>&nbsp;{% endif %}
-                    {{r.parlamentar}} ({{r.comissao}})
-                    {% if forloop.last %}</br>{% else %} || {% endif %}
-                  {% endfor %}
-                  {% if m.tramitacao_set.first.unidade_tramitacao_destino %}
-                  <strong>Localização Atual:</strong> &nbsp;{{m.tramitacao_set.first.unidade_tramitacao_destino}}</br>
-                  {% endif %}
-                  {% if m.tramitacao_set.first.status %}
-                    <strong>Status:</strong> &nbsp;{{m.tramitacao_set.first.status}}</br>
-                    <strong>Data Fim Prazo (Tramitação):</strong>&nbsp;{{m.tramitacao_set.first.data_fim_prazo|default_if_none:""}}</br>
-                  {% endif %}
-                  {% if m|resultado_votacao %}
-                    <strong>Resultado:</strong> &nbsp;{{m|resultado_votacao}}</br>
-                  {% endif %}
                   {% if m.registrovotacao_set.exists %}
-                    <div class="row">
-                     <div class="col-md-auto">
-                      <strong>Data Votação:</strong>
-                     </div>
-                     <div class="col">
+                    <div class="tm-mat__sec">
+                     <h4>Votações</h4>
+                     <div>
                       {% for rv in m.registrovotacao_set.all %}
                           {% if rv.ordem %}
-                            <a href="{% url 'sapl.sessao:ordemdia_list' rv.ordem.sessao_plenaria_id %}">{{ rv.ordem.sessao_plenaria.data_inicio }}</a>
+                            <div class="tm-vot"><a class="tm-vot__data" href="{% url 'sapl.sessao:ordemdia_list' rv.ordem.sessao_plenaria_id %}">{{ rv.ordem.sessao_plenaria.data_inicio|date:"d/m/Y" }}</a>
                             {% if rv.ordem.tipo_votacao == 2 %}
-                              - <a id="link_votacao_nominal_{{ rv.id }}" class="link_votacao_nominal" href="#" onclick="votacaoNominal({{ rv.id }})">
-                                 Votação Nominal >>>
+                              <a id="link_votacao_nominal_{{ rv.id }}" class="link_votacao_nominal tm-vot__nominal" href="#" onclick="votacaoNominal({{ rv.id }})">
+                                 Votação nominal ▾
                                 </a>
                               <div id="div_{{ rv.id }}" style="display:none">
                                 <b>{{ rv.ordem.resultado }}</b><br />
@@ -129,11 +125,12 @@
                                 </ul>
                               </div>
                             {% endif %}
+                            </div>
                           {% elif rv.expediente %}
-                            <a href="{% url 'sapl.sessao:expedientemateria_list' rv.expediente.sessao_plenaria_id %}">{{ rv.expediente.sessao_plenaria.data_inicio }}</a>
+                            <div class="tm-vot"><a class="tm-vot__data" href="{% url 'sapl.sessao:expedientemateria_list' rv.expediente.sessao_plenaria_id %}">{{ rv.expediente.sessao_plenaria.data_inicio|date:"d/m/Y" }}</a>
                             {% if rv.expediente.tipo_votacao == 2 %}
-                              - <a id="link_votacao_nominal_{{ rv.id }}" class="link_votacao_nominal" href="#" onclick="votacaoNominal({{ rv.id }})">
-                                 Votação Nominal >>>
+                              <a id="link_votacao_nominal_{{ rv.id }}" class="link_votacao_nominal tm-vot__nominal" href="#" onclick="votacaoNominal({{ rv.id }})">
+                                 Votação nominal ▾
                                 </a>
                               <div id="div_{{ rv.id }}" style="display:none">
                                 <b>{{ rv.expediente.resultado }}</b><br />
@@ -144,91 +141,83 @@
                                 </ul>
                               </div>
                             {% endif %}
+                            </div>
                           {% endif %}
-                          </br>
                       {% endfor %}
                      </div>
                     </div>
                   {% endif %}
-                  {% if m.tramitacao_set.first.data_tramitacao %}
-                  <strong>Data da última Tramitação:</strong> &nbsp;{{m.tramitacao_set.first.data_tramitacao}}</br>
-                  {% if m.tramitacao_set.first.texto %}
-                  <strong>Última Ação:</strong> &nbsp; {{m.tramitacao_set.first.texto}}</br>
-                  {% endif %}
-                  {% endif %}
+
                   {% if m.anexo_de.exists %}
-                    {% for a in m.materia_anexada_set.all %}
-                    <strong>Matéria Anexadora: </strong>&nbsp;
-                    <a href="{% url 'sapl.materia:materialegislativa_detail' a.materia_principal.id %}">
-                        {{ a.materia_principal }}&nbsp;
-                    </a>
-                    <strong>Data Anexação:</strong> {{a.data_anexacao}}
-                    {% if a.materia_principal.autoria_set.all %}
-                    <strong>Autor(es):</strong>
-                            {% for ab in a.materia_principal.autoria_set.all %}
-                                {% if not forloop.first %}
-                                    ,&nbsp;{{ab.autor}}
-                                {% else %}
-                                     &nbsp;{{ab.autor}}
-                                {% endif %}
-                            {% endfor %}
-                        {% endif %}
-                    </br>
-                    {% endfor %}
+                    <div class="tm-mat__sec">
+                      <h4>Matérias anexadoras</h4>
+                      {% for a in m.materia_anexada_set.all %}
+                        <div class="tm-mat__anx">
+                          <a href="{% url 'sapl.materia:materialegislativa_detail' a.materia_principal.id %}">{{ a.materia_principal }}</a>
+                          <span>Anexada em {{a.data_anexacao|date:"d/m/Y"}}{% if a.materia_principal.autoria_set.all %} · {% for ab in a.materia_principal.autoria_set.all %}{{ab.autor}}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</span>
+                        </div>
+                      {% endfor %}
+                    </div>
                   {% endif %}
                   {% if m.anexadas.all.exists %}
-                    {% for anexada in m.materia_principal_set.all %}
-                    <strong>Matéria Anexada: </strong>&nbsp;
-                    <a href="{% url 'sapl.materia:materialegislativa_detail' anexada.materia_anexada.id %}">
-                        {{ anexada.materia_anexada }}&nbsp;
-                    </a>
-                    <strong>Data Anexação:</strong> {{anexada.data_anexacao}}
-                    {% if anexada.materia_anexada.autoria_set.exists %}
-                    <strong>Autor(es):</strong>
-                            {% for a in anexada.materia_anexada.autoria_set.all %}
-                                {% if not forloop.first %}
-                                    ,&nbsp;{{a.autor}}
-                                {% else %}
-                                     &nbsp;{{a.autor}}
-                                {% endif %}
-                            {% endfor %}
-                    {% endif %}
-                    </br>
-                    {% endfor %}
-                  {% endif %}
-                  {% if m.documentoacessorio_set.all.exists %}
-                      <strong>Documentos Acessórios:</strong>
-                      <a href="{% url 'sapl.materia:documentoacessorio_list' m.id %}">
-                          {{ m.documentoacessorio_set.all.count }}
-                      </a>
-                      </br>
-                  {% endif %}
-                  {% if m.texto_original %}<strong><a href="{{m.texto_original.url}}">Texto Original</a></strong></br>{% endif %}
-                  {% if m.texto_articulado.exists %}<strong><a href="{% url 'sapl.materia:materia_ta' m.id%}">Texto Articulado</a></strong></br>{% endif %}
-                  {% if m.normajuridica_set.exists %}
-                      {% for nr in m.normajuridica_set.all %}
-                        <strong>Norma Jurídica Vinculada: </strong>
-                        <a href="{% url 'sapl.norma:normajuridica_detail' nr.id %}">
-                          {{ nr }}
-                        </a>
-                        </br>
+                    <div class="tm-mat__sec">
+                      <h4>Matérias anexadas</h4>
+                      {% for anexada in m.materia_principal_set.all %}
+                        <div class="tm-mat__anx">
+                          <a href="{% url 'sapl.materia:materialegislativa_detail' anexada.materia_anexada.id %}">{{ anexada.materia_anexada }}</a>
+                          <span>Anexada em {{anexada.data_anexacao|date:"d/m/Y"}}{% if anexada.materia_anexada.autoria_set.exists %} · {% for a in anexada.materia_anexada.autoria_set.all %}{{a.autor}}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</span>
+                        </div>
                       {% endfor %}
+                    </div>
+                  {% endif %}
+                  {% if m.normajuridica_set.exists %}
+                    <div class="tm-mat__sec">
+                      <h4>Norma jurídica vinculada</h4>
+                      {% for nr in m.normajuridica_set.all %}
+                        <div class="tm-mat__anx"><a href="{% url 'sapl.norma:normajuridica_detail' nr.id %}">{{ nr }}</a></div>
+                      {% endfor %}
+                    </div>
                   {% endif %}
                   {% if m.audienciapublica_set.exists %}
-                    <strong>Audiência(s) Pública(s): </strong>
-                    {% for ap in m.audienciapublica_set.all %}
-                      <a href="{% url 'sapl.audiencia:audienciapublica_detail' ap.id %}">
-                          {{ ap.nome }}
+                    <div class="tm-mat__sec">
+                      <h4>Audiências públicas</h4>
+                      {% for ap in m.audienciapublica_set.all %}
+                        <div class="tm-mat__anx"><a href="{% url 'sapl.audiencia:audienciapublica_detail' ap.id %}">{{ ap.nome }}</a></div>
+                      {% endfor %}
+                    </div>
+                  {% endif %}
+
+                  <footer class="tm-mat__foot">
+                    {% if m.texto_original %}
+                      <a class="tm-doc tm-doc--original" href="{{m.texto_original.url}}" title="Texto original (PDF)">
+                        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg>
+                        Texto Original <small>PDF</small>
                       </a>
-                      {% if not forloop.last %},&nbsp;{% endif %}
-                    {% endfor %}
-                  {% endif %}
-                  <p></p>
-                  {% if m.em_tramitacao and mail_service_configured and google_recaptcha_configured %}
-                    <a href="{% url 'sapl.materia:acompanhar_materia' m.id %}">Acompanhar Matéria</a>
-                  {% endif %}
+                    {% endif %}
+                    {% if m.texto_articulado.exists %}
+                      <a class="tm-doc tm-doc--compilado" href="{% url 'sapl.materia:materia_ta' m.id%}">
+                        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5-9-5z"/><path d="m3 13 9 5 9-5"/></svg>
+                        Texto Articulado
+                      </a>
+                    {% endif %}
+                    {% if m.documentoacessorio_set.all.exists %}
+                      <a class="tm-acess" href="{% url 'sapl.materia:documentoacessorio_list' m.id %}">
+                        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21.4 11.6 12.2 20.8a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg>
+                        Documentos acessórios <b>{{ m.documentoacessorio_set.all.count }}</b>
+                      </a>
+                    {% endif %}
+                    {% if m.em_tramitacao and mail_service_configured and google_recaptcha_configured %}
+                      <a class="tm-mat__link" href="{% url 'sapl.materia:acompanhar_materia' m.id %}">Acompanhar matéria</a>
+                    {% endif %}
+                    <a class="tm-mat__mais" href="{% url 'sapl.materia:materialegislativa_detail' m.id %}">Ver detalhes →</a>
+                  </footer>
+                {% else %}
+                  <footer class="tm-mat__foot">
+                    <a class="tm-mat__mais" href="{% url 'sapl.materia:materialegislativa_detail' m.id %}">Ver detalhes →</a>
+                  </footer>
                 {% endif %}
-                </td>
+              </article>
+              </td>
             </tr>
           {% endfor %}
         {% else  %}
@@ -264,10 +253,10 @@
      $('#div_' + id).toggle();
 
      var id_link = "#link_votacao_nominal_" + id;
-     if ($(id_link).text().indexOf('>>>') > -1){
-       $(id_link).text($(id_link).text().replace('>>>', '<<<'))
+     if ($(id_link).text().indexOf('▾') > -1){
+       $(id_link).text($(id_link).text().replace('▾', '▴'))
      }else{
-       $(id_link).text($(id_link).text().replace('<<<', '>>>'))
+       $(id_link).text($(id_link).text().replace('▴', '▾'))
      }
   };
   </script>

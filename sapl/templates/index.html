@@ -1,196 +1,120 @@
 {% extends "base.html" %}
-{% load webpack_static from webpack_loader %}
+{% load i18n common_tags %}
 
 {% block title %}{% endblock title %}
 
-{% block base_content%}
-  <div class="container-home">
-    <div id="homeIndex">
-      <div class="homeBlock">
-        <div class="homeFront">
-          <div class="homeIcon">
-            <img src="{% webpack_static 'img/icon_mesa_diretora.png' %}" alt="Mesa Diretora">
-          </div>
-          <h2>Mesa Diretora</h2>
+{% block main_header %}{% endblock main_header %}
+
+{% block content_container %}
+  {% comment %}
+    Página inicial do tema moderno. Somente visual: todos os blocos são links
+    fixos para as telas que já existem; a página não faz consultas ao banco.
+  {% endcomment %}
+  <main id="content" class="content page__row tm-home">
+    <div class="container">
+      {% for message in messages %}
+        <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %} alert-dismissible" role="alert">
+          <button type="button" class="close" data-dismiss="alert" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+          {{ message|safe }}
         </div>
-        <div class="homeContent">
-          <div class="homeTitle">
-            <img src="{% webpack_static 'img/icon_mesa_diretora.png' %}">
-            <h2>Mesa Diretora</h2>
-          </div>
-          <p>
-            Órgão colegiado, composto de no mínimo três membros efetivos - Presidente e 1° e 2° Secretários - a
-            quem cabe a direção dos trabalhos legislativos. Os parlamentares integrantes da Mesa Diretora são
-            eleitos por seus pares na primeira reunião de instalação do período legislativo, para um mandato de
-            um
-            a dois anos.
-          </p>
+      {% endfor %}
+
+      <section class="tm-hero">
+        <span class="tm-eyebrow">{% trans 'Sistema de Apoio ao Processo Legislativo' %}</span>
+        <h1 class="tm-hero__title">{% trans 'Acompanhe o trabalho da' %} {{ nome|default:"Casa Legislativa" }}</h1>
+        <p class="tm-hero__sub">{% trans 'Consulte matérias, leis, sessões e atuações dos vereadores.' %}</p>
+        <div class="tm-hero__bt">
+          <a class="tm-bt tm-bt--gold" href="{% url 'sapl.sessao:pauta_sessao' %}">{% trans 'Pauta da Sessão' %}</a>
+          <a class="tm-bt" href="{% url 'sapl.sessao:pesquisar_sessao' %}">{% trans 'Sessões Plenárias' %}</a>
+          <a class="tm-bt" href="{% url 'sapl.relatorios:relatorios_list' %}">{% trans 'Relatórios' %}</a>
         </div>
-        <a href="{% url 'sapl.parlamentares:mesadiretora_list' %}"></a>
+      </section>
+
+      <div class="tm-aviso" role="note">
+        <span class="tm-aviso__i" aria-hidden="true">i</span>
+        <div>
+          <b>{% trans 'Como pesquisar no SAPL' %}</b>
+          <p>Cada área tem a sua própria pesquisa, com filtros completos. Para encontrar um projeto de lei, use <a href="{% url 'sapl.materia:pesquisar_materia' %}">Matérias Legislativas</a>; para uma lei já publicada, use <a href="{% url 'sapl.norma:norma_pesquisa' %}">Normas Jurídicas</a>; para pauta, ata ou votação, use <a href="{% url 'sapl.sessao:pesquisar_sessao' %}">Sessões Plenárias</a>.</p>
+        </div>
       </div>
 
-      <div class="homeBlock">
-        <div class="homeFront">
-          <div class="homeIcon">
-            <img src="{% webpack_static 'img/icon_comissoes.png' %}" alt="Comissões">
-          </div>
-          <h2>Comissões</h2>
+      <h2 class="tm-sec">{% trans 'Consulte por área' %} <small>{% trans 'cada uma com seus filtros' %}</small></h2>
+      <div class="tm-areas">
+        <div class="tm-area tm-area--purple">
+          <span class="tm-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span>
+          <h3>{% trans 'Parlamentares' %}</h3>
+          <p>Perfil, contatos e produção de cada vereador.</p>
+          <div class="tm-area__fl"><small>Filtros disponíveis</small><span>Legislatura</span><span>Nome</span><span>Partido</span><span>Titular / suplente</span></div>
+          <a class="tm-area__go" href="{% url 'sapl.parlamentares:parlamentar_list' %}">Ver parlamentares →</a>
         </div>
-        <div class="homeContent">
-          <div class="homeTitle">
-            <img src="{% webpack_static 'img/icon_comissoes.png' %}">
-            <h2>Comissões</h2>
-          </div>
-          <p>
-            Órgãos da Casa Legislativa, de natureza técnica especializada e que têm por objetivo prestar
-            melhores
-            esclarecimentos aos parlamentares para a tomada de decisões. Assim, as comissões elaboram estudos,
-            pareceres a respeito de determinados projetos de lei e investigação de irregularidades sobre fato
-            determinado.
-          </p>
+        <div class="tm-area tm-area--gold">
+          <span class="tm-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V10l7-5 7 5v11M9 21v-6h6v6"/></svg></span>
+          <h3>{% trans 'Mesa Diretora' %}</h3>
+          <p>Composição atual e histórico das legislaturas.</p>
+          <div class="tm-area__fl"><small>Filtros disponíveis</small><span>Legislatura</span><span>Sessão legislativa</span></div>
+          <a class="tm-area__go" href="{% url 'sapl.parlamentares:mesadiretora_list' %}">Ver Mesa Diretora →</a>
         </div>
-        <a href="{% url 'sapl.comissoes:comissao_list' %}"></a>
+        <div class="tm-area tm-area--green">
+          <span class="tm-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20a6 6 0 0 1 12 0M14 20a4.5 4.5 0 0 1 8 0"/></svg></span>
+          <h3>{% trans 'Comissões' %}</h3>
+          <p>Comissões permanentes, temporárias e pareceres.</p>
+          <div class="tm-area__fl"><small>Filtros disponíveis</small><span>Nome / sigla</span><span>Tipo</span><span>Situação (ativa ou não)</span></div>
+          <a class="tm-area__go" href="{% url 'sapl.comissoes:comissao_list' %}">Ver comissões →</a>
+        </div>
+        <div class="tm-area tm-area--purple">
+          <span class="tm-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/></svg></span>
+          <h3>{% trans 'Pautas das Sessões' %}</h3>
+          <p>Ordem do dia e expediente das sessões.</p>
+          <div class="tm-area__fl"><small>Filtros disponíveis</small><span>Última pauta</span><span>Data</span><span>Tipo de sessão</span></div>
+          <a class="tm-area__go" href="{% url 'sapl.sessao:pauta_sessao' %}">Ver pauta →</a>
+        </div>
+        <div class="tm-area">
+          <span class="tm-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg></span>
+          <h3>{% trans 'Sessões Plenárias' %}</h3>
+          <p>Atas, presenças, votações e vídeos das sessões.</p>
+          <div class="tm-area__fl"><small>Filtros disponíveis</small><span>Data</span><span>Tipo de sessão</span><span>Legislatura</span><span>Sessão legislativa</span></div>
+          <a class="tm-area__go" href="{% url 'sapl.sessao:pesquisar_sessao' %}">Pesquisar sessões →</a>
+        </div>
+        <div class="tm-area tm-area--gold">
+          <span class="tm-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg></span>
+          <h3>{% trans 'Matérias Legislativas' %}</h3>
+          <p>Projetos, requerimentos e sua tramitação.</p>
+          <div class="tm-area__fl"><small>Filtros disponíveis</small><span>Tipo e número</span><span>Ano</span><span>Autoria</span><span>Assunto / ementa</span><span>Situação</span></div>
+          <a class="tm-area__go" href="{% url 'sapl.materia:pesquisar_materia' %}">Pesquisar matérias →</a>
+        </div>
+        <div class="tm-area tm-area--green">
+          <span class="tm-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v18M5 7h14M7 7l-3 7a3 3 0 0 0 6 0zM17 7l-3 7a3 3 0 0 0 6 0z"/></svg></span>
+          <h3>{% trans 'Normas Jurídicas' %}</h3>
+          <p>Leis, decretos, resoluções e Lei Orgânica.</p>
+          <div class="tm-area__fl"><small>Filtros disponíveis</small><span>Tipo e número</span><span>Ano</span><span>Assunto</span><span>Data de publicação</span><span>Vigência</span></div>
+          <a class="tm-area__go" href="{% url 'sapl.norma:norma_pesquisa' %}">Pesquisar normas →</a>
+        </div>
+        <div class="tm-area tm-area--red">
+          <span class="tm-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20h16M7 16V10M12 16V5M17 16v-4"/></svg></span>
+          <h3>{% trans 'Relatórios' %}</h3>
+          <p>Estatísticas da produção legislativa.</p>
+          <div class="tm-area__fl"><small>Filtros disponíveis</small><span>Matérias</span><span>Sessões e reuniões</span><span>Normas</span><span>Documentos</span></div>
+          <a class="tm-area__go" href="{% url 'sapl.relatorios:relatorios_list' %}">Ver relatórios →</a>
+        </div>
       </div>
 
-      <div class="homeBlock">
-        <div class="homeFront">
-          <div class="homeIcon">
-            <img src="{% webpack_static 'img/icon_parlamentares.png' %}" alt="Parlamentares">
-          </div>
-          <h2>Parlamentares</h2>
-        </div>
-        <div class="homeContent">
-          <div class="homeTitle">
-            <img src="{% webpack_static 'img/icon_parlamentares.png' %}">
-            <h2>Parlamentares</h2>
-          </div>
-          <p>
-            O Poder Legislativo, exercido pelo sistema de representação, tem nos parlamentares a sua expressão
-            máxima. Devem transformar os anseios de seus representados em ações diretas, na forma de leis ou
-            buscando junto do Executivo obras e atos que beneficiem a sua comunidade. Possuem funções
-            legisladora,
-            administrativa, julgadora e de fiscalização sobre a conduta do Executivo.
-          </p>
-        </div>
-        <a href="{% url 'sapl.parlamentares:parlamentar_list' %}"></a>
+      <h2 class="tm-sec">{% trans 'Acesso rápido' %}</h2>
+      <div class="tm-quick">
+        <a href="{% url 'sapl.audiencia:audienciapublica_list' %}"><b>{% trans 'Audiências Públicas' %}</b><span>Audiências realizadas pela Câmara</span></a>
+        {% if 'documentos_administrativos'|get_config_attr != 'R' or perms.protocoloadm.list_documentoadministrativo %}
+          <a href="{% url 'sapl.protocoloadm:pesq_doc_adm' %}"><b>{% trans 'Documentos Administrativos' %}</b><span>Ofícios, protocolos e documentos</span></a>
+        {% endif %}
+        <a href="{% url 'sapl.sessao:pesquisar_pauta' %}"><b>{% trans 'Buscar pautas' %}</b><span>Pautas de sessões anteriores</span></a>
+        <a href="{% url 'sapl.relatorios:reuniao' %}"><b>{% trans 'Reuniões das Comissões' %}</b><span>Relatório de reuniões das comissões</span></a>
       </div>
 
-      <div class="homeBlock">
-        <div class="homeFront">
-          <div class="homeIcon">
-            <img src="{% webpack_static 'img/icon_pautas.png' %}" alt="Pautas das Sessões">
-          </div>
-          <h2>Pautas das Sessões</h2>
-        </div>
-        <div class="homeContent">
-          <div class="homeTitle">
-            <img src="{% webpack_static 'img/icon_pautas.png' %}">
-            <h2>Pautas das<br>Sessões</h2>
-          </div>
-          <p>
-            Utilizadas para se determinar quais matérias serão discutidas e votadas. A responsabilidade pela
-            elaboração das Pautas, que incluem Expediente e Ordem do Dia, é definida no Regimento Interno que,
-            em
-            geral, dá poderes ao Presidente da Casa Legislativa para a sua elaboração. Também, pode ficar a
-            cargo
-            de um colégio de líderes dos partidos políticos.
-          </p>
-        </div>
-        <a href="{% url 'sapl.sessao:pauta_sessao' %}"></a>
-      </div>
-
-      <div class="homeBlock">
-        <div class="homeFront">
-          <div class="homeIcon">
-            <img src="{% webpack_static 'img/icon_plenarias.png' %}" alt="Sessão Plenária">
-          </div>
-          <h2>Sessão Plenária</h2>
-        </div>
-        <div class="homeContent">
-          <div class="homeTitle">
-            <img src="{% webpack_static 'img/icon_plenarias.png' %}">
-            <h2>Sessão Plenária</h2>
-          </div>
-          <p>
-            Foro apropriado para a tomada de decisões sobre os projetos de lei e outras matérias legislativas
-            ou
-            administrativas, aprovadas ou rejeitadas em votação pelos parlamentares. É dirigida pela Mesa
-            Diretora
-            de acordo com o Regimento Interno da Casa. As decisões votadas em Plenário são soberanas e
-            prevalecem
-            sobre interesses ou vontades individuais.
-          </p>
-        </div>
-        <a href="{% url 'sapl.sessao:pesquisar_sessao' %}"></a>
-      </div>
-
-      <div class="homeBlock">
-        <div class="homeFront">
-          <div class="homeIcon">
-            <img src="{% webpack_static 'img/icon_materia_legislativa.png' %}" alt="Matérias Legislativas">
-          </div>
-          <h2>Matérias Legislativas</h2>
-        </div>
-        <div class="homeContent">
-          <div class="homeTitle">
-            <img src="{% webpack_static 'img/icon_materia_legislativa.png' %}">
-            <h2>Matérias<br>Legislativas</h2>
-          </div>
-          <p>
-            Têm início com o processo de criação de leis e a apresentação de projetos no Poder Legislativo. Na
-            apreciação de matérias, podem haver eventuais conflitos de interpretação ou de entendimento entre o
-            que
-            estabelece o Regimento Interno da Casa e a Lei Orgânica do Município. Nestes casos, prevalece a Lei
-            Orgânica.
-          </p>
-        </div>
-        <a href="{% url 'sapl.materia:pesquisar_materia' %}"></a>
-      </div>
-
-      <div class="homeBlock">
-        <div class="homeFront">
-          <div class="homeIcon">
-            <img src="{% webpack_static 'img/icon_normas_juridicas.png' %}" alt="Normas Jurídicas">
-          </div>
-          <h2>Normas Jurídicas</h2>
-        </div>
-        <div class="homeContent">
-          <div class="homeTitle">
-            <img src="{% webpack_static 'img/icon_normas_juridicas.png' %}">
-            <h2>Normas Jurídicas</h2>
-          </div>
-          <p>
-            Nos Municípios, referem-se às emendas à Lei Orgânica, às leis complementares, às leis ordinárias,
-            aos
-            decretos legislativos e às resoluções.
-          </p>
-        </div>
-        <a href="{% url 'sapl.norma:norma_pesquisa'%}"></a>
-      </div>
-
-      <div class="homeBlock">
-        <div class="homeFront">
-          <div class="homeIcon">
-            <img src="{% webpack_static 'img/icon_relatorios.png' %}" alt="Relatórios">
-          </div>
-          <h2>Relatórios</h2>
-        </div>
-        <div class="homeContent">
-          <div class="homeTitle">
-            <img src="{% webpack_static 'img/icon_relatorios.png' %}">
-            <h2>Relatórios</h2>
-          </div>
-          <p>
-            Contém informações estatísticas sobre a produção legislativa dos parlamentares e da Casa, dispostas
-            e
-            agrupadas de diferentes formas de acordo com parâmetros fornecidos.
-          </p>
-        </div>
-        <a href="/sistema/relatorios/"></a>
+      <div class="tm-ext">
+        <a href="https://www.lexml.gov.br/" target="_blank" rel="noopener"><b>Busca no LexML</b> · pesquisa em normas de todo o país (link externo)</a>
+        <a href="{% url 'sapl.api:swagger_ui_schema_api' %}"><b>Dados abertos</b> · API pública do SAPL para desenvolvedores</a>
       </div>
     </div>
-  </div>
-{% endblock %}
+  </main>
+{% endblock content_container %}
 
 {% block extra_js %}
   <script>

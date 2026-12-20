@@ -1,0 +1,34 @@
+{% extends "crud/list.html" %}
+{% load i18n %}
+
+{% block container_table_list %}
+  {% if not object_list %}
+    <p>{{ NO_ENTRIES_MSG }}</p>
+  {% else %}
+    <div class="result-count">{% blocktrans with verbose_name_plural=view.verbose_name_plural %}Total de {{ verbose_name_plural }}: <strong>{{count}}</strong>{% endblocktrans %}</div>
+    <div class="tm-com-grid">
+      {% for comissao in object_list %}
+        <article class="tm-com tm-com--{% if comissao.tipo.natureza == 'T' %}temporaria{% else %}permanente{% endif %}{% if not comissao.ativa %} tm-com--inativa{% endif %}">
+          <header class="tm-com__top">
+            <span class="tm-com__sigla">{{ comissao.sigla }}</span>
+            <span class="tm-com__tipo">{{ comissao.tipo }}</span>
+            {% if comissao.ativa %}
+              <span class="tm-com__status">{% trans 'Ativa' %}</span>
+            {% else %}
+              <span class="tm-com__status tm-com__status--inativa">{% trans 'Inativa' %}</span>
+            {% endif %}
+          </header>
+          <a class="tm-com__nome" href="{% url 'sapl.comissoes:comissao_detail' comissao.pk %}">{{ comissao.nome }}</a>
+          <div class="tm-com__datas">
+            {% if comissao.data_criacao %}<span>{% trans 'Criada em' %} {{ comissao.data_criacao|date:"d/m/Y" }}</span>{% endif %}
+            {% if comissao.data_extincao %}<span>{% trans 'Extinção em' %} {{ comissao.data_extincao|date:"d/m/Y" }}</span>{% endif %}
+          </div>
+          <footer class="tm-com__foot">
+            <a href="{% url 'sapl.comissoes:comissao_detail' comissao.pk %}">{% trans 'Detalhes' %}</a>
+            <a class="tm-com__composicao" href="{% url 'sapl.comissoes:composicao_list' comissao.pk %}">{% trans 'Ver composição' %} →</a>
+          </footer>
+        </article>
+      {% endfor %}
+    </div>
+  {% endif %}
+{% endblock container_table_list %}

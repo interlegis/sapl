@@ -4,6 +4,8 @@
 
 {% load cropping%}
 
+{% block title %}{% endblock %}
+
 {% block base_content %}
 
   <div class="clearfix">
@@ -12,59 +14,43 @@
   </div>
 
   {% block detail_content %}
-  <p class="legend"></p>
-
-  <div class="row">
-    {% if parlamentar.fotografia %}
-      <div class="col-sm-4">
-        <div id="div_fotografia w-100" class="form-group">
-          <img class="img-fluid img-thumbnail" src="{% cropped_thumbnail object "cropping" scale=2%}">
-        </div>
+  {# Tema moderno: os mesmos campos de antes, em faixa de destaque e cartões. #}
+  <section class="tm-perfil">
+    <span class="tm-perfil__foto">
+      {% if parlamentar.fotografia %}
+        <img src="{% cropped_thumbnail object "cropping" scale=2%}" alt="{{ object.nome_parlamentar }}">
+      {% else %}
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a5 5 0 0 1 0 10a5 5 0 0 1 0-10M4 21a8 8 0 0 1 16 0"/></svg>
+      {% endif %}
+    </span>
+    <div class="tm-perfil__tx">
+      <div class="tm-perfil__tags">
+        <span class="tm-perfil__tag tm-perfil__tag--gold">{{ object.sigla_partido_filiacao_atual|default_if_none:"Sem partido" }}</span>
+        {% if object.ativo %}<span class="tm-perfil__tag tm-perfil__tag--ok">{% trans 'Ativo' %}</span>{% else %}<span class="tm-perfil__tag">{% trans 'Inativo' %}</span>{% endif %}
       </div>
-    {% endif %}
-    <div class="col-sm-8">
-      <div class="col-sm-8">
-        <div id="div_nome" class="form-group">
-          <p><b>Nome Completo: </b> &nbsp {{object.nome_completo}}</p>
-        </div>
-      </div>
-
-      <div class="col-sm-8">
-        <div id="div_data_nascimento" class="form-group">
-          <p><b>Partido: </b> &nbsp {{object.sigla_partido_filiacao_atual|default_if_none:"Não informado"}}</p>
-        </div>
-      </div>
-
-      <div class="col-sm-8">
-        <div id="div_data_nascimento" class="form-group">
-          <p><b>Telefone: </b> &nbsp {{object.telefone|default_if_none:"Não informado"}}</p>
-        </div>
-      </div>
-
-      <div class="col-sm-8">
-        <div id="div_data_nascimento" class="form-group">
-          <p><b>E-mail: </b> &nbsp {{object.email|default_if_none:"Não informado"}}</p>
-        </div>
-      </div>
-
-      <div class="col-sm-8">
-        <div id="div_data_nascimento" class="form-group">
-          <p><b>Homepage: </b> &nbsp {{object.endereco_web|default_if_none:"Não informado"}}</p>
-        </div>
-      </div>
-
-      <div class="col-sm-8">
-        <div id="div_data_nascimento" class="form-group">
-          <p><b>Número do Gabinete: </b> &nbsp {{object.numero_gab_parlamentar|default_if_none:"Não informado"}}</p>
-        </div>
-      </div>
-
-      <div class="col-sm-8">
-        <div id="div_biografia" class="form-group">
-          <p><b>Biografia: </b> &nbsp {{object.biografia|sanitize}}</p>
-        </div>
-      </div>
+      <h1>{{ object.nome_parlamentar }}</h1>
+      <p>{{ object.nome_completo }}</p>
     </div>
+  </section>
+
+  <div class="tm-perfil__grid">
+    <section class="tm-ficha">
+      <h2 class="tm-ficha__t">{% trans 'Biografia' %}</h2>
+      {% if object.biografia %}
+        <div class="tm-perfil__bio">{{ object.biografia|sanitize }}</div>
+      {% else %}
+        <p class="tm-ficha__vazio">{% trans 'Não informada.' %}</p>
+      {% endif %}
+    </section>
+    <section class="tm-ficha">
+      <h2 class="tm-ficha__t">{% trans 'Contato' %}</h2>
+      <dl class="tm-dl">
+        <div><dt>{% trans 'Telefone' %}</dt><dd>{{ object.telefone|default_if_none:"Não informado"|default:"Não informado" }}</dd></div>
+        <div><dt>{% trans 'E-mail' %}</dt><dd>{% if object.email %}<a href="mailto:{{ object.email }}">{{ object.email }}</a>{% else %}Não informado{% endif %}</dd></div>
+        <div><dt>{% trans 'Homepage' %}</dt><dd>{% if object.endereco_web %}<a href="{{ object.endereco_web }}" target="_blank" rel="noopener">{{ object.endereco_web }}</a>{% else %}Não informado{% endif %}</dd></div>
+        <div><dt>{% trans 'Número do Gabinete' %}</dt><dd>{{ object.numero_gab_parlamentar|default_if_none:"Não informado"|default:"Não informado" }}</dd></div>
+      </dl>
+    </section>
   </div>
 
   {% endblock detail_content %}

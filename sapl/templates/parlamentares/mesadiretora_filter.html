@@ -45,36 +45,54 @@
             {% else %}
               <div class="lista-parlamentares tab-pane fade" id="tab-mesa-{{ md.id }}" role="tabpanel" aria-labelledby="tab-mesa-{{ md.id }}-tab">
             {% endif %}
-                <i class="text-muted p-2 d-inline-block">(De {{md.data_inicio }} a {{ md.data_fim }})</i>
+                <i class="text-muted p-2 d-inline-block tm-mesa-periodo">(De {{md.data_inicio }} a {{ md.data_fim }})</i>
                 <a href="{% url 'sapl.parlamentares:mesadiretora_list' %}?mesa={{ md.id }}" class="btn btn-sm btn-link float-right mb-2">
                   <i class="fas fa-external-link-alt"></i>
                 </a>
-                <table class="table table-striped table-hover table-link-ordering m-0 p-0">
-                  <thead>
-                    <tr>
-                      <th>Nome do Parlamentar</th>
-                      <th>Partido</th>
-                      <th>Cargo</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {% for composicao in md.composicaomesa_set.all %}
-                      <tr>
-                        <td>
-                          <div class="d-flex align-items-center">
-                            {% if composicao.parlamentar.fotografia %}
-                              <img class="img-fluid img-thumbnail" src="{% cropped_thumbnail composicao.parlamentar "cropping"%}">
-                            {% endif %}
-                            <a class="pl-2" href="{% url 'sapl.parlamentares:parlamentar_detail' composicao.parlamentar.pk %}">
-                            {{composicao.parlamentar.nome_parlamentar}}</a>
-                          </div>
-                        </td>
-                        <td>{{composicao.sigla_partido_na_epoca}}</td>
-                        <td>{{composicao.cargo}}</td>
-                      </tr>
-                    {% endfor %}
-                  </tbody>
-                </table>
+                {# Destaque para a Presidência; os demais cargos em cartões. #}
+                {# 'with' guarda a lista para as duas voltas usarem a mesma consulta. #}
+                {% with composicoes=md.composicaomesa_set.all %}
+                {% for composicao in composicoes %}
+                  {% if composicao.cargo.descricao|lower|slice:":10" == "presidente" %}
+                    <div class="tm-mesa-destaque">
+                      <span class="tm-avatar tm-avatar--xl">
+                        {% if composicao.parlamentar.fotografia %}
+                          <img src="{% cropped_thumbnail composicao.parlamentar "cropping" %}" alt="{{ composicao.parlamentar.nome_parlamentar }}">
+                        {% else %}
+                          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a5 5 0 0 1 0 10a5 5 0 0 1 0-10M4 21a8 8 0 0 1 16 0"/></svg>
+                        {% endif %}
+                      </span>
+                      <div>
+                        <span class="tm-cargo tm-cargo--destaque">{{ composicao.cargo }}</span>
+                        <a class="tm-mesa-destaque__nome" href="{% url 'sapl.parlamentares:parlamentar_detail' composicao.parlamentar.pk %}">{{ composicao.parlamentar.nome_parlamentar }}</a>
+                        {% if composicao.sigla_partido_na_epoca %}<span class="tm-partido tm-partido--claro">{{ composicao.sigla_partido_na_epoca }}</span>{% endif %}
+                        <div><a class="tm-mesa-destaque__perfil" href="{% url 'sapl.parlamentares:parlamentar_detail' composicao.parlamentar.pk %}">Ver perfil e produção legislativa →</a></div>
+                      </div>
+                    </div>
+                  {% endif %}
+                {% empty %}
+                  <p class="text-muted">{% trans 'Composição não cadastrada.' %}</p>
+                {% endfor %}
+                <div class="tm-mesa-grid">
+                  {% for composicao in composicoes %}
+                    {% if composicao.cargo.descricao|lower|slice:":10" != "presidente" %}
+                      <a class="tm-pessoa" href="{% url 'sapl.parlamentares:parlamentar_detail' composicao.parlamentar.pk %}">
+                        <span class="tm-avatar tm-avatar--lg">
+                          {% if composicao.parlamentar.fotografia %}
+                            <img src="{% cropped_thumbnail composicao.parlamentar "cropping" %}" alt="{{ composicao.parlamentar.nome_parlamentar }}">
+                          {% else %}
+                            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a5 5 0 0 1 0 10a5 5 0 0 1 0-10M4 21a8 8 0 0 1 16 0"/></svg>
+                          {% endif %}
+                        </span>
+                        <span class="tm-cargo">{{ composicao.cargo }}</span>
+                        <b>{{ composicao.parlamentar.nome_parlamentar }}</b>
+                        {% if composicao.sigla_partido_na_epoca %}<span class="tm-partido">{{ composicao.sigla_partido_na_epoca }}</span>{% endif %}
+                        <span class="tm-pessoa__link">Ver perfil →</span>
+                      </a>
+                    {% endif %}
+                  {% endfor %}
+                </div>
+                {% endwith %}
               </div>
           {% endfor %}
         </div>

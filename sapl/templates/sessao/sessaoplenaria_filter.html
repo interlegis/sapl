@@ -32,41 +32,56 @@
   {% crispy filter.form %}
 
   {% if show_results %}
-    <p></p>
-    <table class="table table-striped table-hover">
-      <thead class="thead-default"><tr><td><h3>Resultados</h3></td></tr></thead>
+    <div class="tm-sess">
       {% if page_obj|length %}
-        {% if numero_res > 1 %}
-          <h3>Foram encontradas {{numero_res}} sessões.</h3></br>
-        {% elif numero_res == 1 %}
-          <h3>Foi encontrada {{numero_res}} sessão.</h3></br>
-        {% endif %}
+        <div class="tm-sess__res">
+          {% if numero_res > 1 %}
+            Foram encontradas <b>{{numero_res}} sessões</b>.
+          {% elif numero_res == 1 %}
+            Foi encontrada <b>{{numero_res}} sessão</b>.
+          {% endif %}
+        </div>
 
         {% for s in page_obj %}
-          <tr>
-            <td>
-              <strong><a href="{% url 'sapl.sessao:sessaoplenaria_detail' s.id %}">{{s}}</strong></a></br>
-              <strong>Abertura:</strong> {{s.data_inicio}}</br>
-              <strong>Legislatura:</strong> {{s.legislatura}}</br>
-              <strong>Sessão Legislativa:</strong> {{s.sessao_legislativa}}</br>
-              <strong>Tipo:</strong> {{s.tipo}}</br>
-              {% if s.upload_ata %}
-              <strong><a href="{{s.upload_ata.url}}">Ata da Sessão</strong></a></br>
+          {% ifchanged s.data_inicio|date:"m/Y" %}
+            <h2 class="tm-sess__mes">{{ s.data_inicio|date:"F \d\e Y" }}</h2>
+          {% endifchanged %}
+          <article class="tm-sess__it tm-tipo--{{ s.tipo.nome|slugify }}">
+            <div class="tm-sess__dt">
+              <b>{{ s.data_inicio|date:"d" }}</b>
+              <span>{{ s.data_inicio|date:"M" }}</span>
+              <i>{{ s.data_inicio|date:"D" }}</i>
+            </div>
+            <div class="tm-sess__inf">
+              <span class="tm-sess__tipo">{{ s.tipo }}</span>
+              <h3><a href="{% url 'sapl.sessao:sessaoplenaria_detail' s.id %}">{{ s }}</a></h3>
+              <div class="tm-sess__meta">
+                <strong>Abertura:</strong> {{ s.data_inicio|date:"d/m/Y" }}{% if s.hora_inicio %} · {{ s.hora_inicio }}{% endif %}
+                · <strong>Legislatura:</strong> {{ s.legislatura }}
+                · <strong>Sessão Legislativa:</strong> {{ s.sessao_legislativa }}
+              </div>
+            </div>
+            <div class="tm-sess__ac">
+              {% if s.publicar_pauta %}
+                <a class="tm-sess__b tm-sess__b--pri" href="{% url 'sapl.sessao:pauta_sessao_detail' s.id %}">Pauta</a>
               {% endif %}
               {% if s.upload_pauta %}
-              <strong><a href="{{s.upload_pauta.url}}">Pauta da Sessão</strong></a></br>
+                <a class="tm-sess__b tm-sess__b--doc" href="{{ s.upload_pauta.url }}">Pauta da Sessão</a>
+              {% endif %}
+              <a class="tm-sess__b" href="{% url 'sapl.sessao:resumo' s.id %}">Votações Nominais</a>
+              {% if s.upload_ata %}
+                <a class="tm-sess__b tm-sess__b--doc" href="{{ s.upload_ata.url }}">Ata da Sessão</a>
               {% endif %}
               {% if s.upload_anexo %}
-              <strong><a href="{{s.upload_anexo.url}}">Anexo da Sessão</strong></a></br>
+                <a class="tm-sess__b tm-sess__b--doc" href="{{ s.upload_anexo.url }}">Anexo da Sessão</a>
               {% endif %}
-              <strong><a href="{% url 'sapl.sessao:resumo' s.id %}">Votações Nominais</strong></a></br>
-            </td>
-          </tr>
+            </div>
+          </article>
         {% endfor %}
       {% else  %}
-        <tr><td><h3>Nenhuma Sessão Plenária encontrada com essas especificações</h3></tr>
+        <div class="tm-sess__vazio">Nenhuma Sessão Plenária encontrada com essas especificações</div>
       {% endif %}
-    </table>
+    </div>
     {% include "paginacao.html" %}
   {% endif %}
 {% endblock detail_content %}

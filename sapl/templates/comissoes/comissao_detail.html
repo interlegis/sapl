@@ -1,0 +1,75 @@
+{% extends "crud/detail.html" %}
+{% load i18n common_tags %}
+
+{% block title %}{% endblock %}
+
+{% block detail_content %}
+  {# Tema moderno: os mesmos campos da ficha da comissão, em faixa de destaque e cartões. #}
+  <section class="tm-faixa">
+    <div class="tm-faixa__tx">
+      <span class="tm-faixa__tag tm-faixa__tag--gold">{{ object.sigla }}</span>
+      <span class="tm-faixa__tag">{{ object.tipo }}</span>
+      <span class="tm-faixa__tag">{% if object.ativa %}{% trans 'Ativa' %}{% else %}{% trans 'Inativa' %}{% endif %}</span>
+      <h1>{{ object.nome }}</h1>
+    </div>
+    <dl class="tm-faixa__meta">
+      <div><dt>{% trans 'Criada em' %}</dt><dd>{{ object.data_criacao|date:"d/m/Y" }}</dd></div>
+      {% if object.agenda_reuniao %}<div><dt>{% trans 'Reuniões' %}</dt><dd>{{ object.agenda_reuniao }}</dd></div>{% endif %}
+      {% if object.local_reuniao %}<div><dt>{% trans 'Local' %}</dt><dd>{{ object.local_reuniao }}</dd></div>{% endif %}
+    </dl>
+  </section>
+
+  <div class="tm-perfil__grid">
+    <div>
+      <section class="tm-ficha">
+        <h2 class="tm-ficha__t">{% trans 'Dados Básicos' %}</h2>
+        <dl class="tm-dl">
+          <div><dt>{% trans 'Nome' %}</dt><dd>{{ object.nome }}</dd></div>
+          <div><dt>{% trans 'Sigla' %}</dt><dd>{{ object.sigla }}</dd></div>
+          <div><dt>{% trans 'Tipo' %}</dt><dd>{{ object.tipo }}</dd></div>
+          <div><dt>{% trans 'Comissão Ativa?' %}</dt><dd>{{ object.ativa|yesno:"Sim,Não" }}</dd></div>
+          <div><dt>{% trans 'Unidade Deliberativa' %}</dt><dd>{{ object.unidade_deliberativa|yesno:"Sim,Não" }}</dd></div>
+          <div><dt>{% trans 'Data de Criação' %}</dt><dd>{{ object.data_criacao|date:"d/m/Y" }}</dd></div>
+          <div><dt>{% trans 'Data de Extinção' %}</dt><dd>{{ object.data_extincao|date:"d/m/Y"|default:"—" }}</dd></div>
+        </dl>
+      </section>
+      {% if object.finalidade %}
+        <section class="tm-ficha tm-ficha--mt">
+          <h2 class="tm-ficha__t">{% trans 'Finalidade' %}</h2>
+          <p class="tm-perfil__bio">{{ object.finalidade|linebreaksbr }}</p>
+        </section>
+      {% endif %}
+      {% if object.apelido_temp or object.data_instalacao_temp or object.data_final_prevista_temp or object.data_prorrogada_temp or object.data_fim_comissao %}
+        <section class="tm-ficha tm-ficha--mt">
+          <h2 class="tm-ficha__t">{% trans 'Temporária' %}</h2>
+          <dl class="tm-dl">
+            {% if object.apelido_temp %}<div><dt>{% trans 'Apelido' %}</dt><dd>{{ object.apelido_temp }}</dd></div>{% endif %}
+            {% if object.data_instalacao_temp %}<div><dt>{% trans 'Data Instalação' %}</dt><dd>{{ object.data_instalacao_temp|date:"d/m/Y" }}</dd></div>{% endif %}
+            {% if object.data_final_prevista_temp %}<div><dt>{% trans 'Data Prevista Término' %}</dt><dd>{{ object.data_final_prevista_temp|date:"d/m/Y" }}</dd></div>{% endif %}
+            {% if object.data_prorrogada_temp %}<div><dt>{% trans 'Novo Prazo' %}</dt><dd>{{ object.data_prorrogada_temp|date:"d/m/Y" }}</dd></div>{% endif %}
+            {% if object.data_fim_comissao %}<div><dt>{% trans 'Data Término' %}</dt><dd>{{ object.data_fim_comissao|date:"d/m/Y" }}</dd></div>{% endif %}
+          </dl>
+        </section>
+      {% endif %}
+    </div>
+    <div>
+      <section class="tm-ficha">
+        <h2 class="tm-ficha__t">{% trans 'Onde e quando se reúne' %}</h2>
+        <dl class="tm-dl">
+          <div><dt>{% trans 'Local' %}</dt><dd>{{ object.local_reuniao|default:"Não informado" }}</dd></div>
+          <div><dt>{% trans 'Dia e horário' %}</dt><dd>{{ object.agenda_reuniao|default:"Não informado" }}</dd></div>
+          <div><dt>{% trans 'Telefone da sala' %}</dt><dd>{{ object.telefone_reuniao|default:"Não informado" }}</dd></div>
+        </dl>
+      </section>
+      <section class="tm-ficha tm-ficha--mt">
+        <h2 class="tm-ficha__t">{% trans 'Secretaria' %}</h2>
+        <dl class="tm-dl">
+          <div><dt>{% trans 'Secretário' %}</dt><dd>{{ object.secretario|default:"Não informado" }}</dd></div>
+          <div><dt>{% trans 'Endereço' %}</dt><dd>{{ object.endereco_secretaria|default:"Não informado" }}</dd></div>
+          <div><dt>{% trans 'Telefone' %}</dt><dd>{{ object.telefone_secretaria|default:"Não informado" }}</dd></div>
+          <div><dt>{% trans 'E-mail' %}</dt><dd>{% if object.email %}<a href="mailto:{{ object.email }}">{{ object.email }}</a>{% else %}Não informado{% endif %}</dd></div>
+        </dl>
+      </section>
+    </div>
+  </div>
+{% endblock detail_content %}

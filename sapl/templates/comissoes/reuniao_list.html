@@ -1,0 +1,28 @@
+{% extends "crud/list.html" %}
+{% load i18n common_tags %}
+
+{% block container_table_list %}
+  {# Tema moderno: as mesmas colunas (data, nome, tema, pauta e ata), em cartões agrupados por mês. #}
+  {% if not rows %}
+    <p>{{ NO_ENTRIES_MSG }}</p>
+  {% else %}
+    <div class="result-count">{% blocktrans with verbose_name_plural=view.verbose_name_plural %}Total de {{ verbose_name_plural }}: <strong>{{count}}</strong>{% endblocktrans %}</div>
+    <div class="tm-lista">
+      {% for r in object_list %}
+        {% ifchanged r.data|date:"F Y" %}<h3 class="tm-lista__mes">{{ r.data|date:"F \d\e Y" }}</h3>{% endifchanged %}
+        <article class="tm-item">
+          <span class="tm-item__dt"><b>{{ r.data|date:"d" }}</b><span>{{ r.data|date:"M" }}</span></span>
+          <div class="tm-item__tx">
+            <h3><a href="{% url 'sapl.comissoes:reuniao_detail' r.pk %}">{% trans 'Reunião' %} {{ r.nome }}</a></h3>
+            {% if r.tema %}<div class="tm-item__meta"><span class="tm-pill">{{ r.tema }}</span></div>{% endif %}
+          </div>
+          <div class="tm-item__ac">
+            {% if r.upload_pauta %}<a class="tm-item__bt" href="{{ r.upload_pauta.url }}">{% trans 'Pauta' %}</a>{% endif %}
+            {% if r.upload_ata %}<a class="tm-item__bt" href="{{ r.upload_ata.url }}">{% trans 'Ata' %}</a>{% endif %}
+            <a class="tm-item__bt" href="{% url 'sapl.comissoes:reuniao_detail' r.pk %}">{% trans 'Detalhes' %} →</a>
+          </div>
+        </article>
+      {% endfor %}
+    </div>
+  {% endif %}
+{% endblock container_table_list %}

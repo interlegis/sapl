@@ -1,0 +1,20 @@
+{% load common_tags %}
+<article class="tm-pauta-it">
+  <div class="tm-pauta-it__num">{{ m.numero }}</div>
+  <div class="tm-pauta-it__bd">
+    <div class="tm-pauta-it__l1">
+      <a href="{% url 'sapl.materia:materialegislativa_detail' m.id %}" target="_blank">{{ m.titulo }}</a>
+      {% if m.turno %}<span class="tm-pauta-turno">Turno {{ m.turno }}</span>{% endif %}
+    </div>
+    <div class="tm-pauta-muted">
+      {% if m.processo and m.processo != '-' %}<b>Processo:</b> {{ m.processo }} · {% endif %}
+      <b>Autor{{ m.autor|length|pluralize:"es" }}:</b> {{ m.autor|join:', ' }}
+    </div>
+    <p>{{ m.ementa|dont_break_out }}</p>
+    {% if m.observacao %}<div class="tm-pauta-obs">Obs.: {{ m.observacao }}</div>{% endif %}
+  </div>
+  <div class="tm-pauta-it__st">
+    <span class="tm-pauta-sit">{{ m.situacao|linebreaksbr }}</span>
+    <a href="{% url 'sapl.materia:materialegislativa_detail' m.id %}" target="_blank">Ver matéria →</a>
+  </div>
+</article>

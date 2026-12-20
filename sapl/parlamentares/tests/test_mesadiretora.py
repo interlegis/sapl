@@ -919,7 +919,9 @@ def test_mesadiretora_list_publica_sem_id_repetido(client):
     html = client.get(reverse('sapl.parlamentares:mesadiretora_list'),
                       {'mesa': mesa.pk}).content.decode()
     assert 'id="d-flex"' not in html
-    assert html.count('class="d-flex align-items-center"') == 2
+    # Tema moderno: um cartão (ou o destaque da Presidência) por composição.
+    assert (html.count('class="tm-pessoa"') +
+            html.count('class="tm-mesa-destaque"')) == 2
 
 
 @pytest.mark.django_db(transaction=False)
@@ -1491,9 +1493,13 @@ def test_mesadiretora_list_publica_mostra_o_partido_da_epoca(
 
     def partidos(mesa):
         import re
-        painel = re.search(r'id="tab-mesa-{}" role="tabpanel".*?</table>'
+        # Tema moderno: cada painel vai até o próximo painel de mesa (ou o
+        # fim da página) e o partido aparece no selo "tm-partido".
+        painel = re.search(r'id="tab-mesa-{}" role="tabpanel"'
+                           r'.*?(?=role="tabpanel"|</main>)'
                            .format(mesa.pk), html, re.S).group(0)
-        return re.findall(r'<td>(P[AB]|Sem Partido)</td>', painel)
+        return re.findall(
+            r'class="tm-partido[^"]*">(P[AB]|Sem Partido)</span>', painel)
 
     assert partidos(antiga) == ['PA']
     assert partidos(recente) == ['PB']
