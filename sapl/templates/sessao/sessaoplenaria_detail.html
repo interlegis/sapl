@@ -1,0 +1,74 @@
+{% extends "crud/detail.html" %}
+{% load i18n common_tags %}
+
+{% block title %}{% endblock %}
+
+{% block detail_content %}
+  {# Tema moderno: os mesmos campos da ficha da sessão, em faixa de destaque e cartões. #}
+  {% include "sessao/sessao_faixa.html" with sessao=object %}
+
+  <div class="tm-perfil__grid">
+    <div>
+      {% if object.url_video %}
+        <section class="tm-ficha">
+          <h2 class="tm-ficha__t">{% trans 'Vídeo da sessão' %}</h2>
+          {% if object.url_video|is_video_url %}
+            <video class="tm-video" controls><source src="{{ object.url_video }}" type="video/{{ object.url_video|file_extension }}"></video>
+          {% elif object.url_video|youtube_url %}
+            <div class="tm-video"><iframe title="{% trans 'Vídeo da sessão' %}" src="https://www.youtube.com/embed/{{ object.url_video|youtube_id }}" frameborder="0" allowfullscreen></iframe></div>
+          {% elif object.url_video|facebook_url %}
+            <div class="fb-video" data-href="{{ object.url_video }}" data-show-text="false"></div>
+          {% else %}
+            <a class="tm-item__bt" href="{{ object.url_video }}">{% trans 'Assistir ao vídeo' %} →</a>
+          {% endif %}
+        </section>
+      {% endif %}
+
+      <section class="tm-ficha{% if object.url_video %} tm-ficha--mt{% endif %}">
+        <h2 class="tm-ficha__t">{% trans 'Documentos da sessão' %}</h2>
+        <div class="tm-docs">
+          <div class="tm-doc">
+            <span class="tm-doc__ic">PDF</span>
+            <div class="tm-doc__tx"><b>{% trans 'Pauta da Sessão' %}</b><span>{% if object.upload_pauta %}{{ object.upload_pauta.name|split:"/"|last }}{% elif object.publicar_pauta %}{% trans 'Não anexada · veja a pauta publicada' %}{% else %}{% trans 'Não anexada' %}{% endif %}</span></div>
+            {% if object.upload_pauta %}<a class="tm-item__bt" href="{{ object.upload_pauta.url }}">{% trans 'Abrir' %}</a>{% elif object.publicar_pauta %}<a class="tm-item__bt" href="{% url 'sapl.sessao:pauta_sessao_detail' object.pk %}">{% trans 'Ver pauta' %} →</a>{% endif %}
+          </div>
+          <div class="tm-doc">
+            <span class="tm-doc__ic">PDF</span>
+            <div class="tm-doc__tx"><b>{% trans 'Ata da Sessão' %}</b><span>{% if object.upload_ata %}{{ object.upload_ata.name|split:"/"|last }}{% else %}{% trans 'Não anexada' %}{% endif %}</span></div>
+            {% if object.upload_ata %}<a class="tm-item__bt" href="{{ object.upload_ata.url }}">{% trans 'Abrir' %}</a>{% endif %}
+          </div>
+          <div class="tm-doc">
+            <span class="tm-doc__ic">{% if object.upload_anexo %}{{ object.upload_anexo.name|file_extension|upper }}{% else %}DOC{% endif %}</span>
+            <div class="tm-doc__tx"><b>{% trans 'Anexo da Sessão' %}</b><span>{% if object.upload_anexo %}{{ object.upload_anexo.name|split:"/"|last }}{% else %}{% trans 'Não anexado' %}{% endif %}</span></div>
+            {% if object.upload_anexo %}<a class="tm-item__bt" href="{{ object.upload_anexo.url }}">{% trans 'Baixar' %}</a>{% endif %}
+          </div>
+          <div class="tm-doc">
+            <span class="tm-doc__ic">{% trans 'Áudio' %}</span>
+            <div class="tm-doc__tx"><b>{% trans 'Áudio' %}</b>
+              {% if object.url_audio %}
+                {% if object.url_audio|audio_url %}<audio controls><source src="{{ object.url_audio }}" type="audio/{{ object.url_audio|file_extension }}"></audio>
+                {% else %}<a href="{{ object.url_audio }}">{{ object.url_audio }}</a>{% endif %}
+              {% else %}<span>{% trans 'Não disponível' %}</span>{% endif %}
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section class="tm-ficha">
+      <h2 class="tm-ficha__t">{% trans 'Dados básicos' %}</h2>
+      <dl class="tm-dl">
+        <div><dt>{% trans 'Legislatura' %}</dt><dd>{{ object.legislatura }}</dd></div>
+        <div><dt>{% trans 'Sessão legislativa' %}</dt><dd>{{ object.sessao_legislativa }}</dd></div>
+        <div><dt>{% trans 'Tipo' %}</dt><dd>{{ object.tipo }}</dd></div>
+        <div><dt>{% trans 'Número' %}</dt><dd>{{ object.numero }}</dd></div>
+        <div><dt>{% trans 'Publicar pauta?' %}</dt><dd>{{ object.publicar_pauta|yesno:"Sim,Não" }}</dd></div>
+        <div><dt>{% trans 'Abertura' %}</dt><dd>{{ object.data_inicio|date:"d/m/Y" }}{% if object.hora_inicio %} · {{ object.hora_inicio }}{% endif %}</dd></div>
+        <div><dt>{% trans 'Sessão iniciada?' %}</dt><dd>{{ object.iniciada|yesno:"Sim,Não" }}</dd></div>
+        <div><dt>{% trans 'Encerramento' %}</dt><dd>{% if object.data_fim %}{{ object.data_fim|date:"d/m/Y" }}{% if object.hora_fim %} · {{ object.hora_fim }}{% endif %}{% else %}—{% endif %}</dd></div>
+        <div><dt>{% trans 'Sessão finalizada?' %}</dt><dd>{{ object.finalizada|yesno:"Sim,Não" }}</dd></div>
+        {% if object.tema_solene %}<div><dt>{% trans 'Tema da sessão solene' %}</dt><dd>{{ object.tema_solene }}</dd></div>{% endif %}
+      </dl>
+    </section>
+  </div>
+{% endblock detail_content %}

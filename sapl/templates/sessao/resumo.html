@@ -2,25 +2,18 @@
 {% load i18n %}
 {% load crispy_forms_tags %}
 
-{% block title %}
-	<h1 class="page-header">
-		Resumo <small>({{sessaoplenaria}})</small>
-		<br/>
-	</h1>
-{% endblock %}
+{% block title %}{% endblock %}
 
 {% block detail_content %}
+{# Tema moderno: faixa da sessão no topo e cada bloco do resumo em um cartão. #}
+{% include "sessao/sessao_faixa.html" with sessao=sessaoplenaria %}
 
-
-<div>
-	<p align="right">
-		<strong>
-			<a href="{% url 'sapl.relatorios:relatorio_sessao_plenaria_pdf' sessaoplenaria.pk %}">
-				Impressão PDF
-			</a>
-		</strong>
-	</p>
+<div class="tm-resumo__topo">
+	<h2>Resumo</h2>
+	<a class="tm-bt-pdf" href="{% url 'sapl.relatorios:relatorio_sessao_plenaria_pdf' sessaoplenaria.pk %}">Impressão PDF</a>
 </div>
+
+<div class="tm-resumo">
 
 	{% include 'sessao/blocos_resumo/'|add:primeiro_ordenacao %}
 
@@ -54,5 +47,5 @@
 
     {% include 'sessao/blocos_resumo/'|add:decimo_sexto_ordenacao %}
 
-    
+</div>
 {% endblock detail_content %}

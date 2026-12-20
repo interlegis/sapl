@@ -1,0 +1,15 @@
+{% load i18n %}
+{# Tema moderno: faixa de destaque da sessão, com os mesmos dados da ficha. #}
+<section class="tm-faixa">
+  <div class="tm-faixa__tx">
+    <span class="tm-faixa__tag tm-faixa__tag--gold">{{ sessao.tipo }}</span>
+    <span class="tm-faixa__tag">Nº {{ sessao.numero }}</span>
+    {% if sessao.publicar_pauta %}<span class="tm-faixa__tag">{% trans 'Pauta publicada' %}</span>{% endif %}
+    {% if sessao.finalizada %}<span class="tm-faixa__tag">{% trans 'Finalizada' %}</span>{% elif sessao.iniciada %}<span class="tm-faixa__tag">{% trans 'Iniciada' %}</span>{% endif %}
+    <h1>{{ sessao }}</h1>
+  </div>
+  <dl class="tm-faixa__meta">
+    <div><dt>{% trans 'Abertura' %}</dt><dd>{{ sessao.data_inicio|date:"d/m/Y" }}{% if sessao.hora_inicio %} · {{ sessao.hora_inicio }}{% endif %}</dd></div>
+    {% if sessao.data_fim %}<div><dt>{% trans 'Encerramento' %}</dt><dd>{{ sessao.data_fim|date:"d/m/Y" }}{% if sessao.hora_fim %} · {{ sessao.hora_fim }}{% endif %}</dd></div>{% endif %}
+  </dl>
+</section>
