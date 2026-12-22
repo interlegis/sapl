@@ -54,8 +54,8 @@
       }
     }
 
-    function preencher_texto_acao(campo, tramitacao) {
-      for (const parte of tramitacao.partes_texto || [tramitacao.texto]) {
+    function preencher_texto_acao(campo, partes) {
+      for (const parte of partes) {
         if (typeof parte === 'string') {
           campo.appendChild(document.createTextNode(parte))
         } else {
@@ -115,7 +115,7 @@
                       quadro.find('[data-campo]').each(function() {
                         const campo = this.dataset.campo
                         if (campo === 'texto') {
-                          preencher_texto_acao(this, option.data)
+                          preencher_texto_acao(this, option.data.texto)
                         } else {
                           $(this).text(option.data[campo])
                         }

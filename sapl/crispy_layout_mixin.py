@@ -13,8 +13,7 @@ from django.utils.html import (conditional_escape, escape, format_html,
 from django.utils.translation import ugettext as _
 import yaml
 
-from sapl.sanitize import (sanitizar_links_tramitacao, sanitize_html,
-                           sanitize_scope)
+from sapl.sanitize import TextWithLinks, sanitize_html, sanitize_scope
 
 
 def heads_and_tails(list_of_lists):
@@ -177,7 +176,7 @@ def get_field_display(obj, fieldname):
         if scope == 'rich':
             display = sanitize_html(value, rich=True)
         elif scope == 'links':
-            display = sanitizar_links_tramitacao(value)
+            display = TextWithLinks(value).as_html()
         elif scope == 'plain':
             display = escape(sanitize_html(value))
         else:

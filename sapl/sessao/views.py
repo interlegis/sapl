@@ -1,6 +1,5 @@
 from collections import OrderedDict, defaultdict
 from datetime import datetime
-from html.parser import HTMLParser
 import json
 import logging
 from re import sub
@@ -45,7 +44,7 @@ from sapl.parlamentares.models import (Filiacao, Legislatura, Mandato,
                                        Parlamentar, SessaoLegislativa)
 from sapl.protocoloadm.models import TipoDocumentoAdministrativo, \
     DocumentoAdministrativo, pode_ver_documento_adm
-from sapl.sanitize import sanitize_field
+from sapl.sanitize import TextWithLinks
 from sapl.sessao.apps import AppConfig
 from sapl.sessao.forms import ExpedienteMateriaForm, OrdemDiaForm, OrdemExpedienteLeituraForm, \
     CorrespondenciaForm, CorrespondenciaEmLoteFilterSet
@@ -941,28 +940,6 @@ def recuperar_materia(request):
     return response
 
 
-class _PartesTextoAcao(HTMLParser):
-    """Separa texto e links já sanitizados para o quadro da sessão."""
-
-    def __init__(self):
-        super().__init__()
-        self.partes = []
-        self.link = None
-
-    def handle_starttag(self, tag, attrs):
-        self.link = dict(attrs, texto='')
-        self.partes.append(self.link)
-
-    def handle_data(self, data):
-        if self.link is None:
-            self.partes.append(data)
-        else:
-            self.link['texto'] += data
-
-    def handle_endtag(self, tag):
-        self.link = None
-
-
 def recuperar_tramitacao(request):
     tipo = request.GET['tipo_materia']
     numero = request.GET['numero_materia']
@@ -974,20 +951,13 @@ def recuperar_tramitacao(request):
                                                  numero=numero)
         tramitacao = {}
         for obj in materia.tramitacao_set.all():
-            texto = sanitize_field(Tramitacao, 'texto', obj.texto)
             tramitacao[obj.id] = {
                 'status': obj.status.descricao,
-                'texto': texto,
+                'texto': TextWithLinks(obj.texto).as_parts(),
                 'data_tramitacao': obj.data_tramitacao.strftime('%d/%m/%Y'),
                 'unidade_tramitacao_local': str(obj.unidade_tramitacao_local),
                 'unidade_tramitacao_destino': str(obj.unidade_tramitacao_destino)
-
             }
-            if '<a ' in texto:
-                parser = _PartesTextoAcao()
-                parser.feed(texto)
-                parser.close()
-                tramitacao[obj.id]['partes_texto'] = parser.partes
 
         response = JsonResponse(tramitacao)
     except ObjectDoesNotExist:

@@ -11,7 +11,7 @@ from sapl.base.models import AppConfig
 from sapl.materia.models import DocumentoAcessorio, MateriaLegislativa, Proposicao
 from sapl.norma.models import NormaJuridica
 from sapl.parlamentares.models import Filiacao
-from sapl.sanitize import sanitizar_links_tramitacao, sanitize_html
+from sapl.sanitize import TextWithLinks, sanitize_html
 from sapl.sessao.models import SessaoPlenaria
 from sapl.utils import filiacao_data, SEPARADOR_HASH_PROPOSICAO, is_report_allowed
 
@@ -405,7 +405,7 @@ def render_chunk_vendors(extension=None):
 @stringfilter
 def links_tramitacao(value):
     """Exibe apenas links de documentos admitidos na tramitação."""
-    return mark_safe(sanitizar_links_tramitacao(value))
+    return mark_safe(TextWithLinks(value).as_html())
 
 
 @register.filter(is_safe=True)

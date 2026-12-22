@@ -187,7 +187,7 @@ def _atributo_link(tag, nome, valor):
     return None
 
 
-def sanitizar_links_tramitacao(valor):
+def _sanitizar_links(valor):
     """Produz HTML para exibição, inclusive de tramitações anteriores."""
     limpo = nh3.clean(
         str(valor or ''), tags={'a'}, attributes={'a': {'href'}},
@@ -202,6 +202,76 @@ def sanitizar_links_tramitacao(valor):
     return _LINK_SEM_DESTINO.sub(r'\1', limpo)
 
 
+class _PartesTextoAcao(HTMLParser):
+    """Separa texto e links já sanitizados para o quadro da sessão."""
+
+    def __init__(self):
+        super().__init__()
+        self.partes = []
+        self.link = None
+
+    def handle_starttag(self, tag, attrs):
+        self.link = dict(attrs, texto='')
+        self.partes.append(self.link)
+
+    def handle_data(self, data):
+        if self.link is None:
+            self.partes.append(data)
+        else:
+            self.link['texto'] += data
+
+    def handle_endtag(self, tag):
+        self.link = None
+
+
+class TextWithLinks:
+    """Representações do texto de uma tramitação legislativa."""
+
+    def __init__(self, value):
+        self._value = value
+
+    def _normalizar(self):
+        """Devolve o texto estável e indica se há links válidos."""
+        limpo = self.as_html()
+        # Apenas as âncoras têm '<' literal na saída deste filtro.
+        if '<' in limpo:
+            return limpo, True
+
+        # Não transformar uma marcação escrita como texto em um link
+        # na próxima gravação, nem decodificá-la de novo na sessão.
+        if '&' in limpo:
+            texto = html.unescape(limpo)
+            if _sanitizar_links(texto) == limpo:
+                return texto, False
+        return limpo, False
+
+    def for_storage(self):
+        """Mantém texto puro no banco e na API sempre que possível."""
+        if not self._value:
+            return self._value
+        texto, _ = self._normalizar()
+        return texto
+
+    def as_html(self):
+        """HTML restrito a links, inclusive para registros antigos."""
+        return _sanitizar_links(self._value)
+
+    def as_text(self):
+        """Texto sem marcação para os dois modelos de e-mail."""
+        return sanitize_html(self._value)
+
+    def as_parts(self):
+        """Trechos de texto e links em ordem, prontos para a sessão."""
+        texto, tem_links = self._normalizar()
+        if not tem_links:
+            return [texto]
+
+        leitor = _PartesTextoAcao()
+        leitor.feed(texto)
+        leitor.close()
+        return leitor.partes
+
+
 def sanitize_field(model, fieldname, value):
     """Sanitiza ``value`` conforme a política do campo.
 
@@ -210,15 +280,8 @@ def sanitize_field(model, fieldname, value):
     scope = sanitize_scope(model, fieldname)
     if scope == 'exempt':
         return value
-    if scope == 'links' and value:
-        limpo = sanitizar_links_tramitacao(value)
-        # Texto simples continua sem escape no banco e na API. Uma marcação
-        # escrita como texto não pode virar um link na próxima leitura.
-        if '<a ' not in limpo and '&' in limpo:
-            texto = html.unescape(limpo)
-            if sanitizar_links_tramitacao(texto) == limpo:
-                return texto
-        return limpo
+    if scope == 'links':
+        return TextWithLinks(value).for_storage()
     return sanitize_html(value, rich=(scope == 'rich'))
 
 

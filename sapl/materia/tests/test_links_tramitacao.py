@@ -12,7 +12,7 @@ from sapl.materia.models import (Anexada, MateriaLegislativa, Orgao,
                                  StatusTramitacao, Tramitacao,
                                  UnidadeTramitacao)
 from sapl.protocoloadm.models import TramitacaoAdministrativo
-from sapl.sanitize import sanitize_field
+from sapl.sanitize import TextWithLinks, sanitize_field
 
 OFICIO = 'https://example.org/oficio.pdf?ano=2026&numero=9'
 DIARIO = 'http://example.org/diario#ato'
@@ -28,6 +28,51 @@ def verificar_links(html):
     assert 'rel="nofollow ugc noopener noreferrer"' in html
     assert '&lt;a ' not in html
     assert '&amp;amp;' not in html
+
+
+def test_representacoes_do_texto_com_links():
+    texto = TextWithLinks(ACAO)
+    verificar_links(texto.as_html())
+    assert texto.as_text() == 'Ver Ofício e publicação.'
+    assert texto.for_storage() == texto.as_html()
+    assert texto.as_parts() == [
+        'Ver ',
+        {'texto': 'Ofício', 'href': OFICIO, 'target': '_blank',
+         'rel': 'nofollow ugc noopener noreferrer'},
+        ' e ',
+        {'texto': 'publicação', 'href': DIARIO,
+         'rel': 'nofollow ugc noopener noreferrer'}, '.']
+
+
+def test_texto_simples_e_escapado_apenas_para_html():
+    texto = TextWithLinks('A & B, prazo < 10')
+    assert texto.for_storage() == texto.as_text() == 'A & B, prazo < 10'
+    assert texto.as_html() == 'A &amp; B, prazo &lt; 10'
+    assert texto.as_parts() == ['A & B, prazo < 10']
+
+
+def test_partes_preservam_ordem_espacos_e_entidades():
+    texto = TextWithLinks(
+        '  <a href="https://example.org/doc?a=2>1"> A &amp; B </a>'
+        f'<a href="{DIARIO}">&lt;Diário&gt;</a>\n')
+    assert texto.as_parts() == [
+        '  ',
+        {'texto': ' A & B ', 'href': 'https://example.org/doc?a=2>1',
+         'rel': 'nofollow ugc noopener noreferrer'},
+        {'texto': '<Diário>', 'href': DIARIO,
+         'rel': 'nofollow ugc noopener noreferrer'}, '\n']
+
+
+@pytest.mark.parametrize('entrada, esperado', [
+    ('', ''),
+    ('A &amp; B, prazo &lt; 10', 'A & B, prazo < 10'),
+    ('A &amp;amp; B', 'A &amp;amp; B'),
+    ('<a href="/doc">Ler &lt;texto&gt;</a>', 'Ler &lt;texto&gt;'),
+    ('<a href="/doc" target="_blank">Ofício</a>', 'Ofício'),
+    ('<a href="mailto:teste@example.org">Contato</a>', 'Contato'),
+])
+def test_partes_sem_destino_valido_contem_so_texto(entrada, esperado):
+    assert TextWithLinks(entrada).as_parts() == [esperado]
 
 
 def test_links_estaveis_e_restritos_ao_texto_da_tramitacao_legislativa():
@@ -87,6 +132,7 @@ def test_marcacao_codificada_permanece_texto_ao_regravar():
         _, exibido = get_field_display(Tramitacao(texto=texto), 'texto')
         assert '<a ' not in exibido
         assert '&lt;a ' in exibido
+        assert TextWithLinks(texto).as_parts() == [texto]
 
 
 @pytest.mark.django_db
@@ -144,7 +190,9 @@ def test_formulario_anexada_e_api(admin_client, client, materia_com_anexada):
     acao.refresh_from_db()
     assert acao.texto == dados['texto']
     url = f'/api/materia/tramitacao/{acao.pk}/'
-    assert client.get(url).json()['texto'] == acao.texto
+    texto_api = client.get(url).json()['texto']
+    assert isinstance(texto_api, str)
+    assert texto_api == acao.texto
     texto = 'Recebido A & B\nPrazo < 10 dias'
     resposta = admin_client.patch(url, {'texto': texto},
                                   content_type='application/json')
@@ -189,7 +237,9 @@ def test_api_grava_apenas_links_permitidos(admin_client, client):
     acao.refresh_from_db()
     verificar_links(acao.texto)
     assert 'foto.png' not in acao.texto
-    assert client.get(url).json()['texto'] == acao.texto
+    texto_api = client.get(url).json()['texto']
+    assert isinstance(texto_api, str)
+    assert texto_api == acao.texto
 
 
 @pytest.mark.parametrize('destino, esperado', [
@@ -252,23 +302,24 @@ def test_quadro_da_sessao_filtra_legado_sem_regravar(client):
     Tramitacao.objects.filter(pk=acao.pk).update(texto=legado)
     simples = baker.make(Tramitacao, materia=materia, status=status,
                          texto='A & B, prazo < 10')
+    vazia = baker.make(Tramitacao, materia=materia, status=status, texto='')
     resposta = client.get('/sessao/recuperar-tramitacao/', {
         'tipo_materia': materia.tipo_id, 'numero_materia': materia.numero,
         'ano_materia': materia.ano})
     assert resposta.status_code == 200
     dados = resposta.json()
     quadro = dados[str(acao.pk)]
-    assert quadro['texto'] == sanitize_field(Tramitacao, 'texto', legado)
     assert quadro['status'] == 'Em análise'
-    assert quadro['partes_texto'] == [
+    assert quadro['texto'] == [
         'A & B Ofício e ',
         {'texto': 'PDF', 'href': OFICIO, 'target': '_blank',
          'rel': 'nofollow ugc noopener noreferrer'},
         ' ou ',
         {'texto': 'Diário & atos', 'href': DIARIO,
          'rel': 'nofollow ugc noopener noreferrer'}, '.']
-    assert dados[str(simples.pk)]['texto'] == simples.texto
-    assert 'partes_texto' not in dados[str(simples.pk)]
+    assert dados[str(simples.pk)]['texto'] == [simples.texto]
+    assert dados[str(vazia.pk)]['texto'] == ['']
+    assert all('partes_texto' not in item for item in dados.values())
     acao.refresh_from_db()
     assert acao.texto == legado
 

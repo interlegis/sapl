@@ -12,7 +12,7 @@ from sapl.base.models import CasaLegislativa
 from sapl.materia.models import AcompanhamentoMateria
 from sapl.protocoloadm.models import (AcompanhamentoDocumento,
                                       pode_acompanhar_documento_adm)
-from sapl.sanitize import sanitize_html
+from sapl.sanitize import TextWithLinks
 from sapl.settings import EMAIL_SEND_USER
 from sapl.utils import mail_service_configured
 from django.utils.translation import ugettext_lazy as _
@@ -189,7 +189,7 @@ def criar_email_tramitacao(base_url, casa_legislativa, tipo, doc_mat, status,
     # As versões HTML e texto do e-mail compartilham o texto da ação.
     texto_acao = tramitacao.texto
     if tipo == 'materia':
-        texto_acao = sanitize_html(texto_acao)
+        texto_acao = TextWithLinks(texto_acao).as_text()
 
     templates = load_email_templates(['email/tramitacao.txt',
                                       'email/tramitacao.html'],
