@@ -9,3 +9,7 @@ class AppConfig(django.apps.AppConfig):
 
     def ready(self):
         from sapl.base import receivers
+        # sapl.relatorios não é um app instalado; a configuração do ReportLab
+        # é feita aqui para não depender da ordem dos imports.
+        from sapl.relatorios.rml import configura_reportlab
+        configura_reportlab()

@@ -44,7 +44,7 @@ from sapl.materia.views import MateriaLegislativaPesquisaView
 from sapl.parlamentares.models import (Filiacao, Legislatura, Mandato,
                                        Parlamentar, SessaoLegislativa)
 from sapl.protocoloadm.models import TipoDocumentoAdministrativo, \
-    DocumentoAdministrativo
+    DocumentoAdministrativo, pode_ver_documento_adm
 from sapl.sanitize import sanitize_field
 from sapl.sessao.apps import AppConfig
 from sapl.sessao.forms import ExpedienteMateriaForm, OrdemDiaForm, OrdemExpedienteLeituraForm, \
@@ -69,7 +69,8 @@ from .models import (Bancada, CargoBancada, CargoMesa,
                      SessaoPlenaria, SessaoPlenariaPresenca, TipoExpediente,
                      TipoResultadoVotacao, TipoSessaoPlenaria, VotoParlamentar, TipoRetiradaPauta,
                      RetiradaPauta, TipoJustificativa, JustificativaAusencia, OradorOrdemDia,
-                     ORDENACAO_RESUMO, RegistroLeitura, restringe_sessoes_visiveis)
+                     ORDENACAO_RESUMO, RegistroLeitura, restringe_sessoes_visiveis,
+                     restringe_registros_de_sessoes_visiveis)
 
 TipoSessaoCrud = CrudAux.build(TipoSessaoPlenaria, 'tipo_sessao_plenaria')
 TipoJustificativaCrud = CrudAux.build(TipoJustificativa, 'tipo_justificativa')
@@ -2132,17 +2133,22 @@ def registros_da_materia(item):
 
 
 def agrupa_votos_por_materia(campo, ids):
-    """Busca todos os VotoParlamentar de uma seção em uma única query.
+    """Busca todos os VotoParlamentar apurados de uma seção em uma única query.
 
     `campo` é 'expediente' ou 'ordem' — as FKs desnormalizadas de
     VotoParlamentar. O agrupamento preserva a ordem da query, que herda o
     `Meta.ordering = ('id',)` do model.
+
+    Só entram os votos já apurados (com votacao): durante a votação nominal,
+    o voto dado pelo tablet fica sem votacao até a Mesa encerrar, e o resumo
+    e a ata são públicos.
     """
     votos = defaultdict(list)
     if not ids:
         return votos
     qs = VotoParlamentar.objects.filter(
-        **{'%s_id__in' % campo: ids}).select_related('parlamentar')
+        **{'%s_id__in' % campo: ids},
+        votacao__isnull=False).select_related('parlamentar')
     for voto in qs:
         votos[getattr(voto, '%s_id' % campo)].append(voto)
     return votos
@@ -3620,22 +3626,40 @@ class VotacaoNominalExpedienteEditView(VotacaoNominalEditAbstract):
     ordem = False
 
 
-class VotacaoNominalTransparenciaDetailView(TemplateView):
+class RegistroVotacaoTransparenciaMixin:
+    # 'ordem' ou 'expediente'; se None, vem de ?materia=ordem|expediente
+    materia_votacao = None
+
+    def get_registro_votacao(self):
+        """
+        A última votação registrada da matéria da ordem do dia ou do
+        expediente, se a sessão for visível. Enquanto a votação não termina,
+        não há registro: 404. Sem essa checagem, o filtro votacao=None dos
+        votos nominais pegaria os votos ainda não apurados de todas as
+        votações abertas.
+        """
+        materia_votacao = self.materia_votacao or self.request.GET.get(
+            'materia', None)
+        if materia_votacao not in ('ordem', 'expediente'):
+            raise Http404()
+
+        votacao = restringe_registros_de_sessoes_visiveis(
+            RegistroVotacao.objects.filter(
+                **{materia_votacao: self.kwargs['oid']}),
+            self.request.user).last()
+        if votacao is None:
+            raise Http404()
+        return votacao
+
+
+class VotacaoNominalTransparenciaDetailView(RegistroVotacaoTransparenciaMixin,
+                                            TemplateView):
     template_name = 'sessao/votacao/nominal_transparencia.html'
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
 
-        materia_votacao = self.request.GET.get('materia', None)
-
-        if materia_votacao == 'ordem':
-            votacao = RegistroVotacao.objects.filter(
-                ordem=self.kwargs['oid']).last()
-        elif materia_votacao == 'expediente':
-            votacao = RegistroVotacao.objects.filter(
-                expediente=self.kwargs['oid']).last()
-        else:
-            raise Http404()
+        votacao = self.get_registro_votacao()
 
         context['votacao'] = votacao
 
@@ -3659,17 +3683,16 @@ class VotacaoNominalTransparenciaDetailView(TemplateView):
             yield tipo
 
 
-class VotacaoNominalExpedienteDetailView(DetailView):
+class VotacaoNominalExpedienteDetailView(RegistroVotacaoTransparenciaMixin,
+                                         DetailView):
     template_name = 'sessao/votacao/nominal_detail.html'
+    materia_votacao = 'expediente'
 
     def get(self, request, *args, **kwargs):
         context = {}
-        materia_id = kwargs['mid']
-        expediente_id = kwargs['oid']
 
-        votacao = RegistroVotacao.objects.filter(materia_id=materia_id,
-                                                 expediente_id=expediente_id).last()
-        expediente = ExpedienteMateria.objects.filter(id=expediente_id).last()
+        votacao = self.get_registro_votacao()
+        expediente = votacao.expediente
         votos = VotoParlamentar.objects.filter(votacao_id=votacao.id)
 
         list_votos = []
@@ -3708,22 +3731,14 @@ class VotacaoNominalExpedienteDetailView(DetailView):
                        kwargs={'pk': pk}) + page
 
 
-class VotacaoSimbolicaTransparenciaDetailView(TemplateView):
+class VotacaoSimbolicaTransparenciaDetailView(
+        RegistroVotacaoTransparenciaMixin, TemplateView):
     template_name = 'sessao/votacao/simbolica_transparencia.html'
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
 
-        materia_votacao = self.request.GET.get('materia', None)
-
-        if materia_votacao == 'ordem':
-            votacao = RegistroVotacao.objects.filter(
-                ordem=self.kwargs['oid']).last()
-        elif materia_votacao == 'expediente':
-            votacao = RegistroVotacao.objects.filter(
-                expediente=self.kwargs['oid']).last()
-        else:
-            raise Http404()
+        votacao = self.get_registro_votacao()
 
         context['votacao'] = votacao
 
@@ -5447,13 +5462,16 @@ def recuperar_documento(request):
 
     qs = DocumentoAdministrativo.objects.order_by('-id')
     qs = qs.filter(tipo_id=tipo, ano=ano, numero=numero)
-
-    is_anon = request.user.is_anonymous
-    is_restrito = qs.filter(restrito=True).exists()
-    if is_anon and not is_ostensivo or is_anon and is_restrito or not qs.exists():
-        return JsonResponse({'detail': 'Documento administrativo não encontrado.'})
-
     d = qs.first()
+
+    # a busca é do formulário de correspondência: além de quem pode ver o
+    # documento, vale para quem cadastra correspondências
+    gerencia_correspondencias = any(
+        request.user.has_perm(perm) for perm in (
+            'sessao.add_correspondencia', 'sessao.change_correspondencia'))
+    if not d or not (gerencia_correspondencias or
+                     pode_ver_documento_adm(request.user, d)):
+        return JsonResponse({'detail': 'Documento administrativo não encontrado.'})
     return JsonResponse(
         {
             'id': d.id,

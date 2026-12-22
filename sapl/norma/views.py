@@ -31,7 +31,7 @@ from sapl.compilacao.views import IntegracaoTaView
 from sapl.crud.base import (RP_DETAIL, RP_LIST, Crud, CrudAux,
                             MasterDetailCrud, make_pagination)
 from sapl.materia.models import Orgao
-from sapl.utils import show_results_filter_set, get_client_ip, filter_url_sem_pagina, \
+from sapl.utils import show_results_filter_set, get_client_ip, filter_url_sem_pagina, pdf_url_fetcher, \
     sapn_is_enabled, MultiFormatOutputMixin, ratelimit_ip
 
 from .forms import (AnexoNormaJuridicaForm, NormaFilterSet, NormaJuridicaForm,
@@ -553,7 +553,8 @@ def gerar_pdf_impressos(request, context, template_name):
     template = loader.get_template(template_name)
     html = template.render(context, request)
     pdf = weasyprint.HTML(
-        string=html, base_url=request.build_absolute_uri()).write_pdf()
+        string=html, base_url=request.build_absolute_uri(),
+        url_fetcher=pdf_url_fetcher).write_pdf()
 
     response = HttpResponse(pdf, content_type='application/pdf')
     response['Content-Disposition'] = 'inline; filename="relatorio_impressos.pdf"'

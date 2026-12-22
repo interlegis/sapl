@@ -13,11 +13,12 @@ Políticas de texto:
 * ``rich`` — allowlist para os campos editados via TinyMCE, que contêm HTML
   legítimo (negrito, listas, tabelas e links).
 
-A ``rich`` é idempotente, o que permite aplicá-la tanto no ``pre_save`` quanto
-na renderização. A ``plain`` só não é idempotente para texto que seja HTML
-codificado em entidades (``&lt;b&gt;``): a primeira passada decodifica, a
-segunda remove a tag. Na renderização, campos ``plain`` são escapados em vez
-de re-sanitizados.
+As duas são idempotentes, o que permite aplicá-las tanto no ``pre_save``
+quanto na renderização. Na ``plain``, HTML codificado em entidades
+(``&lt;b&gt;``) é decodificado e removido na mesma chamada, até
+``_PLAIN_MAX_PASSADAS`` níveis de codificação; acima disso o resultado sai
+como texto escapado, sem marcação. Na renderização, campos ``plain`` são
+escapados em vez de re-sanitizados.
 """
 
 import html
@@ -56,6 +57,8 @@ SANITIZE_RICH_ATTRS = {
 
 SANITIZE_URL_SCHEMES = {'http', 'https', 'mailto', 'tel'}
 
+_PLAIN_MAX_PASSADAS = 5
+
 # O conteúdo destas tags é descartado junto com a tag. Sem isso o texto de
 # dentro de um <script> sobreviveria como texto solto.
 SANITIZE_CLEAN_CONTENT_TAGS = {'script', 'style'}
@@ -73,6 +76,7 @@ RICH_TEXT_FIELDS = {
     'sessao.OcorrenciaSessao': {'conteudo'},
     'sessao.ConsideracoesFinais': {'conteudo'},
     'compilacao.Dispositivo': {'texto', 'texto_atualizador'},
+    'compilacao.TipoTextoArticulado': {'rodape_global'},
     'compilacao.TipoDispositivo': {
         'rotulo_prefixo_html', 'rotulo_sufixo_html',
         'texto_prefixo_html', 'texto_sufixo_html',
@@ -88,8 +92,6 @@ LINK_TEXT_FIELDS = {
 SANITIZE_EXEMPT_FIELDS = {
     # xml é XML fornecido pela equipe do LexML; já é escapado em pretty_xml
     'lexml.LexmlProvedor': {'xml'},
-    # rodape_global é interpolado dentro de um content: de CSS
-    'compilacao.TipoTextoArticulado': {'rodape_global'},
 }
 
 
@@ -134,13 +136,26 @@ def sanitize_html(value, rich=False):
             link_rel='noopener noreferrer',
             strip_comments=True)
 
-    return html.unescape(nh3.clean(
+    # O unescape transforma '&lt;b&gt;' em '<b>'; repete-se até o texto não
+    # mudar, para que nada gravado volte a ser marcação ao ser decodificado.
+    for __ in range(_PLAIN_MAX_PASSADAS):
+        texto = html.unescape(_limpa_plain(value))
+        if texto == value:
+            return texto
+        value = texto
+    # Sem convergência, a última passada pode ter decodificado marcação:
+    # limpa de novo e devolve sem decodificar, como texto escapado.
+    return _limpa_plain(value)
+
+
+def _limpa_plain(value):
+    return nh3.clean(
         value,
         tags=set(),
         attributes={},
         clean_content_tags=SANITIZE_CLEAN_CONTENT_TAGS,
         link_rel=None,
-        strip_comments=True))
+        strip_comments=True)
 
 
 _validar_url = URLValidator(schemes=['http', 'https'])

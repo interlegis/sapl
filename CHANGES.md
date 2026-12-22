@@ -1,4 +1,27 @@
 
+3.1.165 / 2026-12-20
+====================
+
+  * Merge commit from fork
+  * Merge commit from fork
+  * Merge commit from fork
+  * Merge commit from fork
+  * Merge commit from fork
+  * Merge commit from fork
+  * Merge commit from fork
+  * Merge commit from fork
+  * Usa um parágrafo por matéria na ata da sessão (#3911)
+  * Reduz consultas dos PDFs de resumo e ata da sessão plenária (#3910)
+  * Monta o contexto dos relatórios uma vez por requisição (#3907)
+  * Monta como texto os quadros e as listas carregados nos formulários (#3905)
+  * Escapa os valores dos registros nos títulos e nas telas do CRUD (#3908)
+  * Corrige o registro de inclusão que deixava dispositivo órfão no texto alterado (#3904)
+  * Corrige erros 500 do relatório de presença nas sessões (#3909)
+  * Remove relatórios PDF legados (RML) sem uso (#3906)
+  * Corrigir erro na busca textual de sessões (#3891)
+  * Usa chave fracionária na ordem dos dispositivos da compilação (#3892)
+  * Issue#3828 Refatorar Mesa Diretora (#3829)
+
 3.1.165-RC5 / 2026-11-30
 ========================
 

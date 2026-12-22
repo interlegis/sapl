@@ -28,7 +28,8 @@ from sapl.norma.models import TipoNormaJuridica, NormaJuridica
 from sapl.parlamentares.models import SessaoLegislativa, Legislatura
 from sapl.protocoloadm.models import (DocumentoAdministrativo, Protocolo,
                                       StatusTramitacaoAdministrativo,
-                                      TipoDocumentoAdministrativo)
+                                      TipoDocumentoAdministrativo,
+                                      restringe_documentos_adm_visiveis)
 from sapl.relatorios.forms import RelatorioNormasPorAutorFilterSet, RelatorioHistoricoTramitacaoAdmFilterSet, \
     RelatorioNormasVigenciaFilterSet, RelatorioNormasMesFilterSet, RelatorioMateriasPorAutorFilterSet, \
     RelatorioMateriasPorAnoAutorTipoFilterSet, RelatorioMateriasTramitacaoFilterSet, RelatorioAudienciaFilterSet, \
@@ -42,6 +43,7 @@ from sapl.sessao.models import (ExpedienteMateria, ExpedienteSessao,
                                 SessaoPlenariaPresenca, OcorrenciaSessao,
                                 RegistroVotacao, VotoParlamentar, OradorOrdemDia,
                                 ConsideracoesFinais, ResumoOrdenacao, TipoSessaoPlenaria,
+                                restringe_registros_de_sessoes_visiveis,
                                 restringe_sessoes_visiveis)
 from sapl.sessao.views import (get_identificacao_basica, get_mesa_diretora,
                                get_presenca_sessao, get_expedientes,
@@ -55,8 +57,9 @@ from sapl.sessao.views import (get_identificacao_basica, get_mesa_diretora,
                                turno_na_sessao)
 from sapl.settings import MEDIA_URL, RATE_LIMITER_RATE
 from sapl.settings import STATIC_ROOT
-from sapl.utils import LISTA_DE_UFS, filiacao_data, create_barcode, show_results_filter_set, \
+from sapl.utils import LISTA_DE_UFS, pdf_url_fetcher, filiacao_data, create_barcode, show_results_filter_set, \
     num_materias_por_tipo, parlamentares_ativos, MultiFormatOutputMixin, ratelimit_ip
+from .rml import escapa_rml
 from .templates import pdf_etiqueta_protocolo_gerar
 from sapl.crud.base import make_pagination
 
@@ -531,10 +534,10 @@ def relatorio_etiqueta_protocolo(request, nro, ano):
 
     protocolo_data = get_etiqueta_protocolos(protocolo)
 
-    pdf = pdf_etiqueta_protocolo_gerar.principal(imagem,
-                                                 protocolo_data,
-                                                 cabecalho,
-                                                 rodape)
+    # 'data' leva <b> de propósito e é montada só com texto fixo e datas.
+    pdf = pdf_etiqueta_protocolo_gerar.principal(
+        *escapa_rml([imagem, protocolo_data, cabecalho, rodape],
+                    exceto={'data'}))
 
     response.write(pdf)
 
@@ -613,7 +616,7 @@ def get_etiqueta_protocolos(prots):
 
 
 def make_pdf(base_url, main_template, header_template, main_css='', header_css=''):
-    html = HTML(base_url=base_url, string=main_template)
+    html = HTML(base_url=base_url, url_fetcher=pdf_url_fetcher, string=main_template)
     main_doc = html.render(stylesheets=[])
 
     def get_page_body(boxes):
@@ -623,7 +626,7 @@ def make_pdf(base_url, main_template, header_template, main_css='', header_css='
             return get_page_body(box.all_children())
 
     # Template of header
-    html = HTML(base_url=base_url, string=header_template)
+    html = HTML(base_url=base_url, url_fetcher=pdf_url_fetcher, string=header_template)
     header = html.render(
         stylesheets=[CSS(string='@page {size:A4; margin:1cm;}')])
 
@@ -1028,7 +1031,7 @@ def gera_etiqueta_ml(materia_legislativa, base_url):
     main_template = render_to_string(
         'relatorios/etiqueta_materia_legislativa.html', context)
 
-    html = HTML(base_url=base_url, string=main_template)
+    html = HTML(base_url=base_url, url_fetcher=pdf_url_fetcher, string=main_template)
     main_doc = html.render(stylesheets=[CSS(
         string="@page {{size: {}cm {}cm;}}".format(confg.largura, confg.altura))])
 
@@ -1193,12 +1196,15 @@ class RelatorioVotacoesNominaisView(RelatorioMixin, MultiFormatOutputMixin, Filt
     def get_queryset(self):
         query_params = Q(ordem__tipo_votacao=2)|Q(expediente__tipo_votacao=2)
         if 'format' in self.request.GET:
+            # Só os votos já apurados, como na listagem (RegistroVotacao): o
+            # voto dado pelo tablet fica sem votacao até a Mesa encerrar.
             order_fields = ['-votacao_id', 'parlamentar']
-            qs = VotoParlamentar.objects.filter(query_params).order_by(*order_fields)
+            qs = VotoParlamentar.objects.filter(
+                query_params, votacao__isnull=False).order_by(*order_fields)
         else:
             order_fields = ['-id']
             qs = RegistroVotacao.objects.filter(query_params).order_by(*order_fields)
-        return qs
+        return restringe_registros_de_sessoes_visiveis(qs, self.request.user)
 
     def get_paginate_by(self, queryset):
         # O PDF lista todas as votações, sem paginar
@@ -2109,6 +2115,10 @@ class RelatorioHistoricoTramitacaoAdmView(RelatorioMixin, FilterView):
     filterset_class = RelatorioHistoricoTramitacaoAdmFilterSet
     template_name = 'relatorios/RelatorioHistoricoTramitacaoAdm_filter.html'
     relatorio = relatorio_historico_tramitacao_adm
+
+    def get_queryset(self):
+        return restringe_documentos_adm_visiveis(
+            super().get_queryset(), self.request.user)
 
     def get_context_data(self, **kwargs):
         context = super(RelatorioHistoricoTramitacaoAdmView,

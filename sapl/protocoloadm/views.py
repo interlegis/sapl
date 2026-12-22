@@ -44,9 +44,10 @@ from sapl.parlamentares.models import Legislatura, Parlamentar
 from sapl.protocoloadm.forms import VinculoDocAdminMateriaForm,\
     VinculoDocAdminMateriaEmLoteFilterSet
 from sapl.protocoloadm.models import Protocolo, DocumentoAdministrativo,\
-    VinculoDocAdminMateria, pode_ver_documento_adm
+    VinculoDocAdminMateria, pode_ver_documento_adm,\
+    pode_acompanhar_documento_adm, restringe_documentos_adm_visiveis
 from sapl.relatorios.views import relatorio_doc_administrativos
-from sapl.utils import (create_barcode, filter_url_sem_pagina, get_base_url, get_client_ip,
+from sapl.utils import (EnderecoPublicoObrigatorioMixin, create_barcode, filter_url_sem_pagina, get_base_url, get_client_ip,
                         get_mime_type_from_file_extension, lista_anexados,
                         show_results_filter_set, mail_service_configured, from_date_to_datetime_utc,
                         google_recaptcha_configured, get_tempfile_dir, MultiFormatOutputMixin, ratelimit_ip)
@@ -260,7 +261,8 @@ class AcompanhamentoExcluirView(TemplateView):
         return HttpResponseRedirect(self.get_success_url())
 
 
-class AcompanhamentoDocumentoView(CreateView):
+class AcompanhamentoDocumentoView(EnderecoPublicoObrigatorioMixin, CreateView):
+    servico_indisponivel = _('Acompanhamento de documentos indisponível')
     template_name = "protocoloadm/acompanhamento_documento.html"
 
     logger = logging.getLogger(__name__)
@@ -268,6 +270,13 @@ class AcompanhamentoDocumentoView(CreateView):
     def get_random_chars(self):
         s = ascii_letters + digits
         return ''.join(choice(s) for i in range(choice([6, 7])))
+
+    def get_documento(self):
+        documento = get_object_or_404(DocumentoAdministrativo,
+                                      pk=self.kwargs['pk'])
+        if not pode_ver_documento_adm(self.request.user, documento):
+            raise Http404
+        return documento
 
     def get(self, request, *args, **kwargs):
         if not mail_service_configured():
@@ -281,8 +290,7 @@ class AcompanhamentoDocumentoView(CreateView):
             messages.error(request, _('Google Recaptcha não configurado!'))
             return redirect(request.META.get('HTTP_REFERER', '/'))
 
-        pk = self.kwargs['pk']
-        documento = DocumentoAdministrativo.objects.get(id=pk)
+        documento = self.get_documento()
 
         return self.render_to_response(
             {'form': AcompanhamentoDocumentoForm(),
@@ -302,7 +310,15 @@ class AcompanhamentoDocumentoView(CreateView):
 
         form = AcompanhamentoDocumentoForm(request.POST)
         pk = self.kwargs['pk']
-        documento = DocumentoAdministrativo.objects.get(id=pk)
+        documento = self.get_documento()
+
+        if form.is_valid() and not pode_acompanhar_documento_adm(
+                request.user, documento, form.cleaned_data['email']):
+            messages.add_message(request, messages.ERROR, _(
+                'Este documento só pode ser acompanhado no e-mail do seu '
+                'cadastro.'))
+            return self.render_to_response(
+                {'form': form, 'documento': documento})
 
         if form.is_valid():
             email = form.cleaned_data['email']
@@ -407,6 +423,46 @@ class DocumentoAdministrativoMixin:
             return True
 
         return super().has_permission()
+
+
+class DocumentoAdmVisivelMixin:
+    """Telas que mostram um documento administrativo, como as de acessórios,
+    tramitações, anexados e vínculos: só para quem pode ver o documento
+    (pode_ver_documento_adm), mesmo quando a tela é pública."""
+
+    def documentos_exibidos(self):
+        raise NotImplementedError
+
+    def has_permission(self):
+        return super().has_permission() and all(
+            pode_ver_documento_adm(self.request.user, documento)
+            for documento in self.documentos_exibidos())
+
+
+class DocumentoAdmVisivelListMixin(DocumentoAdmVisivelMixin):
+    """Listagem dos objetos de um documento: o documento da URL e o do
+    parâmetro pkk, que o MasterDetailCrud usa no título."""
+
+    def documentos_exibidos(self):
+        pks = [self.kwargs['pk']]
+        if 'pkk' in self.request.GET:
+            # convertido com int(), como faz o ORM, que aceita ' 5' e '+5'
+            try:
+                pks.append(int(self.request.GET['pkk']))
+            except ValueError:
+                raise Http404
+        return DocumentoAdministrativo.objects.filter(pk__in=pks)
+
+
+class DocumentoAdmVisivelDetailMixin(DocumentoAdmVisivelMixin):
+    """Detalhe de um objeto ligado a documentos: os documentos dos campos
+    `campos_documento` do objeto."""
+
+    campos_documento = ('documento',)
+
+    def documentos_exibidos(self):
+        obj = self.get_object()
+        return [getattr(obj, campo) for campo in self.campos_documento]
 
 
 class DocumentoAdministrativoCrud(Crud):
@@ -1048,6 +1104,12 @@ class PesquisarDocumentoAdministrativoView(DocumentoAdministrativoMixin,
         'id', 'ano', 'numero', 'tipo__sigla', 'tipo__descricao', 'assunto'
     ]
 
+    def get_queryset(self):
+        # a página, os formatos de exportação e o relatório impresso saem
+        # deste queryset
+        return restringe_documentos_adm_visiveis(
+            super().get_queryset(), self.request.user)
+
     def get_filterset_kwargs(self, filterset_class):
         super(PesquisarDocumentoAdministrativoView,
               self).get_filterset_kwargs(filterset_class)
@@ -1106,13 +1168,7 @@ class PesquisarDocumentoAdministrativoView(DocumentoAdministrativoMixin,
         data = self.filterset.data
         url = filter_url_sem_pagina(self.request.GET) if data else ''
         self.filterset.form.fields['o'].label = _('Ordenação')
-        # é usada essa verificação anônima para quando os documentos administrativos
-        # estão no modo ostensivo, mas podem existir documentos administrativos
-        # restritos
-        if request.user.is_anonymous:
-            length = self.object_list.filter(restrito=False).count()
-        else:
-            length = self.object_list.count()
+        length = self.object_list.count()
 
         is_relatorio = url != '' and request.GET.get('relatorio', None)
         self.paginate_by = None if is_relatorio else self.paginate_by
@@ -1138,11 +1194,14 @@ class AnexadoCrud(MasterDetailCrud):
     class BaseMixin(MasterDetailCrud.BaseMixin):
         list_field_names = ['documento_anexado', 'data_anexacao']
 
-    class CreateView(MasterDetailCrud.CreateView):
+    class CreateView(DocumentoAdmVisivelListMixin,
+                     MasterDetailCrud.CreateView):
         form_class = AnexadoForm
 
-    class UpdateView(MasterDetailCrud.UpdateView):
+    class UpdateView(DocumentoAdmVisivelDetailMixin,
+                     MasterDetailCrud.UpdateView):
         form_class = AnexadoForm
+        campos_documento = ('documento_principal', 'documento_anexado')
 
         def get_initial(self):
             initial = super(UpdateView, self).get_initial()
@@ -1151,11 +1210,25 @@ class AnexadoCrud(MasterDetailCrud):
             initial['ano'] = self.object.documento_anexado.ano
             return initial
 
-    class DetailView(MasterDetailCrud.DetailView):
+    class ListView(DocumentoAdmVisivelListMixin, MasterDetailCrud.ListView):
+
+        def get_queryset(self):
+            # sem os anexados que o usuário não pode ver
+            return restringe_documentos_adm_visiveis(
+                super().get_queryset(), self.request.user,
+                'documento_anexado__')
+
+    class DetailView(DocumentoAdmVisivelDetailMixin,
+                     MasterDetailCrud.DetailView):
+        campos_documento = ('documento_principal', 'documento_anexado')
 
         @property
         def layout_key(self):
             return 'AnexadoDetail'
+
+    class DeleteView(DocumentoAdmVisivelDetailMixin,
+                     MasterDetailCrud.DeleteView):
+        campos_documento = ('documento_principal', 'documento_anexado')
 
 
 @method_decorator(ratelimit(key=ratelimit_ip,
@@ -1294,7 +1367,8 @@ class TramitacaoAdmCrud(MasterDetailCrud):
         list_field_names = ['data_tramitacao', 'unidade_tramitacao_local',
                             'unidade_tramitacao_destino', 'status']
 
-    class CreateView(MasterDetailCrud.CreateView):
+    class CreateView(DocumentoAdmVisivelListMixin,
+                     MasterDetailCrud.CreateView):
         form_class = TramitacaoAdmForm
         logger = logging.getLogger(__name__)
 
@@ -1358,7 +1432,8 @@ class TramitacaoAdmCrud(MasterDetailCrud):
                     'unidade_tramitacao_local'].widget.attrs['readonly'] = True
             return context
 
-    class UpdateView(MasterDetailCrud.UpdateView):
+    class UpdateView(DocumentoAdmVisivelDetailMixin,
+                     MasterDetailCrud.UpdateView):
         form_class = TramitacaoAdmEditForm
         logger = logging.getLogger(__name__)
 
@@ -1372,7 +1447,8 @@ class TramitacaoAdmCrud(MasterDetailCrud):
 
             return initial
 
-    class ListView(DocumentoAdministrativoMixin, MasterDetailCrud.ListView):
+    class ListView(DocumentoAdmVisivelListMixin, DocumentoAdministrativoMixin,
+                   MasterDetailCrud.ListView):
 
         def get_queryset(self):
             qs = super(MasterDetailCrud.ListView, self).get_queryset()
@@ -1380,7 +1456,8 @@ class TramitacaoAdmCrud(MasterDetailCrud):
             return qs.filter(**kwargs).order_by('-data_tramitacao',
                                                 '-id')
 
-    class DetailView(DocumentoAdministrativoMixin,
+    class DetailView(DocumentoAdmVisivelDetailMixin,
+                     DocumentoAdministrativoMixin,
                      MasterDetailCrud.DetailView):
 
         template_name = 'protocoloadm/tramitacaoadministrativo_detail.html'
@@ -1390,7 +1467,8 @@ class TramitacaoAdmCrud(MasterDetailCrud):
             context['user'] = self.request.user
             return context
 
-    class DeleteView(MasterDetailCrud.DeleteView):
+    class DeleteView(DocumentoAdmVisivelDetailMixin,
+                     MasterDetailCrud.DeleteView):
 
         logger = logging.getLogger(__name__)
 
@@ -1453,21 +1531,29 @@ class DocumentoAcessorioAdministrativoCrud(MasterDetailCrud):
                             'data', 'autor',
                             'assunto']
 
-    class CreateView(MasterDetailCrud.CreateView):
+    class CreateView(DocumentoAdmVisivelListMixin,
+                     MasterDetailCrud.CreateView):
         form_class = DocumentoAcessorioAdministrativoForm
 
-    class UpdateView(MasterDetailCrud.UpdateView):
+    class UpdateView(DocumentoAdmVisivelDetailMixin,
+                     MasterDetailCrud.UpdateView):
         form_class = DocumentoAcessorioAdministrativoForm
 
-    class ListView(DocumentoAdministrativoMixin, MasterDetailCrud.ListView):
+    class ListView(DocumentoAdmVisivelListMixin, DocumentoAdministrativoMixin,
+                   MasterDetailCrud.ListView):
 
         def get_queryset(self):
             qs = super(MasterDetailCrud.ListView, self).get_queryset()
             kwargs = {self.crud.parent_field: self.kwargs['pk']}
             return qs.filter(**kwargs).order_by('-data', '-id')
 
-    class DetailView(DocumentoAdministrativoMixin,
+    class DetailView(DocumentoAdmVisivelDetailMixin,
+                     DocumentoAdministrativoMixin,
                      MasterDetailCrud.DetailView):
+        pass
+
+    class DeleteView(DocumentoAdmVisivelDetailMixin,
+                     MasterDetailCrud.DeleteView):
         pass
 
 
@@ -1849,10 +1935,12 @@ class VinculoDocAdminMateriaCrud(MasterDetailCrud):
         def title(self):
             return self.object.documento.epigrafe
 
-    class CreateView(MasterDetailCrud.CreateView):
+    class CreateView(DocumentoAdmVisivelListMixin,
+                     MasterDetailCrud.CreateView):
         form_class = VinculoDocAdminMateriaForm
 
-    class UpdateView(MasterDetailCrud.UpdateView):
+    class UpdateView(DocumentoAdmVisivelDetailMixin,
+                     MasterDetailCrud.UpdateView):
         form_class = VinculoDocAdminMateriaForm
 
         def get_context_data(self, **kwargs):
@@ -1867,7 +1955,11 @@ class VinculoDocAdminMateriaCrud(MasterDetailCrud):
             initial['ano'] = self.object.materia.ano
             return initial
 
-    class DetailView(MasterDetailCrud.DetailView):
+    class ListView(DocumentoAdmVisivelListMixin, MasterDetailCrud.ListView):
+        pass
+
+    class DetailView(DocumentoAdmVisivelDetailMixin,
+                     MasterDetailCrud.DetailView):
 
         @property
         def layout_key(self):
@@ -1877,6 +1969,10 @@ class VinculoDocAdminMateriaCrud(MasterDetailCrud):
             context = super().get_context_data(**kwargs)
             context['title'] = self.object.documento.epigrafe
             return context
+
+    class DeleteView(DocumentoAdmVisivelDetailMixin,
+                     MasterDetailCrud.DeleteView):
+        pass
 
 
 @method_decorator(ratelimit(key=ratelimit_ip,

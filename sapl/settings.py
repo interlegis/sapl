@@ -16,8 +16,10 @@ See https://docs.djangoproject.com/en/1.8/howto/deployment/checklist/
 import logging
 import socket
 import sys
+from urllib.parse import urlparse
 
-from decouple import config
+from decouple import Csv, config
+from django.core.exceptions import ImproperlyConfigured
 from dj_database_url import parse as db_url
 from easy_thumbnails.conf import Settings as thumbnail_settings
 from unipath import Path
@@ -38,12 +40,27 @@ DEBUG = config('DEBUG', default=False, cast=bool)
 
 MESSAGE_STORAGE = 'django.contrib.messages.storage.session.SessionStorage'
 
-ALLOWED_HOSTS = ['*']
+ALLOWED_HOSTS = config('ALLOWED_HOSTS', cast=Csv(), default='*')
+
+# Endereço público canônico da instância (ex.: https://sapl.casa.leg.br).
+# Quando definido, os links enviados por e-mail (recuperação de senha,
+# confirmação de conta, acompanhamento de matéria/documento) usam este
+# endereço em vez do cabeçalho Host da requisição.
+# Só esquema e host (e porta): o caminho viria duplicado nos links montados
+# com reverse().
+SAPL_BASE_URL = config('SAPL_BASE_URL', default='').rstrip('/')
+if SAPL_BASE_URL:
+    _base = urlparse(SAPL_BASE_URL)
+    if _base.scheme not in ('http', 'https') or not _base.netloc or \
+            _base.path or _base.params or _base.query or _base.fragment:
+        raise ImproperlyConfigured(
+            'SAPL_BASE_URL deve ter só esquema e host, como '
+            'https://sapl.casa.leg.br (recebido: %r).' % SAPL_BASE_URL)
 
 LOGIN_REDIRECT_URL = '/'
 LOGIN_URL = '/login/?next='
 
-SAPL_VERSION = '3.1.165-RC5'
+SAPL_VERSION = '3.1.165'
 
 if DEBUG:
     EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
@@ -195,13 +212,22 @@ REST_FRAMEWORK = {
     ),
     "DEFAULT_THROTTLE_RATES": {
         "anon": config('API_THROTTLE_ANON', default='300/min') or None,
+        # Tentativas de obter token (/api/auth/token) por cliente.
+        "auth_token": config('API_THROTTLE_AUTH_TOKEN',
+                             default='5/min') or None,
     },
-    # O cliente é identificado pelo X-Forwarded-For. Com o número de proxies
-    # reversos à frente do SAPL (o nginx da imagem conta como um), usa-se o
-    # endereço acrescentado pelo proxy mais externo, que o cliente não
-    # consegue forjar. Sem valor, vale o padrão do DRF (o cabeçalho inteiro).
+    # O cliente é identificado pelo X-Forwarded-For: API_NUM_PROXIES é o
+    # número de proxies reversos à frente do gunicorn, e usa-se o endereço
+    # acrescentado pelo mais externo deles, que o cliente não consegue
+    # forjar. Na imagem Docker é 1: o nginx dela resolve o IP do cliente,
+    # inclusive atrás de ingress ou proxy em rede privada, e repassa só esse
+    # endereço (docker/config/nginx/sapl.conf). Sem proxy, use 0
+    # (REMOTE_ADDR). Vazio volta ao padrão do DRF, que usa o cabeçalho
+    # inteiro e deixa o cliente escolher a própria identidade. A mesma regra
+    # vale em sapl.utils.get_client_ip (limite do /login/ e IP gravado em
+    # votos e registros).
     "NUM_PROXIES": config(
-        'API_NUM_PROXIES', default='',
+        'API_NUM_PROXIES', default='1',
         cast=lambda v: int(v) if str(v).strip() else None),
 }
 

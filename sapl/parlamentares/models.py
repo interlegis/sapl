@@ -2,6 +2,7 @@
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import formats, timezone
+from django.utils.html import format_html
 from django.utils.translation import ugettext_lazy as _
 from image_cropping.fields import ImageCropField, ImageRatioField
 from model_utils import Choices
@@ -313,8 +314,8 @@ class Parlamentar(models.Model):
 
     @property
     def avatar_html(self):
-        return '<img class="avatar-parlamentar" src='\
-            + self.fotografia.url + '>'if self.fotografia else ''
+        return format_html('<img class="avatar-parlamentar" src="{}">',
+                           self.fotografia.url) if self.fotografia else ''
 
     def delete(self, using=None, keep_parents=False):
         if self.fotografia:

@@ -1,6 +1,8 @@
 from datetime import datetime as dt
 import logging
 
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import AnonymousUser
 from django.core.mail import EmailMultiAlternatives, get_connection, send_mail
 from django.urls import reverse
 from django.template import Context, loader
@@ -8,7 +10,8 @@ from django.utils import timezone
 
 from sapl.base.models import CasaLegislativa
 from sapl.materia.models import AcompanhamentoMateria
-from sapl.protocoloadm.models import AcompanhamentoDocumento
+from sapl.protocoloadm.models import (AcompanhamentoDocumento,
+                                      pode_acompanhar_documento_adm)
 from sapl.sanitize import sanitize_html
 from sapl.settings import EMAIL_SEND_USER
 from sapl.utils import mail_service_configured
@@ -210,6 +213,20 @@ def criar_email_tramitacao(base_url, casa_legislativa, tipo, doc_mat, status,
     return templates
 
 
+def acompanhamentos_que_podem_receber(acompanhamentos, documento):
+    """Inscrições no acompanhamento do documento administrativo que podem
+    receber o e-mail, pelas regras de pode_acompanhar_documento_adm. Vale
+    quem fez a inscrição: o usuário, se ela foi feita com login e ele
+    continua ativo, ou o público."""
+    usuarios = {u.username: u for u in get_user_model().objects.filter(
+        username__in={a.usuario for a in acompanhamentos if a.usuario},
+        is_active=True)}
+    return [a for a in acompanhamentos
+            if pode_acompanhar_documento_adm(
+                usuarios.get(a.usuario, AnonymousUser()), documento,
+                a.email)]
+
+
 def do_envia_email_tramitacao(base_url, tipo, doc_mat, status, unidade_destino):
     #
     # Envia email de tramitacao para usuarios cadastrados
@@ -224,8 +241,10 @@ def do_envia_email_tramitacao(base_url, tipo, doc_mat, status, unidade_destino):
         destinatarios = AcompanhamentoMateria.objects.filter(materia=doc_mat,
                                                              confirmado=True)
     else:
-        destinatarios = AcompanhamentoDocumento.objects.filter(documento=doc_mat,
-                                                               confirmado=True)
+        destinatarios = acompanhamentos_que_podem_receber(
+            AcompanhamentoDocumento.objects.filter(documento=doc_mat,
+                                                   confirmado=True),
+            doc_mat)
 
     if not destinatarios:
         logger.debug(_('Não existem destinatários cadastrados para essa matéria.'))
