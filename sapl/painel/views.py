@@ -3,6 +3,7 @@ import json
 import logging
 import time as _time
 
+from django.contrib import messages
 from django.contrib.auth.decorators import (login_required, permission_required,
                                             user_passes_test)
 from django.core.cache import cache
@@ -304,12 +305,11 @@ def _save_voto_individual(request, context_vars, voto_valor=None, ip=None):
     materia = context_vars.get('ordem_dia') or context_vars.get('expediente')
     parlamentar = context_vars.get('parlamentar')
     if not materia or not parlamentar:
-        raise VoteError("A votação não está disponível para novos votos.", status=409)
+        raise VoteError("A votação não está mais disponível para novos votos.", status=409)
 
     voto_valor = voto_valor if voto_valor is not None else request.POST.get('voto')
     if voto_valor not in VOTOS_REAIS:
-        raise VoteError(
-            f"Invalid vote value: {voto_valor}. Must be one of: {list(VOTOS_REAIS)}")
+        raise VoteError('Voto inválido.')
 
     with transaction.atomic():
         fase_sessao = _trava_materia_para_voto(materia, parlamentar)
@@ -338,10 +338,11 @@ def votante_view(request):
         try:
             _save_voto_individual(request, context_vars)
         except VoteError as e:
-            # Recarregar a tela já mostra o estado atual (bloqueada,
-            # encerrada, ausente) em error_message.
+            # Como no 3.1.x, o vereador vê por que o voto não entrou
+            # ("Voto inválido.", "A votação não está mais disponível...").
             logging.getLogger(__name__).info(
                 "user=%s. Voto recusado: %s", request.user.username, e.message)
+            messages.error(request, e.message)
         return HttpResponseRedirect(
             reverse('sapl.painel:voto_individual'))
 
@@ -1087,9 +1088,9 @@ def _toggle_registro(user, controller_id, aberto):
     expediente = get_materia_expediente_aberta(controller_id)
     materia_aberta = ordem_dia or expediente
     if not materia_aberta:
-        raise VoteError("No open materia for voting")
+        raise VoteError('Não há matéria aberta para votação nesta sessão.')
     if materia_aberta.tipo_votacao != VOTACAO_NOMINAL:
-        raise VoteError("Materia is not nominal voting type")
+        raise VoteError('A matéria aberta não é de votação nominal.')
 
     # update() só toca registro_aberto: um save() completo regravaria
     # resultado/votacao_aberta lidos antes de um encerramento concorrente.

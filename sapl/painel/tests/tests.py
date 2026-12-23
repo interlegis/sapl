@@ -320,11 +320,14 @@ def test_tablet_rejeita_voto_sem_erro_500(voto, registro_aberto):
     vereador, votante_client = _votante_com_client(sessao)
 
     response = votante_client.post(
-        reverse('sapl.painel:voto_individual'), {'voto': voto})
+        reverse('sapl.painel:voto_individual'), {'voto': voto}, follow=True)
 
-    assert response.status_code == 302
+    assert response.redirect_chain[-1][1] == 302
     assert not VotoParlamentar.objects.filter(
         ordem=ordem, parlamentar=vereador).exists()
+    esperado = ('Voto inválido.' if voto == 'Não Votou' else
+                'A votação não está mais disponível para novos votos.')
+    assert esperado in response.content.decode()
 
 
 @pytest.mark.django_db(transaction=False)

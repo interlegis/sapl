@@ -23,6 +23,10 @@
 <style>[v-cloak]{display:none}</style>
 <input type="hidden" id="csrf-token" value="{{ csrf_token }}">
 
+{% for message in messages %}
+<div class="alert alert-danger m-2" role="alert">{{ message }}</div>
+{% endfor %}
+
 <div id="voto-individual-app" v-cloak data-sessao-id="{{ sessao_id }}">
     <ws-status-banner :status="wsStatus" :message="wsErrorMessage"></ws-status-banner>
     <voto-individual ref="votoIndividual"></voto-individual>
