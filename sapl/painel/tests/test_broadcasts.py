@@ -144,7 +144,8 @@ async def test_encerrar_votacao_dispara_broadcast():
 
         await sync_to_async(admin_client.post)(
             reverse('sapl.painel:close_voting', kwargs={'controller_id': sessao.pk}),
-            {'resultado_id': tipo_resultado.pk, 'observacoes': ''})
+            {'resultado_id': tipo_resultado.pk, 'observacoes': '',
+             'item_id': ordem.pk, 'item_etapa': 'ordemdia'})
 
         mensagem = await communicator.receive_json_from()
         assert mensagem['type'] == 'data'

@@ -199,7 +199,8 @@ async def test_voto_pelo_ws_atras_do_proxy_grava_ip_do_cabecalho():
         assert connected
         await communicator.receive_json_from()
         await communicator.send_json_to(
-            {'type': 'vote', 'parlamentar_id': 1, 'voto': 'Sim'})
+            {'type': 'vote', 'parlamentar_id': 1, 'voto': 'Sim',
+             'item_id': 1, 'item_etapa': 'ordemdia'})
         resposta = await communicator.receive_json_from()
         assert resposta['type'] == 'vote_ack'
         assert cast.call_args.kwargs['ip'] == '10.1.2.3'

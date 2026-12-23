@@ -43,6 +43,9 @@ const v = new Vue({ // eslint-disable-line
   data () {
     return {
       controllerId: null,
+      // Item que esta tela registra, fixado no primeiro snapshot com
+      // votação aberta (ver itemDoPedido()).
+      itemDaTela: null,
       ws: null,
       isOpen: false,
       error: null,
@@ -132,7 +135,7 @@ const v = new Vue({ // eslint-disable-line
         this.error_message = 'Sem conexão em tempo real. Aguarde reconectar e tente de novo.'
         return
       }
-      this.ws.send(JSON.stringify({ type: 'vote', parlamentar_id, voto }))
+      this.ws.send(JSON.stringify({ type: 'vote', parlamentar_id, voto, ...this.itemDoPedido() }))
     },
 
     // Bloqueia/reabre o registro de novos votos — equivalente ao
@@ -147,6 +150,24 @@ const v = new Vue({ // eslint-disable-line
       this.ws.send(JSON.stringify({ type: 'registro_toggle', aberto }))
     },
 
+    // Se outra matéria abrir (outra aba, outro operador), esta tela não
+    // pode votar, encerrar nem cancelar a nova achando que é a sua: o
+    // servidor recusa um item diferente do aberto, e a tela avisa.
+    conferirItem (item) {
+      if (!item) return
+      if (!this.itemDaTela) {
+        this.itemDaTela = item
+      } else if (item.id !== this.itemDaTela.id || item.etapa !== this.itemDaTela.etapa) {
+        this.error_message = 'Outra matéria foi aberta para votação. Recarregue a tela.'
+      }
+    },
+
+    itemDoPedido () {
+      return this.itemDaTela
+        ? { item_id: this.itemDaTela.id, item_etapa: this.itemDaTela.etapa }
+        : {}
+    },
+
     cancelURL () {
       return this.$el.dataset.cancelUrl || `/painel/controller/${this.controllerId}/cancel`
     },
@@ -157,7 +178,7 @@ const v = new Vue({ // eslint-disable-line
 
     onCancelar () {
       console.log('Votação cancelada')
-      axios.post(this.cancelURL(), {}, {
+      axios.post(this.cancelURL(), this.itemDoPedido(), {
         headers: { 'Content-Type': 'application/json' }
       })
         .then(response => {
@@ -183,7 +204,8 @@ const v = new Vue({ // eslint-disable-line
       }
       axios.post(this.closeURL(), {
         resultado_id: data.resultado_selected,
-        observacoes: data.observacoes || ''
+        observacoes: data.observacoes || '',
+        ...this.itemDoPedido()
       }, {
         headers: { 'Content-Type': 'application/json' }
       })
@@ -213,6 +235,7 @@ const v = new Vue({ // eslint-disable-line
         // nada. Mesmo ajuste já feito em painel/main.js e voto-individual/
         // main.js.
         this.painelStore().applyData(data.payload)
+        this.conferirItem(this.painelStore().item_aberto)
       } catch (e) {
         console.error('Error updating state:', e)
       }

@@ -33,6 +33,10 @@ export const DEFAULT_STATE = Object.freeze({
   // ver PainelConsumer (type: "registro_toggle") / VotacaoNominal.vue.
   registro_aberto: false,
 
+  // Item (OrdemDia/ExpedienteMateria) com votação aberta: { id, etapa }.
+  // A tela da Mesa o manda de volta ao votar, encerrar e cancelar.
+  item_aberto: null,
+
   parlamentares: [],
   oradores: [],
 
@@ -154,6 +158,9 @@ export function normalizePainelData (raw) {
     cronometro_ativo: asString(d.cronometro_ativo, DEFAULT_STATE.cronometro_ativo),
 
     registro_aberto: d.registro_aberto != null ? !!d.registro_aberto : DEFAULT_STATE.registro_aberto,
+    item_aberto: d.item_aberto && d.item_aberto.id != null
+      ? { id: d.item_aberto.id, etapa: d.item_aberto.etapa }
+      : null,
 
     parlamentares,
     oradores,

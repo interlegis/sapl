@@ -777,11 +777,13 @@ def build_dados_painel(request, pk, force_mostrar_voto=False):
     # nominal.html já fazia lendo o context direto.
     if ordem_dia:
         response['registro_aberto'] = ordem_dia.registro_aberto
+        response['item_aberto'] = {'id': ordem_dia.pk, 'etapa': 'ordemdia'}
         return get_votos(
             get_presentes(pk, response, ordem_dia),
             ordem_dia, efetivo_mostrar_voto)
     elif expediente:
         response['registro_aberto'] = expediente.registro_aberto
+        response['item_aberto'] = {'id': expediente.pk, 'etapa': 'expediente'}
         return get_votos(
             get_presentes(pk, response, expediente),
             expediente, efetivo_mostrar_voto)
@@ -944,7 +946,28 @@ class VoteError(Exception):
         self.status = status
 
 
-def _cast_vote(user, controller_id, parlamentar_id, voto, ip=None):
+def _materia_aberta_da_tela(controller_id, item_id, item_etapa):
+    """
+    A matéria aberta na sessão, conferida contra o item que a tela da Mesa
+    mostra (item_aberto do snapshot). Sem isso, votar, encerrar ou
+    cancelar agiam sobre o que estivesse aberto na hora do pedido: com
+    outra matéria aberta em outra aba ou com o WebSocket caído, o resultado
+    escolhido para uma ia para a outra. No 3.1.x o item ia na URL.
+    """
+    ordem_dia = get_materia_aberta(controller_id)
+    expediente = get_materia_expediente_aberta(controller_id)
+    materia_aberta = ordem_dia or expediente
+    if not materia_aberta:
+        raise VoteError('Não há matéria aberta para votação nesta sessão.')
+    etapa = 'ordemdia' if ordem_dia else 'expediente'
+    if str(item_id) != str(materia_aberta.pk) or item_etapa != etapa:
+        raise VoteError('A matéria aberta mudou. Recarregue a tela antes de '
+                        'continuar.', status=409)
+    return materia_aberta
+
+
+def _cast_vote(user, controller_id, parlamentar_id, voto, ip=None,
+               item_id=None, item_etapa=None):
     """
     Valida e grava um voto nominal (OrdemDia ou ExpedienteMateria aberta).
     Compartilhado por vote_controller (POST HTTP, mantido por
@@ -954,30 +977,28 @@ def _cast_vote(user, controller_id, parlamentar_id, voto, ip=None):
     (request síncrono vs. group_send assíncrono direto do consumer).
     """
     logger = logging.getLogger(__name__)
-    if not parlamentar_id:
-        raise VoteError("parlamentar_id is required")
     try:
         parlamentar_id = int(parlamentar_id)
     except (ValueError, TypeError):
-        raise VoteError("parlamentar_id must be an integer")
+        raise VoteError('Parlamentar inválido.')
     if voto not in VALID_VOTE_VALUES:
-        raise VoteError(
-            f"Invalid vote value: {voto}. Must be one of: {VALID_VOTE_VALUES}")
-    try:
-        SessaoPlenaria.objects.get(id=controller_id)
-    except SessaoPlenaria.DoesNotExist:
-        raise VoteError("Session not found", status=404)
-    ordem_dia = get_materia_aberta(controller_id)
-    expediente = get_materia_expediente_aberta(controller_id)
-    materia_aberta = ordem_dia or expediente
-    if not materia_aberta:
-        raise VoteError("No open materia for voting")
+        raise VoteError('Voto inválido.')
+    if not SessaoPlenaria.objects.filter(id=controller_id).exists():
+        raise VoteError('Sessão plenária não encontrada.', status=404)
+    if item_id is None:
+        ordem_dia = get_materia_aberta(controller_id)
+        materia_aberta = ordem_dia or get_materia_expediente_aberta(controller_id)
+        if not materia_aberta:
+            raise VoteError('Não há matéria aberta para votação nesta sessão.')
+    else:
+        materia_aberta = _materia_aberta_da_tela(
+            controller_id, item_id, item_etapa)
     if materia_aberta.tipo_votacao != VOTACAO_NOMINAL:
-        raise VoteError("Materia is not nominal voting type")
+        raise VoteError('A matéria aberta não é de votação nominal.')
     try:
         parlamentar = Parlamentar.objects.get(id=parlamentar_id)
     except Parlamentar.DoesNotExist:
-        raise VoteError(f"Parlamentar {parlamentar_id} not found", status=404)
+        raise VoteError('Parlamentar não encontrado.', status=404)
 
     with transaction.atomic():
         fase_sessao = _trava_materia_para_voto(materia_aberta, parlamentar)
@@ -1035,16 +1056,14 @@ def vote_controller(request, controller_id):
             body = json.loads(request.body)
         except json.JSONDecodeError:
             return JsonResponse({"type": "error", "message": "Invalid JSON"}, status=400)
-        parlamentar_id = body.get("parlamentar_id")
-        voto = body.get("voto")
     else:
-        parlamentar_id = request.POST.get("parlamentar_id")
-        voto = request.POST.get("voto")
+        body = request.POST
 
     try:
         result = _cast_vote(
-            request.user, controller_id, parlamentar_id, voto,
-            ip=get_client_ip(request))
+            request.user, controller_id, body.get("parlamentar_id"),
+            body.get("voto"), ip=get_client_ip(request),
+            item_id=body.get("item_id"), item_etapa=body.get("item_etapa"))
     except VoteError as e:
         return JsonResponse({"type": "error", "message": e.message}, status=e.status)
 
@@ -1116,8 +1135,10 @@ def votos_status(request, controller_id):
 @user_passes_test(check_permission_mesa)
 def cancel_voting(request, controller_id):
     """
-    HTTP endpoint to cancel the current open voting and discard all votes.
+    Cancela a votação aberta e descarta os votos.
     POST /painel/controller/<sessao_id>/cancel
+    Body: item_id, item_etapa (o item que a tela mostra, ver
+    _materia_aberta_da_tela).
     """
     from sapl.sessao.views import fechar_votacao_materia
 
@@ -1126,30 +1147,50 @@ def cancel_voting(request, controller_id):
     if request.method != 'POST':
         return JsonResponse({"type": "error", "message": "Only POST allowed"}, status=405)
 
-    # Find the open materia
-    ordem_dia = get_materia_aberta(controller_id)
-    expediente = get_materia_expediente_aberta(controller_id)
-    materia_aberta = ordem_dia or expediente
+    body = _corpo_do_pedido(request)
+    if body is None:
+        return JsonResponse({"type": "error", "message": "JSON inválido."}, status=400)
 
-    if not materia_aberta:
-        return JsonResponse({"type": "error", "message": "No open materia for voting"}, status=400)
+    try:
+        materia_aberta = _materia_aberta_da_tela(
+            controller_id, body.get('item_id'), body.get('item_etapa'))
+    except VoteError as e:
+        return JsonResponse({"type": "error", "message": e.message}, status=e.status)
 
-    # Build redirect URL before closing (materia_aberta fields change after close)
-    materia_id = materia_aberta.materia_id
-    if ordem_dia:
+    with transaction.atomic():
+        # Mesma trava de close_voting e do voto do tablet: um voto em
+        # andamento termina antes, e não sobra voto no item cancelado.
+        materia = type(materia_aberta).objects.select_for_update().get(
+            pk=materia_aberta.pk)
+        if not materia.votacao_aberta:
+            return JsonResponse({
+                "type": "error",
+                "message": "A votação já foi encerrada por outra operação."
+            }, status=409)
+        fechar_votacao_materia(materia)
+
+    materia_id = materia.materia_id
+    if isinstance(materia, OrdemDia):
         redirect_url = reverse('sapl.sessao:ordemdia_list',
                                kwargs={'pk': controller_id}) + f'#id{materia_id}'
     else:
         redirect_url = reverse('sapl.sessao:expedientemateria_list',
                                kwargs={'pk': controller_id}) + f'#id{materia_id}'
 
-    # Cancel: delete votes + RegistroVotacao, close materia
-    fechar_votacao_materia(materia_aberta)
-    logger.info(f"Voting cancelled for sessao={controller_id}, materia={materia_aberta.id}")
-
+    logger.info(f"Voting cancelled for sessao={controller_id}, materia={materia.id}")
     broadcast_dados_painel(request, controller_id)
 
     return JsonResponse({"ok": True, "message": "Votação cancelada com sucesso.", "redirect_url": redirect_url})
+
+
+def _corpo_do_pedido(request):
+    """Corpo JSON ou form-encoded; None se o JSON for inválido."""
+    if request.content_type and 'json' in request.content_type:
+        try:
+            return json.loads(request.body)
+        except json.JSONDecodeError:
+            return None
+    return request.POST
 
 
 @user_passes_test(check_permission_mesa)
@@ -1168,14 +1209,9 @@ def close_voting(request, controller_id):
     if request.method != 'POST':
         return JsonResponse({"type": "error", "message": "Only POST allowed"}, status=405)
 
-    # Parse body
-    if request.content_type and 'json' in request.content_type:
-        try:
-            body = json.loads(request.body)
-        except json.JSONDecodeError:
-            return JsonResponse({"type": "error", "message": "Invalid JSON"}, status=400)
-    else:
-        body = request.POST
+    body = _corpo_do_pedido(request)
+    if body is None:
+        return JsonResponse({"type": "error", "message": "JSON inválido."}, status=400)
 
     resultado_id = body.get("resultado_id")
     observacoes = body.get("observacoes", "")
@@ -1192,13 +1228,12 @@ def close_voting(request, controller_id):
     except TipoResultadoVotacao.DoesNotExist:
         return JsonResponse({"type": "error", "message": "Tipo de resultado não encontrado"}, status=404)
 
-    # Find the open materia
-    ordem_dia = get_materia_aberta(controller_id)
-    expediente = get_materia_expediente_aberta(controller_id)
-    materia_aberta = ordem_dia or expediente
-
-    if not materia_aberta:
-        return JsonResponse({"type": "error", "message": "No open materia for voting"}, status=400)
+    try:
+        materia_aberta = _materia_aberta_da_tela(
+            controller_id, body.get('item_id'), body.get('item_etapa'))
+    except VoteError as e:
+        return JsonResponse({"type": "error", "message": e.message}, status=e.status)
+    ordem_dia = materia_aberta if isinstance(materia_aberta, OrdemDia) else None
 
     with transaction.atomic():
         # Trava a matéria: votos do tablet/da Mesa esperam o encerramento

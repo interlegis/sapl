@@ -465,10 +465,16 @@ def test_api_nao_permite_abrir_votacao_via_patch(admin_client):
 # Regras do #3855 aplicadas ao fluxo v2 (close_voting / _cast_vote /
 # votante_view), que substituiu VotacaoNominalAbstract.
 
-def _close_voting(client, sessao, tipo_resultado):
+def _item(sessao):
+    ordem = OrdemDia.objects.get(sessao_plenaria=sessao, votacao_aberta=True)
+    return {'item_id': ordem.pk, 'item_etapa': 'ordemdia'}
+
+
+def _close_voting(client, sessao, tipo_resultado, item=None):
     return client.post(
         reverse('sapl.painel:close_voting', kwargs={'controller_id': sessao.pk}),
-        {'resultado_id': tipo_resultado.pk, 'observacoes': ''})
+        {'resultado_id': tipo_resultado.pk, 'observacoes': '',
+         **(item or _item(sessao))})
 
 
 @pytest.mark.django_db(transaction=False)
@@ -714,12 +720,13 @@ def test_operador_de_sessao_fecha_e_cancela_sem_permissao_do_painel(acao):
     baker.make(VotoParlamentar, ordem=ordem, parlamentar=_presente(sessao), voto='Sim')
     tipo_resultado = baker.make(TipoResultadoVotacao, nome='Aprovada', natureza='A')
     url = reverse('sapl.painel:' + acao, kwargs={'controller_id': sessao.pk})
+    dados = {'resultado_id': tipo_resultado.pk, **_item(sessao)}
 
     so_painel = _client_com_permissoes('painel')
-    assert so_painel.post(url, {'resultado_id': tipo_resultado.pk}).status_code == 302
+    assert so_painel.post(url, dados).status_code == 302
 
     so_sessao = _client_com_permissoes('sessao')
-    assert so_sessao.post(url, {'resultado_id': tipo_resultado.pk}).status_code == 200
+    assert so_sessao.post(url, dados).status_code == 200
 
 
 @pytest.mark.django_db(transaction=False)
@@ -764,3 +771,48 @@ def test_close_voting_ignora_parlamentar_inativo_presente(admin_client):
     assert (registro.numero_votos_sim, registro.numero_votos_nao) == (1, 1)
     assert not VotoParlamentar.objects.filter(
         ordem=ordem, parlamentar__in=[inativo, sem_voto_inativo]).exists()
+
+
+@pytest.mark.django_db(transaction=False)
+@pytest.mark.parametrize('acao', ['close_voting', 'cancel_voting'])
+def test_encerrar_ou_cancelar_outro_item_e_recusado(admin_client, acao):
+    sessao, ordem = _ordem_nominal_aberta()
+    baker.make(VotoParlamentar, ordem=ordem, parlamentar=_presente(sessao), voto='Sim')
+    tipo_resultado = baker.make(TipoResultadoVotacao, nome='Aprovada', natureza='A')
+    url = reverse('sapl.painel:' + acao, kwargs={'controller_id': sessao.pk})
+
+    for item in ({'item_id': ordem.pk + 1000, 'item_etapa': 'ordemdia'},
+                 {'item_id': ordem.pk, 'item_etapa': 'expediente'},
+                 {}):
+        response = admin_client.post(url, {'resultado_id': tipo_resultado.pk, **item})
+        assert response.status_code == 409
+    ordem.refresh_from_db()
+    assert ordem.votacao_aberta is True
+    assert VotoParlamentar.objects.filter(ordem=ordem).exists()
+
+
+@pytest.mark.django_db(transaction=False)
+def test_cancelar_apaga_votos_e_fecha(admin_client):
+    sessao, ordem = _ordem_nominal_aberta()
+    baker.make(VotoParlamentar, ordem=ordem, parlamentar=_presente(sessao), voto='Sim')
+
+    response = admin_client.post(
+        reverse('sapl.painel:cancel_voting', kwargs={'controller_id': sessao.pk}),
+        _item(sessao))
+
+    assert response.status_code == 200
+    ordem.refresh_from_db()
+    assert ordem.votacao_aberta is False
+    assert not VotoParlamentar.objects.filter(ordem=ordem).exists()
+
+
+@pytest.mark.django_db(transaction=False)
+def test_voto_da_mesa_para_outro_item_e_recusado():
+    sessao, ordem = _ordem_nominal_aberta()
+    parlamentar = _presente(sessao)
+    user = get_user_model().objects.create_user(username='mesa-item', password='x')
+    with pytest.raises(VoteError) as erro:
+        _cast_vote(user, sessao.pk, parlamentar.pk, 'Sim', ip='127.0.0.1',
+                   item_id=ordem.pk + 1000, item_etapa='ordemdia')
+    assert erro.value.status == 409
+    assert not VotoParlamentar.objects.filter(ordem=ordem).exists()

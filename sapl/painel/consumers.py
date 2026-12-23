@@ -10,6 +10,10 @@ from sapl.utils import get_client_ip_from_scope
 logger = logging.getLogger(__name__)
 
 
+class _AcaoRecusada(Exception):
+    """VoteError já com mensagem pronta para mostrar à Mesa."""
+
+
 class _ScopeRequest:
     """
     Adaptador mínimo para reaproveitar build_dados_painel(request, pk) —
@@ -102,12 +106,21 @@ class PainelConsumer(AsyncJsonWebsocketConsumer):
                 'message': 'Seu usuário não tem permissão para registrar votos.'})
             return
 
-        parlamentar_id = content.get('parlamentar_id')
-        voto = content.get('voto')
+        if content.get('item_id') is None:
+            await self.send_json({
+                'type': 'vote_error',
+                'message': 'Recarregue a tela antes de registrar o voto.'})
+            return
         try:
-            result = await self._cast_vote(parlamentar_id, voto)
-        except Exception as e:
+            result = await self._cast_vote(content)
+        except _AcaoRecusada as e:
             await self.send_json({'type': 'vote_error', 'message': str(e)})
+            return
+        except Exception:
+            logger.exception('Falha ao registrar voto pelo WebSocket.')
+            await self.send_json({
+                'type': 'vote_error',
+                'message': 'Erro ao registrar o voto. Tente de novo.'})
             return
 
         await self.send_json({'type': 'vote_ack', **result})
@@ -128,8 +141,14 @@ class PainelConsumer(AsyncJsonWebsocketConsumer):
         aberto = bool(content.get('aberto'))
         try:
             result = await self._toggle_registro(aberto)
-        except Exception as e:
+        except _AcaoRecusada as e:
             await self.send_json({'type': 'registro_toggle_error', 'message': str(e)})
+            return
+        except Exception:
+            logger.exception('Falha ao bloquear/reabrir o registro pelo WebSocket.')
+            await self.send_json({
+                'type': 'registro_toggle_error',
+                'message': 'Erro ao bloquear/reabrir o registro. Tente de novo.'})
             return
 
         await self.send_json({'type': 'registro_toggle_ack', **result})
@@ -147,18 +166,21 @@ class PainelConsumer(AsyncJsonWebsocketConsumer):
         try:
             return _toggle_registro(self.scope['user'], self.sessao_id, aberto)
         except VoteError as e:
-            raise Exception(e.message) from None
+            raise _AcaoRecusada(e.message) from None
 
     @database_sync_to_async
-    def _cast_vote(self, parlamentar_id, voto):
+    def _cast_vote(self, content):
         # import local — mesmo motivo do import em _build_dados_painel.
         from sapl.painel.views import VoteError, _cast_vote
         try:
             return _cast_vote(
-                self.scope['user'], self.sessao_id, parlamentar_id, voto,
-                ip=get_client_ip_from_scope(self.scope))
+                self.scope['user'], self.sessao_id,
+                content.get('parlamentar_id'), content.get('voto'),
+                ip=get_client_ip_from_scope(self.scope),
+                item_id=content.get('item_id'),
+                item_etapa=content.get('item_etapa'))
         except VoteError as e:
-            raise Exception(e.message) from None
+            raise _AcaoRecusada(e.message) from None
 
     @database_sync_to_async
     def _build_dados_painel(self, sessao_id):
