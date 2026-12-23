@@ -10,6 +10,24 @@ from sapl.utils import get_client_ip_from_scope
 logger = logging.getLogger(__name__)
 
 
+def _origem_confere(scope):
+    """
+    Origin do handshake igual ao Host da própria requisição. Com
+    ALLOWED_HOSTS = ['*'], o AllowedHostsOriginValidator do asgi.py aceita
+    qualquer Origin, e este consumer recebe vote e registro_toggle (X-3).
+    Sem Origin (cliente que não é navegador) passa: o ataque que isto
+    barra (outro site usando o cookie de quem está logado) sempre vem de
+    um navegador, que sempre manda Origin.
+    """
+    from urllib.parse import urlsplit
+    headers = dict(scope.get('headers') or [])
+    origin = headers.get(b'origin')
+    if not origin:
+        return True
+    host = headers.get(b'host', b'').decode('latin1').lower()
+    return urlsplit(origin.decode('latin1')).netloc.lower() == host
+
+
 class _AcaoRecusada(Exception):
     """VoteError já com mensagem pronta para mostrar à Mesa."""
 
@@ -49,8 +67,12 @@ class PainelConsumer(AsyncJsonWebsocketConsumer):
         self.rota_operador = bool(kwargs.get('operador'))
         user = self.scope['user']
 
+        if not _origem_confere(self.scope):
+            await self._recusar(4403)
+            return
+
         if not user.is_authenticated:
-            await self.close(code=4401)
+            await self._recusar(4401)
             return
 
         if self.rota_operador:
@@ -58,11 +80,11 @@ class PainelConsumer(AsyncJsonWebsocketConsumer):
         else:
             pode_conectar = await self._user_pode_conectar(user)
         if not pode_conectar:
-            await self.close(code=4403)
+            await self._recusar(4403)
             return
 
         if not await self._sessao_existe(self.sessao_id):
-            await self.close(code=4404)
+            await self._recusar(4404)
             return
 
         # Papéis calculados uma vez, na conexão — reaproveitados em todo
@@ -80,6 +102,14 @@ class PainelConsumer(AsyncJsonWebsocketConsumer):
 
         payload = await self._build_dados_painel(self.sessao_id)
         await self.send_json({'type': 'data', 'payload': payload})
+
+    async def _recusar(self, code):
+        # Fechar antes do accept() faz o daphne recusar o handshake com
+        # HTTP 403, e o navegador só vê 1006: o código (sessão expirada,
+        # sem permissão) nunca chegava e a tela tentava reconectar para
+        # sempre. Aceita e fecha em seguida com o código.
+        await self.accept()
+        await self.close(code=code)
 
     async def disconnect(self, close_code):
         if hasattr(self, 'group_name'):

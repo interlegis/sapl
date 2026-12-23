@@ -77,6 +77,15 @@ async def _communicator(sessao_id, user, session=None, operador=False,
     return communicator
 
 
+async def _recusado(communicator):
+    """Código com que a conexão foi aceita e fechada logo em seguida."""
+    connected, _ = await communicator.connect()
+    assert connected
+    mensagem = await communicator.receive_output()
+    assert mensagem['type'] == 'websocket.close'
+    return mensagem['code']
+
+
 @pytest.mark.django_db(transaction=True, serialized_rollback=True)
 @pytest.mark.asyncio
 async def test_connect_autenticado_e_permitido_recebe_payload_inicial():
@@ -100,10 +109,7 @@ async def test_connect_nao_autenticado_e_rejeitado():
     sessao = await _make_sessao()
 
     communicator = await _communicator(sessao.pk, AnonymousUser())
-    connected, close_code = await communicator.connect()
-
-    assert not connected
-    assert close_code == 4401
+    assert await _recusado(communicator) == 4401
 
 
 @pytest.mark.django_db(transaction=True, serialized_rollback=True)
@@ -113,10 +119,7 @@ async def test_connect_autenticado_sem_nenhuma_permissao_e_rejeitado():
     user = await _make_user(module_perms=None)
 
     communicator = await _communicator(sessao.pk, user)
-    connected, close_code = await communicator.connect()
-
-    assert not connected
-    assert close_code == 4403
+    assert await _recusado(communicator) == 4403
 
 
 @pytest.mark.django_db(transaction=True, serialized_rollback=True)
@@ -125,10 +128,7 @@ async def test_connect_sessao_inexistente_e_rejeitado_sem_excecao_nao_tratada():
     user = await _make_user(module_perms='painel')
 
     communicator = await _communicator(999999, user)
-    connected, close_code = await communicator.connect()
-
-    assert not connected
-    assert close_code == 4404
+    assert await _recusado(communicator) == 4404
 
 
 @pytest.mark.django_db(transaction=True, serialized_rollback=True)
@@ -258,9 +258,7 @@ async def test_rota_operador_exige_permissao_de_sessao():
     user = await _make_user(module_perms='painel')
 
     communicator = await _communicator(sessao.pk, user, operador=True)
-    connected, close_code = await communicator.connect()
-    assert not connected
-    assert close_code == 4403
+    assert await _recusado(communicator) == 4403
 
 
 @pytest.mark.django_db(transaction=True, serialized_rollback=True)
@@ -319,3 +317,21 @@ async def test_broadcast_monta_snapshot_uma_vez_por_papel_e_nao_por_conexao():
     assert payload_mesa['mostrar_voto'] is True
     assert await mesa.receive_nothing()
     await mesa.disconnect()
+
+
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
+@pytest.mark.asyncio
+async def test_origin_de_outro_site_e_recusado():
+    sessao = await _make_sessao()
+    user = await _make_user(module_perms='painel')
+
+    outro_site = await _communicator(sessao.pk, user, headers=[
+        (b'host', b'sapl.casa.leg.br'), (b'origin', b'https://malicioso.example')])
+    assert await _recusado(outro_site) == 4403
+
+    mesmo_site = await _communicator(sessao.pk, user, headers=[
+        (b'host', b'sapl.casa.leg.br'), (b'origin', b'https://sapl.casa.leg.br')])
+    connected, _ = await mesmo_site.connect()
+    assert connected
+    assert (await mesmo_site.receive_json_from())['type'] == 'data'
+    await mesmo_site.disconnect()
