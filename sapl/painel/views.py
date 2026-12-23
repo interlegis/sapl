@@ -1220,10 +1220,12 @@ def close_voting(request, controller_id):
                 "message": "A votação já foi encerrada por outra operação."
             }, status=409)
 
-        # Só contam os presentes: quem votou e teve a presença removida
-        # antes do encerramento fica de fora (e o voto é apagado abaixo).
+        # Só contam os presentes ativos, como no 3.1.x: quem votou e teve a
+        # presença removida, ou está inativo, fica de fora (e o voto é
+        # apagado abaixo).
         presentes = presenca_model.objects.filter(
-            sessao_plenaria_id=materia.sessao_plenaria_id)
+            sessao_plenaria_id=materia.sessao_plenaria_id,
+            parlamentar__ativo=True)
         votos = VotoParlamentar.objects.filter(
             **fase_sessao,
             parlamentar_id__in=presentes.values('parlamentar_id'))
@@ -1250,18 +1252,23 @@ def close_voting(request, controller_id):
             **fase_sessao)
         registro.save()
 
-        # user/ip de cada voto continuam sendo de quem votou.
-        votos.update(votacao=registro)
-        VotoParlamentar.objects.bulk_create([
+        # save() um a um, não update()/bulk_create(): o AuditLog é gravado
+        # pelo post_save. user/ip de cada voto continuam sendo de quem votou.
+        sem_voto = list(presentes.exclude(
+            parlamentar_id__in=votos.values('parlamentar_id')).values_list(
+            'parlamentar_id', flat=True).distinct())
+        for voto in votos:
+            voto.votacao = registro
+            voto.save()
+        ip = get_client_ip(request)
+        for parlamentar_id in sem_voto:
             VotoParlamentar(
-                parlamentar_id=presenca.parlamentar_id,
+                parlamentar_id=parlamentar_id,
                 voto='Não Votou',
                 votacao=registro,
                 user=request.user,
-                ip=get_client_ip(request),
-                **fase_sessao)
-            for presenca in presentes.exclude(
-                parlamentar_id__in=votos.values('parlamentar_id'))])
+                ip=ip,
+                **fase_sessao).save()
 
         materia.resultado = tipo_resultado.nome
         materia.votacao_aberta = False

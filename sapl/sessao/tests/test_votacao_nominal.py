@@ -720,3 +720,47 @@ def test_operador_de_sessao_fecha_e_cancela_sem_permissao_do_painel(acao):
 
     so_sessao = _client_com_permissoes('sessao')
     assert so_sessao.post(url, {'resultado_id': tipo_resultado.pk}).status_code == 200
+
+
+@pytest.mark.django_db(transaction=False)
+def test_close_voting_registra_votos_no_auditlog(admin_client):
+    sessao, ordem = _ordem_nominal_aberta()
+    votou = _presente(sessao)
+    nao_votou = _presente(sessao)
+    baker.make(VotoParlamentar, ordem=ordem, parlamentar=votou, voto='Sim')
+    tipo_resultado = baker.make(TipoResultadoVotacao, nome='Aprovada', natureza='A')
+
+    assert _close_voting(admin_client, sessao, tipo_resultado).status_code == 200
+
+    registro = RegistroVotacao.objects.get(ordem=ordem)
+    voto_sim = VotoParlamentar.objects.get(ordem=ordem, parlamentar=votou)
+    voto_nao_votou = VotoParlamentar.objects.get(ordem=ordem, parlamentar=nao_votou)
+    logs = AuditLog.objects.filter(model_name='VotoParlamentar')
+    vinculo = logs.filter(operation='U', object_id=voto_sim.pk).first()
+    assert vinculo is not None
+    assert vinculo.data['fields']['votacao'] == registro.pk
+    criacao = logs.get(operation='C', object_id=voto_nao_votou.pk)
+    assert criacao.data['fields']['voto'] == 'Não Votou'
+    assert criacao.data['fields']['votacao'] == registro.pk
+
+
+@pytest.mark.django_db(transaction=False)
+def test_close_voting_ignora_parlamentar_inativo_presente(admin_client):
+    sessao, ordem = _ordem_nominal_aberta()
+    sim = _presente(sessao)
+    nao = _presente(sessao)
+    inativo = _presente(sessao)
+    baker.make(VotoParlamentar, ordem=ordem, parlamentar=sim, voto='Sim')
+    baker.make(VotoParlamentar, ordem=ordem, parlamentar=nao, voto='Não')
+    baker.make(VotoParlamentar, ordem=ordem, parlamentar=inativo, voto='Sim')
+    Parlamentar.objects.filter(pk=inativo.pk).update(ativo=False)
+    sem_voto_inativo = _presente(sessao)
+    Parlamentar.objects.filter(pk=sem_voto_inativo.pk).update(ativo=False)
+    tipo_resultado = baker.make(TipoResultadoVotacao, nome='Aprovada', natureza='A')
+
+    assert _close_voting(admin_client, sessao, tipo_resultado).status_code == 200
+
+    registro = RegistroVotacao.objects.get(ordem=ordem)
+    assert (registro.numero_votos_sim, registro.numero_votos_nao) == (1, 1)
+    assert not VotoParlamentar.objects.filter(
+        ordem=ordem, parlamentar__in=[inativo, sem_voto_inativo]).exists()
