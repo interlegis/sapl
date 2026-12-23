@@ -417,5 +417,20 @@ def test_mensagem_votacao_aberta_so_com_materia_aberta():
         'Nenhuma matéria disponivel para votação.'
 
     baker.make(RegistroVotacao, ordem=ordem, materia=ordem.materia,
+               numero_votos_sim=1, numero_votos_nao=0, numero_abstencoes=0,
                tipo_resultado_votacao=baker.make(TipoResultadoVotacao))
     assert build_dados_painel(None, sessao.pk)['msg_painel'] == ''
+
+
+@pytest.mark.django_db(transaction=False)
+def test_registro_de_outra_materia_do_item_nao_conta_no_painel():
+    baker.make(ConfiguracoesAplicacao, mostrar_voto=True, mostrar_brasao_painel=False)
+    sessao, ordem = _ordem_nominal_aberta()
+    baker.make(RegistroVotacao, ordem=ordem, materia=ordem.materia,
+               numero_votos_sim=3, numero_votos_nao=0, numero_abstencoes=0,
+               tipo_resultado_votacao=baker.make(TipoResultadoVotacao))
+    assert build_dados_painel(None, sessao.pk)['numero_votos_sim'] == 3
+
+    OrdemDia.objects.filter(pk=ordem.pk).update(materia=_materia())
+
+    assert build_dados_painel(None, sessao.pk)['numero_votos_sim'] == 0

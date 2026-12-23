@@ -86,7 +86,11 @@ def _votacoes(tabela, etapa, fk):
             FROM sessao_registrovotacao rv
             JOIN sessao_tiporesultadovotacao trv
               ON (rv.tipo_resultado_votacao_id = trv.id)
-            WHERE rv.{fk} = x.id AND x.tipo_votacao != 4) rv ON TRUE
+            WHERE rv.{fk} = x.id
+              -- se a matéria do item mudar depois da votação, o registro
+              -- antigo não conta (o get_votos do 3.1.x filtrava a matéria)
+              AND rv.materia_id = x.materia_id
+              AND x.tipo_votacao != 4) rv ON TRUE
         LEFT JOIN LATERAL (
             SELECT jsonb_object_agg(
                         vp.parlamentar_id,
@@ -114,7 +118,8 @@ class Migration(migrations.Migration):
         os índices;
       - sem ORDER BY dentro da view, pelo mesmo motivo (quem consulta
         ordena);
-      - presenças com EXISTS no mandato, sem linhas repetidas.
+      - presenças com EXISTS no mandato, sem linhas repetidas;
+      - o RegistroVotacao só conta se for da matéria atual do item.
     """
 
     dependencies = [

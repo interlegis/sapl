@@ -856,6 +856,7 @@ def test_leitura_v2_recusa_nominal_votada_e_item_de_outra_sessao(admin_client):
     from sapl.sessao.models import RegistroLeitura
     sessao, nominal = _ordem_nominal_aberta()
     baker.make(RegistroVotacao, ordem=nominal, materia=nominal.materia,
+               numero_votos_sim=1, numero_votos_nao=0, numero_abstencoes=0,
                tipo_resultado_votacao=baker.make(TipoResultadoVotacao))
     OrdemDia.objects.filter(pk=nominal.pk).update(
         votacao_aberta=False, resultado='Aprovada')
