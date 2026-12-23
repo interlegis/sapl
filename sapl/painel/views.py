@@ -865,7 +865,16 @@ def broadcast_dados_painel(request, sessao_id):
     o broadcast (registrar voto, abrir/fechar matéria). A falha só fica no
     log; quem está conectado fica sem atualização até o próximo evento ou
     até recarregar a tela.
+
+    Dentro de transaction.atomic() o envio espera o commit: montado antes,
+    o snapshot de um voto podia não ver outro voto simultâneo e, sendo o
+    mais recente (gerado_em), ficaria na tela até o próximo evento. Fora de
+    uma transação, on_commit executa na hora.
     """
+    transaction.on_commit(lambda: _enviar_dados_painel(sessao_id))
+
+
+def _enviar_dados_painel(sessao_id):
     from asgiref.sync import async_to_sync
     from channels.layers import get_channel_layer
 

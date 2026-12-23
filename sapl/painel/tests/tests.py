@@ -363,3 +363,17 @@ def test_suplente_com_dois_mandatos_aparece_uma_vez_no_painel():
     ids = [p['parlamentar_id'] for p in data['presentes']]
     assert sorted(ids) == sorted(set(ids))
     assert data['num_presentes'] == 2
+
+
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
+def test_broadcast_dentro_de_transacao_espera_o_commit():
+    from unittest import mock
+
+    from django.db import transaction
+
+    from sapl.painel import views as painel_views
+    with mock.patch.object(painel_views, '_enviar_dados_painel') as enviar:
+        with transaction.atomic():
+            painel_views.broadcast_dados_painel(None, 1)
+            assert not enviar.called
+        enviar.assert_called_once_with(1)
