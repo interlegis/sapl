@@ -83,7 +83,7 @@ async def _painel_communicator(sessao_id, admin_user):
     return communicator
 
 
-@pytest.mark.django_db(transaction=False)
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
 @pytest.mark.asyncio
 async def test_voto_do_tablet_dispara_broadcast_com_voto_atualizado():
     # Limpeza explícita no final, em vez de confiar no rollback atômico do
@@ -115,7 +115,7 @@ async def test_voto_do_tablet_dispara_broadcast_com_voto_atualizado():
         await sync_to_async(sessao.delete)()
 
 
-@pytest.mark.django_db(transaction=False)
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
 @pytest.mark.asyncio
 async def test_encerrar_votacao_dispara_broadcast():
     """
@@ -156,7 +156,7 @@ async def test_encerrar_votacao_dispara_broadcast():
         await sync_to_async(sessao.delete)()
 
 
-@pytest.mark.django_db(transaction=False)
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
 @pytest.mark.asyncio
 async def test_abrir_votacao_dispara_broadcast():
     sessao, ordem_antiga = await _setup_ordem_aberta()
@@ -189,7 +189,7 @@ async def test_abrir_votacao_dispara_broadcast():
         await sync_to_async(sessao.delete)()
 
 
-@pytest.mark.django_db(transaction=False)
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
 @pytest.mark.asyncio
 async def test_cronometro_dispara_broadcast_com_valor_atualizado():
     sessao, ordem = await _setup_ordem_aberta()
@@ -215,7 +215,7 @@ async def test_cronometro_dispara_broadcast_com_valor_atualizado():
         await sync_to_async(sessao.delete)()
 
 
-@pytest.mark.django_db(transaction=False)
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
 @pytest.mark.asyncio
 async def test_criar_e_apagar_orador_disparam_broadcast():
     """

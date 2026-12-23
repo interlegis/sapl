@@ -35,6 +35,14 @@ def in_memory_channel_layer(settings):
     settings.CHANNEL_LAYERS = IN_MEMORY_LAYER
 
 
+# database_sync_to_async roda o ORM noutra thread, com outra conexão, fora
+# da transação que transaction=False desfaria no fim do teste: os dados
+# eram gravados de verdade e, com --reuse-db, quebravam testes de outros
+# apps. Por isso os testes async daqui usam transaction=True (as tabelas
+# são esvaziadas depois de cada teste) com serialized_rollback=True (os
+# dados criados pelas migrações são restaurados).
+
+
 @sync_to_async
 def _make_sessao():
     baker.make(ConfiguracoesAplicacao, mostrar_voto=True, mostrar_brasao_painel=False)
@@ -69,7 +77,7 @@ async def _communicator(sessao_id, user, session=None, operador=False,
     return communicator
 
 
-@pytest.mark.django_db(transaction=False)
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
 @pytest.mark.asyncio
 async def test_connect_autenticado_e_permitido_recebe_payload_inicial():
     sessao = await _make_sessao()
@@ -86,7 +94,7 @@ async def test_connect_autenticado_e_permitido_recebe_payload_inicial():
     await communicator.disconnect()
 
 
-@pytest.mark.django_db(transaction=False)
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
 @pytest.mark.asyncio
 async def test_connect_nao_autenticado_e_rejeitado():
     sessao = await _make_sessao()
@@ -98,7 +106,7 @@ async def test_connect_nao_autenticado_e_rejeitado():
     assert close_code == 4401
 
 
-@pytest.mark.django_db(transaction=False)
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
 @pytest.mark.asyncio
 async def test_connect_autenticado_sem_nenhuma_permissao_e_rejeitado():
     sessao = await _make_sessao()
@@ -111,7 +119,7 @@ async def test_connect_autenticado_sem_nenhuma_permissao_e_rejeitado():
     assert close_code == 4403
 
 
-@pytest.mark.django_db(transaction=False)
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
 @pytest.mark.asyncio
 async def test_connect_sessao_inexistente_e_rejeitado_sem_excecao_nao_tratada():
     user = await _make_user(module_perms='painel')
@@ -123,7 +131,7 @@ async def test_connect_sessao_inexistente_e_rejeitado_sem_excecao_nao_tratada():
     assert close_code == 4404
 
 
-@pytest.mark.django_db(transaction=False)
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
 @pytest.mark.asyncio
 async def test_broadcast_no_grupo_da_sessao_e_recebido_pelo_cliente_conectado():
     sessao = await _make_sessao()
@@ -144,7 +152,7 @@ async def test_broadcast_no_grupo_da_sessao_e_recebido_pelo_cliente_conectado():
     await communicator.disconnect()
 
 
-@pytest.mark.django_db(transaction=False)
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
 @pytest.mark.asyncio
 async def test_ping_recebe_pong():
     sessao = await _make_sessao()
@@ -175,7 +183,7 @@ def test_get_client_ip_from_scope_nunca_devolve_none(scope, esperado):
     assert get_client_ip_from_scope(scope) == esperado
 
 
-@pytest.mark.django_db(transaction=False)
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
 @pytest.mark.asyncio
 async def test_voto_pelo_ws_atras_do_proxy_grava_ip_do_cabecalho():
     from unittest import mock
@@ -214,7 +222,7 @@ def _set_mostrar_voto(valor):
     ConfiguracoesAplicacao.objects.update(mostrar_voto=valor)
 
 
-@pytest.mark.django_db(transaction=False)
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
 @pytest.mark.asyncio
 async def test_telao_com_permissoes_da_mesa_recebe_voto_mascarado():
     sessao = await _make_sessao()
@@ -229,7 +237,7 @@ async def test_telao_com_permissoes_da_mesa_recebe_voto_mascarado():
     await communicator.disconnect()
 
 
-@pytest.mark.django_db(transaction=False)
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
 @pytest.mark.asyncio
 async def test_rota_operador_recebe_voto_desmascarado():
     sessao = await _make_sessao()
@@ -244,7 +252,7 @@ async def test_rota_operador_recebe_voto_desmascarado():
     await communicator.disconnect()
 
 
-@pytest.mark.django_db(transaction=False)
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
 @pytest.mark.asyncio
 async def test_rota_operador_exige_permissao_de_sessao():
     sessao = await _make_sessao()
@@ -256,7 +264,7 @@ async def test_rota_operador_exige_permissao_de_sessao():
     assert close_code == 4403
 
 
-@pytest.mark.django_db(transaction=False)
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
 @pytest.mark.asyncio
 async def test_rota_publica_nao_aceita_voto():
     from unittest import mock
