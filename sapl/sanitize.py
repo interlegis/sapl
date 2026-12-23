@@ -22,13 +22,14 @@ escapados em vez de re-sanitizados.
 """
 
 import html
-import re
+from dataclasses import dataclass
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
 import nh3
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
+from django.utils.functional import cached_property
 
 SANITIZE_RICH_TAGS = {
     'p', 'br', 'hr', 'div', 'span',
@@ -160,116 +161,165 @@ def _limpa_plain(value):
 
 _validar_url = URLValidator(schemes=['http', 'https'])
 _REL_LINK = 'nofollow ugc noopener noreferrer'
-_LINK_SEM_DESTINO = re.compile(
-    rf'<a(?: rel="{_REL_LINK}"| target="_blank")*>([^<]*)</a>')
+# Como no nh3, em atributos entre aspas duplas, < e > são literais.
+_ESCAPE_ATRIBUTO = str.maketrans({
+    '&': '&amp;', '"': '&quot;', '\xa0': '&nbsp;'})
 
 
-def _atributo_link(tag, nome, valor):
-    # O nh3 também passa pelo filtro o rel que ele próprio acrescentou.
-    if nome == 'rel' and valor == _REL_LINK:
-        return valor
-    if nome == 'target' and valor.lower() == '_blank':
-        return '_blank'
-    if nome == 'href':
+def _escapar(texto):
+    # Mesmo escape do nh3, que também codifica o espaço não separável.
+    return html.escape(texto, quote=False).replace('\xa0', '&nbsp;')
+
+
+@dataclass(frozen=True)
+class Link:
+    """Um link recusado conserva apenas o rótulo."""
+
+    text: str
+    attrs: tuple = ()
+
+    @property
+    def valid(self):
+        return bool(self.attrs)
+
+    @staticmethod
+    def _normalizar_href(href):
+        """Devolve o endereço normalizado, ou '' se o destino for recusado."""
         # O navegador ignora tabulações e quebras de linha no endereço.
-        valor = valor.translate({9: None, 10: None, 13: None})
-        valor = valor.strip().replace(' ', '%20')
+        href = (href or '').translate({9: None, 10: None, 13: None})
+        href = href.strip().replace(' ', '%20')
         # O URLValidator do Django 2.2 não limita o tamanho da entrada.
-        if '\\' in valor or len(valor) > 2048:
-            return None
+        if '\\' in href or len(href) > 2048:
+            return ''
         try:
-            _validar_url(valor)
-            url = urlsplit(valor)
+            _validar_url(href)
+            url = urlsplit(href)
             if url.username is None and url.port != 0:
-                return valor
+                return href
         except (ValidationError, ValueError):
-            return None
-    return None
+            pass
+        return ''
+
+    @classmethod
+    def parse(cls, attrs, text):
+        # A comparação com as anexadas é literal. Preservar a ordem dos
+        # atributos aceitos evita mudar o texto ao regravar só a principal.
+        aceitos = {}
+        for nome, valor in attrs:
+            if nome == 'href':
+                href = cls._normalizar_href(valor)
+                if href:
+                    aceitos['href'] = href
+            elif nome == 'target' and (valor or '').lower() == '_blank':
+                aceitos['target'] = '_blank'
+        if 'href' not in aceitos:
+            return cls(text)
+        return cls(text, tuple(aceitos.items()))
+
+    def as_html(self):
+        if not self.valid:
+            return _escapar(self.text)
+        attrs = ' '.join(f'{nome}="{valor.translate(_ESCAPE_ATRIBUTO)}"'
+                         for nome, valor in self.attrs)
+        return f'<a {attrs} rel="{_REL_LINK}">{_escapar(self.text)}</a>'
+
+    def as_dict(self):
+        return dict(self.attrs, texto=self.text, rel=_REL_LINK)
 
 
-def _sanitizar_links(valor):
-    """Produz HTML para exibição, inclusive de tramitações anteriores."""
-    limpo = nh3.clean(
-        str(valor or ''), tags={'a'}, attributes={'a': {'href'}},
-        # Recusar outros alvos antes de gerar rel mantém a ordem dos
-        # atributos estável mesmo quando target vem antes de href.
-        tag_attribute_values={'a': {'target': {'_blank'}}},
-        attribute_filter=_atributo_link, url_schemes={'http', 'https'},
-        clean_content_tags=SANITIZE_CLEAN_CONTENT_TAGS,
-        link_rel=_REL_LINK, strip_comments=True)
-    # Sem href só resta o rótulo. Regravar não pode mudar a ordem dos
-    # atributos e diferenciar o texto da matéria daquele das anexadas.
-    return _LINK_SEM_DESTINO.sub(r'\1', limpo)
-
-
-class _PartesTextoAcao(HTMLParser):
-    """Separa texto e links já sanitizados para o quadro da sessão."""
+class _LinkParser(HTMLParser):
+    """Separa texto e links. Use ``parse``, que sanitiza antes de separar."""
 
     def __init__(self):
         super().__init__()
-        self.partes = []
-        self.link = None
+        self.parts = []
+        self._attrs = None
+        self._text = ''
+
+    @classmethod
+    def parse(cls, value):
+        parser = cls()
+        parser.feed(cls.clean(value))
+        parser.close()
+        return parser.parts
+
+    @staticmethod
+    def clean(value):
+        """Remove toda a marcação, exceto <a> com href e target."""
+        return nh3.clean(
+            str(value or ''), tags={'a'}, attributes={'a': {'href', 'target'}},
+            url_schemes={'http', 'https'},
+            clean_content_tags=SANITIZE_CLEAN_CONTENT_TAGS,
+            link_rel=None, strip_comments=True)
 
     def handle_starttag(self, tag, attrs):
-        self.link = dict(attrs, texto='')
-        self.partes.append(self.link)
+        self._attrs, self._text = attrs, ''
 
     def handle_data(self, data):
-        if self.link is None:
-            self.partes.append(data)
+        if self._attrs is None:
+            self.parts.append(data)
         else:
-            self.link['texto'] += data
+            self._text += data
 
     def handle_endtag(self, tag):
-        self.link = None
+        self.parts.append(Link.parse(self._attrs, self._text))
+        self._attrs = None
 
 
 class TextWithLinks:
-    """Representações do texto de uma tramitação legislativa."""
+    """Texto de uma tramitação legislativa e suas representações.
+
+    ``value`` é o original; ``parts``, a sequência de textos (sem escape) e
+    ``Link``. O nh3 precisa rodar antes da separação: dividir HTML ainda não
+    sanitizado produziria trechos diferentes dos que o navegador enxerga.
+    """
 
     def __init__(self, value):
-        self._value = value
+        self.value = value
 
-    def _normalizar(self):
-        """Devolve o texto estável e indica se há links válidos."""
-        limpo = self.as_html()
-        # Apenas as âncoras têm '<' literal na saída deste filtro.
-        if '<' in limpo:
-            return limpo, True
-
-        # Não transformar uma marcação escrita como texto em um link
-        # na próxima gravação, nem decodificá-la de novo na sessão.
-        if '&' in limpo:
-            texto = html.unescape(limpo)
-            if _sanitizar_links(texto) == limpo:
-                return texto, False
-        return limpo, False
-
-    def for_storage(self):
-        """Mantém texto puro no banco e na API sempre que possível."""
-        if not self._value:
-            return self._value
-        texto, _ = self._normalizar()
-        return texto
+    @cached_property
+    def parts(self):
+        """Separa uma vez, somente quando a saída precisa dos links."""
+        return _LinkParser.parse(self.value)
 
     def as_html(self):
         """HTML restrito a links, inclusive para registros antigos."""
-        return _sanitizar_links(self._value)
-
-    def as_text(self):
-        """Texto sem marcação para os dois modelos de e-mail."""
-        return sanitize_html(self._value)
+        return ''.join(p.as_html() if isinstance(p, Link) else _escapar(p)
+                       for p in self.parts)
 
     def as_parts(self):
-        """Trechos de texto e links em ordem, prontos para a sessão."""
-        texto, tem_links = self._normalizar()
-        if not tem_links:
-            return [texto]
+        """Texto e links em ordem, prontos para o JSON da sessão."""
+        saida = ['']
+        for p in self.parts:
+            if isinstance(p, Link) and p.valid:
+                saida += [p.as_dict(), '']
+            else:
+                # Junta ao texto anterior o rótulo de um link recusado.
+                saida[-1] += p.text if isinstance(p, Link) else p
+        return [p for p in saida if p] or ['']
 
-        leitor = _PartesTextoAcao()
-        leitor.feed(texto)
-        leitor.close()
-        return leitor.partes
+    def as_text(self):
+        """Texto sem marcação, para e-mails.
+
+        Parte de ``value``: em ``parts``, marcação codificada em entidades
+        já foi decodificada e apareceria como texto.
+        """
+        return sanitize_html(self.value)
+
+    def for_storage(self):
+        """Mantém texto puro no banco e na API sempre que possível."""
+        if not self.value:
+            return self.value
+        if any(isinstance(p, Link) and p.valid for p in self.parts):
+            return self.as_html()
+        # Sem link válido, há um único trecho de texto. Só marcação ou
+        # entidades podem ganhar outro sentido na próxima gravação.
+        texto, = self.as_parts()
+        if '<' in texto or '&' in texto:
+            escapado = _escapar(texto)
+            if _LinkParser.clean(texto) != escapado:
+                return escapado
+        return texto
 
 
 def sanitize_field(model, fieldname, value):

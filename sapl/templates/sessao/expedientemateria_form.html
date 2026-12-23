@@ -59,12 +59,11 @@
         if (typeof parte === 'string') {
           campo.appendChild(document.createTextNode(parte))
         } else {
-          const link = document.createElement('a')
-          link.textContent = parte.texto
-          link.href = parte.href
-          link.rel = parte.rel
-          if (parte.target === '_blank') link.target = '_blank'
-          campo.appendChild(link)
+          const link = $('<a>')
+            .text(parte.texto)
+            .attr({ href: parte.href, rel: parte.rel })
+          if (parte.target === '_blank') link.attr('target', '_blank')
+          $(campo).append(link)
         }
       }
     }

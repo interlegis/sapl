@@ -66,8 +66,8 @@ def test_partes_preservam_ordem_espacos_e_entidades():
 @pytest.mark.parametrize('entrada, esperado', [
     ('', ''),
     ('A &amp; B, prazo &lt; 10', 'A & B, prazo < 10'),
-    ('A &amp;amp; B', 'A &amp;amp; B'),
-    ('<a href="/doc">Ler &lt;texto&gt;</a>', 'Ler &lt;texto&gt;'),
+    ('A &amp;amp; B', 'A &amp; B'),
+    ('<a href="/doc">Ler &lt;texto&gt;</a>', 'Ler <texto>'),
     ('<a href="/doc" target="_blank">Ofício</a>', 'Ofício'),
     ('<a href="mailto:teste@example.org">Contato</a>', 'Contato'),
 ])
@@ -126,13 +126,34 @@ def test_texto_simples_nao_recebe_html(texto):
 
 
 def test_marcacao_codificada_permanece_texto_ao_regravar():
-    texto = '&lt;a href="https://example.org/doc"&gt;Anexo&lt;/a&gt;'
+    original = '&lt;a href="https://example.org/doc"&gt;Anexo&lt;/a&gt;'
+    texto = original
     for _ in range(2):
         texto = sanitize_field(Tramitacao, 'texto', texto)
+        assert texto == original
         _, exibido = get_field_display(Tramitacao(texto=texto), 'texto')
         assert '<a ' not in exibido
         assert '&lt;a ' in exibido
-        assert TextWithLinks(texto).as_parts() == [texto]
+        assert TextWithLinks(texto).as_parts() == [
+            '<a href="https://example.org/doc">Anexo</a>']
+
+
+def test_link_dentro_de_textarea_continua_sendo_texto():
+    exemplo = '<a href="https://example.org/doc">Anexo</a>'
+    texto = TextWithLinks(f'<textarea>{exemplo}</textarea>')
+    assert texto.as_parts() == [exemplo]
+    assert TextWithLinks(texto.for_storage()).as_parts() == [exemplo]
+    assert '<a ' not in texto.as_html()
+
+
+def test_aspas_e_entidades_no_endereco_e_no_rotulo():
+    original = ('<a href="https://example.org/?q=&quot;Ata&quot;&amp;n=1" '
+                'rel="nofollow ugc noopener noreferrer">A &amp; B</a>')
+    texto = TextWithLinks(original)
+    assert texto.for_storage() == texto.as_html() == original
+    assert texto.as_parts() == [
+        {'texto': 'A & B', 'href': 'https://example.org/?q="Ata"&n=1',
+         'rel': 'nofollow ugc noopener noreferrer'}]
 
 
 @pytest.mark.django_db
@@ -347,6 +368,39 @@ def test_reenvio_pela_api_mantem_exclusao_e_nova_tramitacao(
     nova = materia.tramitacao_set.get()
     verificar_links(nova.texto)
     assert nova.texto == anexa.tramitacao_set.get().texto
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('atributos', [
+    'target="_blank" href="https://example.org/doc"',
+    'href="https://example.org/doc?a=2>1"',
+    'href="https://example.org/doc?a=1<2"',
+])
+def test_patch_preserva_tramitacao_anterior_e_anexada(
+        admin_client, materia_com_anexada, atributos):
+    materia, anexa, criar, dados = materia_com_anexada
+    assert admin_client.post(criar, dados).status_code == 302
+    acao = materia.tramitacao_set.get()
+    copia = anexa.tramitacao_set.get()
+    # Reproduz o formato já gravado, sem passar pelo pre_save atual.
+    anterior = (f'<a {atributos} rel="nofollow ugc noopener noreferrer">'
+                'Anexo</a>')
+    grupo = Tramitacao.objects.filter(pk__in=[acao.pk, copia.pk])
+    grupo.update(texto=anterior)
+
+    url = f'/api/materia/tramitacao/{acao.pk}/'
+    resposta = admin_client.patch(url, {'urgente': acao.urgente},
+                                  content_type='application/json')
+    assert resposta.status_code == 200
+    assert resposta.json()['texto'] == anterior
+    acao.refresh_from_db()
+    assert acao.texto == anterior
+
+    editar = reverse('sapl.materia:tramitacao_update', args=[acao.pk])
+    dados['texto'] = 'Recebida e encaminhada.'
+    assert admin_client.post(editar, dados).status_code == 302
+    copia.refresh_from_db()
+    assert copia.texto == dados['texto']
 
 
 def test_ajuda_de_links_na_criacao_edicao_e_lote():
