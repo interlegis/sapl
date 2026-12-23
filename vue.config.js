@@ -148,11 +148,6 @@ module.exports = {
       .end()
 
     config
-      .entry('painel-controle')
-      .add('./frontend/src/__apps/painel-controle/main.js')
-      .end()
-
-    config
       .entry('voto-individual')
       .add('./frontend/src/__apps/voto-individual/main.js')
       .end()

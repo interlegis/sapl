@@ -43,7 +43,7 @@ from sapl.sessao.views import (AdicionarVariasMateriasExpediente,
                                leitura_v2_view, leitura_v2_action)
 
 
-from django.views.generic import RedirectView, TemplateView
+from django.views.generic import RedirectView
 
 from .apps import AppConfig
 
@@ -200,8 +200,6 @@ urlpatterns = [
     url(r'^sessao/(?P<pk>\d+)/materia/expediente/leitura/v2/(?P<oid>\d+)/(?P<mid>\d+)/salvar$',
         lambda request, **kw: leitura_v2_action(request, fase='expediente', **kw),
         name='leituraexp_v2_action'),
-    url(r'^sessao/(?P<pk>\d+)/v2/painel$',
-        TemplateView.as_view(template_name='sessao/painel_v2.html')),
 
     url(r'^sessao/(?P<pk>\d+)/materia/ordemdia/votacao/nominal/edit/(?P<oid>\d+)/(?P<mid>\d+)$',
         VotacaoNominalEditView.as_view(), name='votacaonominaledit'),
