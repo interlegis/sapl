@@ -429,7 +429,11 @@ def test_registro_de_outra_materia_do_item_nao_conta_no_painel():
     baker.make(RegistroVotacao, ordem=ordem, materia=ordem.materia,
                numero_votos_sim=3, numero_votos_nao=0, numero_abstencoes=0,
                tipo_resultado_votacao=baker.make(TipoResultadoVotacao))
-    assert build_dados_painel(None, sessao.pk)['numero_votos_sim'] == 3
+    dados = build_dados_painel(None, sessao.pk)
+    assert dados['numero_votos_sim'] == 3
+    # o telão (painelStore) depende destas chaves e valores
+    assert dados['tipo_votacao'] == 'Nominal'
+    assert dados['registro'] is True
 
     OrdemDia.objects.filter(pk=ordem.pk).update(materia=_materia())
 
