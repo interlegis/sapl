@@ -116,6 +116,10 @@ CHANNEL_LAYERS = {
             'hosts': [config('REDIS_URL', cast=str, default='redis://127.0.0.1:6379/0')],
             'capacity': 1000,
             'expiry': 60,
+            # Várias Casas podem dividir o mesmo Redis: sem prefixo próprio, o
+            # grupo sessao_<id> de uma recebe os avisos da outra.
+            'prefix': 'asgi:{}:'.format(
+                config('POD_NAMESPACE', cast=str, default='sapl')),
         },
     },
 }

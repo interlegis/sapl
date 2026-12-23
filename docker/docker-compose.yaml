@@ -1,6 +1,6 @@
 services:
   sapldb:
-    image: postgres:16-bookworm
+    image: postgres:10.5-alpine
     restart: always
     container_name: postgres
     labels:
@@ -34,12 +34,16 @@ services:
       - sapl-net
   saplredis:
     image: redis:7-alpine
+    restart: always
+    container_name: redis
     command: ["redis-server", "--save", "", "--appendonly", "no"]
+    networks:
+      - sapl-net
   sapl:
-#    image: interlegis/sapl:3.1.165-RC5
-    build:
-      context: ../
-      dockerfile: ./docker/Dockerfile
+    image: interlegis/sapl:3.1.165-RC5
+#    build:
+#      context: ../
+#      dockerfile: ./docker/Dockerfile
     container_name: sapl
     labels:
        NAME: "sapl"
@@ -67,6 +71,7 @@ services:
     depends_on:
       - sapldb
       - saplsolr
+      - saplredis
     ports:
       - "80:80"
     networks:
