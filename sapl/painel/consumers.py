@@ -24,8 +24,10 @@ def _origem_confere(scope):
     origin = headers.get(b'origin')
     if not origin:
         return True
-    host = headers.get(b'host', b'').decode('latin1').lower()
-    return urlsplit(origin.decode('latin1')).netloc.lower() == host
+    # Só o nome do host: um proxy na frente (ingress, nginx com $host) pode
+    # tirar a porta do Host, e a Origin mantém. Outro site tem outro nome.
+    host = urlsplit('//' + headers.get(b'host', b'').decode('latin1')).hostname
+    return urlsplit(origin.decode('latin1')).hostname == host
 
 
 class _AcaoRecusada(Exception):

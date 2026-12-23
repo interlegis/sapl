@@ -329,8 +329,9 @@ async def test_origin_de_outro_site_e_recusado():
         (b'host', b'sapl.casa.leg.br'), (b'origin', b'https://malicioso.example')])
     assert await _recusado(outro_site) == 4403
 
+    # Origin com porta e Host sem ela (proxy que reescreve o Host)
     mesmo_site = await _communicator(sessao.pk, user, headers=[
-        (b'host', b'sapl.casa.leg.br'), (b'origin', b'https://sapl.casa.leg.br')])
+        (b'host', b'sapl.casa.leg.br'), (b'origin', b'http://SAPL.casa.leg.br:8080')])
     connected, _ = await mesmo_site.connect()
     assert connected
     assert (await mesmo_site.receive_json_from())['type'] == 'data'
