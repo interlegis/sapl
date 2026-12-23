@@ -8,7 +8,9 @@
 {% block vue_content %}
 <style>[v-cloak]{display:none}</style>
 {{ tipos_resultado|json_script:"tipos-resultado" }}
-<div id="votacao" v-cloak data-controller-id="{{ pk }}">
+<div id="votacao" v-cloak data-controller-id="{{ pk }}"
+     data-cancel-url="{% url 'sapl.painel:cancel_voting' pk %}"
+     data-close-url="{% url 'sapl.painel:close_voting' pk %}">
     <ws-status-banner :status="wsStatus" :message="wsErrorMessage"></ws-status-banner>
     <votacao-nominal
         :is-open="isOpen"

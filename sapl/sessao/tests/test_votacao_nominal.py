@@ -644,3 +644,16 @@ def test_toggle_registro_nao_regrava_outros_campos():
     ordem.refresh_from_db()
     assert ordem.registro_aberto is True
     assert ordem.resultado == 'Aprovada'
+
+
+@pytest.mark.django_db(transaction=False)
+def test_tela_v2_entrega_urls_de_cancelar_e_fechar_que_existem(admin_client):
+    sessao, _ordem = _ordem_nominal_aberta()
+    response = admin_client.get(
+        reverse('sapl.sessao:votacaonominal_v2', kwargs={'pk': sessao.pk}))
+    assert response.status_code == 200
+    html = response.content.decode()
+    for nome in ('cancel_voting', 'close_voting'):
+        url = reverse('sapl.painel:' + nome, kwargs={'controller_id': sessao.pk})
+        assert 'data-{}-url="{}"'.format(nome.split('_')[0], url) in html
+        assert not url.startswith('/v2/')

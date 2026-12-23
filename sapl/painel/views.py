@@ -971,7 +971,7 @@ def vote_controller(request, controller_id):
     """
     HTTP endpoint to cast/update a vote and broadcast the updated painel
     snapshot to all connected WebSocket clients.
-    POST /v2/painel/controller/<sessao_id>/vote
+    POST /painel/controller/<sessao_id>/vote
     Body (form-encoded or JSON):
         parlamentar_id: int
         voto: str ("Sim", "Não", "Abstenção", "Não Votou")
@@ -1070,7 +1070,7 @@ def votos_status(request, controller_id):
 def cancel_voting(request, controller_id):
     """
     HTTP endpoint to cancel the current open voting and discard all votes.
-    POST /v2/painel/controller/<sessao_id>/cancel
+    POST /painel/controller/<sessao_id>/cancel
     """
     from sapl.sessao.views import fechar_votacao_materia
 
@@ -1109,7 +1109,7 @@ def cancel_voting(request, controller_id):
 def close_voting(request, controller_id):
     """
     HTTP endpoint to close the current voting and save the result.
-    POST /v2/painel/controller/<sessao_id>/close
+    POST /painel/controller/<sessao_id>/close
     Body (JSON):
         resultado_id: int (TipoResultadoVotacao id)
         observacoes: str (optional)

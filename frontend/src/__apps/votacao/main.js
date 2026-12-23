@@ -148,11 +148,11 @@ const v = new Vue({ // eslint-disable-line
     },
 
     cancelURL () {
-      return `/v2/painel/controller/${this.controllerId}/cancel`
+      return this.$el.dataset.cancelUrl || `/painel/controller/${this.controllerId}/cancel`
     },
 
     closeURL () {
-      return `/v2/painel/controller/${this.controllerId}/close`
+      return this.$el.dataset.closeUrl || `/painel/controller/${this.controllerId}/close`
     },
 
     onCancelar () {
