@@ -228,6 +228,13 @@ one either):
 - `user.has_module_perms('sessao')` — same as the operator screen's
   `SessaoPermissionMixin` gate.
 
+Votes arrive masked on this route whatever the user's permissions
+(the public telão usually logs in with a user that also has `painel` and
+`sessao` perms). Only `/ws/painel/<sessao_id>/operador/`, used by the
+Mesa's nominal screen, receives unmasked votes and accepts `vote` and
+`registro_toggle`; it requires `user.has_module_perms('sessao')`, the
+same gate as `votacao_nominal_v2_view`.
+
 Unauthenticated connections close with code `4401`; authenticated but
 unauthorized close with `4403`; a nonexistent `sessao_id` closes with
 `4404` (all handled explicitly — no uncaught exceptions on bad input,

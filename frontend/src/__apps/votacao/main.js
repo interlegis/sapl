@@ -118,7 +118,7 @@ const v = new Vue({ // eslint-disable-line
 
     wsURL () {
       const proto = location.protocol === 'https:' ? 'wss' : 'ws'
-      return `${proto}://${location.host}/ws/painel/${this.controllerId}/`
+      return `${proto}://${location.host}/ws/painel/${this.controllerId}/operador/`
     },
 
     // Voto vai pelo WebSocket já aberto (PainelConsumer.receive_json,

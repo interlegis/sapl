@@ -18,6 +18,8 @@ application = ProtocolTypeRouter({
     "websocket": AllowedHostsOriginValidator(
         AuthMiddlewareStack(URLRouter([
             path("ws/painel/<int:sessao_id>/", PainelConsumer.as_asgi()),
+            path("ws/painel/<int:sessao_id>/operador/", PainelConsumer.as_asgi(),
+                 {'operador': True}),
         ]))
     ),
 })

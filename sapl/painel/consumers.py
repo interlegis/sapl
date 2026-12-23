@@ -38,14 +38,24 @@ class PainelConsumer(AsyncJsonWebsocketConsumer):
     """
 
     async def connect(self):
-        self.sessao_id = self.scope['url_route']['kwargs']['sessao_id']
+        kwargs = self.scope['url_route']['kwargs']
+        self.sessao_id = kwargs['sessao_id']
+        # Rota /operador/: só a tela da Mesa (votação nominal) conecta por
+        # ela. O papel vem da rota, não do usuário: o telão costuma logar
+        # com um usuário que tem as mesmas permissões de módulo da Mesa, e
+        # não pode receber o voto desmascarado.
+        self.rota_operador = bool(kwargs.get('operador'))
         user = self.scope['user']
 
         if not user.is_authenticated:
             await self.close(code=4401)
             return
 
-        if not await self._user_pode_conectar(user):
+        if self.rota_operador:
+            pode_conectar = await self._is_operator(user)
+        else:
+            pode_conectar = await self._user_pode_conectar(user)
+        if not pode_conectar:
             await self.close(code=4403)
             return
 
@@ -55,8 +65,11 @@ class PainelConsumer(AsyncJsonWebsocketConsumer):
 
         # Papéis calculados uma vez, na conexão — reaproveitados em todo
         # refresh subsequente sem reconsultar as permissões do usuário.
-        self.is_operator = await self._is_operator(user)
-        self.can_cast_vote = await self._can_cast_vote(user)
+        # Registrar voto e bloquear/reabrir o registro é coisa da Mesa, com
+        # o mesmo gate da tela (sessao), como era em nominal.html: assim o
+        # Operador de Sessão volta a poder registrar.
+        self.is_operator = self.rota_operador
+        self.can_cast_vote = self.rota_operador
 
         self.group_name = 'sessao_{}'.format(self.sessao_id)
         await self.channel_layer.group_add(self.group_name, self.channel_name)
@@ -193,22 +206,11 @@ class PainelConsumer(AsyncJsonWebsocketConsumer):
     @database_sync_to_async
     def _is_operator(self, user):
         """
-        Papel "operador/Mesa" pra fins de mascaramento de voto (ver
-        build_dados_painel(force_mostrar_voto=...)) — mais amplo que
-        can_cast_vote de propósito: cobre tanto quem registra o voto
-        nominal quanto quem só opera o painel (abre/fecha, cronômetro),
-        que também não deveria ficar sujeito à máscara pensada pro
-        público.
+        Quem pode conectar pela rota /operador/ (e então receber o voto
+        desmascarado): o mesmo gate da tela que a usa,
+        votacao_nominal_v2_view (_check_sessao_permission).
         """
-        return user.has_module_perms(PainelAppConfig.label) or \
-            user.has_module_perms('sessao')
-
-    @database_sync_to_async
-    def _can_cast_vote(self, user):
-        # Mesmo gate de vote_controller (check_permission em
-        # sapl/painel/views.py) — import local, mesmo motivo de sempre.
-        from sapl.painel.views import check_permission
-        return check_permission(user)
+        return user.has_module_perms('sessao')
 
     @database_sync_to_async
     def _sessao_existe(self, sessao_id):

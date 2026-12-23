@@ -55,12 +55,17 @@ def _make_user(module_perms=None):
     return user
 
 
-async def _communicator(sessao_id, user, session=None):
+async def _communicator(sessao_id, user, session=None, operador=False,
+                        headers=None):
+    path = '/ws/painel/{}/{}'.format(sessao_id, 'operador/' if operador else '')
     communicator = WebsocketCommunicator(
-        PainelConsumer.as_asgi(), '/ws/painel/{}/'.format(sessao_id))
+        PainelConsumer.as_asgi(), path, headers=headers)
     communicator.scope['user'] = user
     communicator.scope['session'] = session if session is not None else {}
-    communicator.scope['url_route'] = {'kwargs': {'sessao_id': sessao_id}}
+    kwargs = {'sessao_id': sessao_id}
+    if operador:
+        kwargs['operador'] = True
+    communicator.scope['url_route'] = {'kwargs': kwargs}
     return communicator
 
 
@@ -175,14 +180,11 @@ def test_get_client_ip_from_scope_nunca_devolve_none(scope, esperado):
 async def test_voto_pelo_ws_atras_do_proxy_grava_ip_do_cabecalho():
     from unittest import mock
     sessao = await _make_sessao()
-    user = await _make_user(module_perms='painel')
+    user = await _make_user(module_perms='sessao')
 
-    communicator = WebsocketCommunicator(
-        PainelConsumer.as_asgi(), '/ws/painel/{}/'.format(sessao.pk),
+    communicator = await _communicator(
+        sessao.pk, user, operador=True,
         headers=[(b'x-forwarded-for', b'10.1.2.3')])
-    communicator.scope['user'] = user
-    communicator.scope['session'] = {}
-    communicator.scope['url_route'] = {'kwargs': {'sessao_id': sessao.pk}}
     communicator.scope['client'] = None
 
     with mock.patch('sapl.painel.views._cast_vote',
@@ -195,4 +197,80 @@ async def test_voto_pelo_ws_atras_do_proxy_grava_ip_do_cabecalho():
         resposta = await communicator.receive_json_from()
         assert resposta['type'] == 'vote_ack'
         assert cast.call_args.kwargs['ip'] == '10.1.2.3'
+    await communicator.disconnect()
+
+
+@sync_to_async
+def _make_user_painel_e_sessao():
+    user = get_user_model().objects.create_user(
+        username='ws-telao-{}'.format(uuid.uuid4().hex[:12]), password='x')
+    user.user_permissions.add(*Permission.objects.filter(
+        content_type__app_label__in=['painel', 'sessao']))
+    return user
+
+
+@sync_to_async
+def _set_mostrar_voto(valor):
+    ConfiguracoesAplicacao.objects.update(mostrar_voto=valor)
+
+
+@pytest.mark.django_db(transaction=False)
+@pytest.mark.asyncio
+async def test_telao_com_permissoes_da_mesa_recebe_voto_mascarado():
+    sessao = await _make_sessao()
+    await _set_mostrar_voto(False)
+    user = await _make_user_painel_e_sessao()
+
+    communicator = await _communicator(sessao.pk, user)
+    connected, _ = await communicator.connect()
+    assert connected
+    payload = (await communicator.receive_json_from())['payload']
+    assert payload['mostrar_voto'] is False
+    await communicator.disconnect()
+
+
+@pytest.mark.django_db(transaction=False)
+@pytest.mark.asyncio
+async def test_rota_operador_recebe_voto_desmascarado():
+    sessao = await _make_sessao()
+    await _set_mostrar_voto(False)
+    user = await _make_user(module_perms='sessao')
+
+    communicator = await _communicator(sessao.pk, user, operador=True)
+    connected, _ = await communicator.connect()
+    assert connected
+    payload = (await communicator.receive_json_from())['payload']
+    assert payload['mostrar_voto'] is True
+    await communicator.disconnect()
+
+
+@pytest.mark.django_db(transaction=False)
+@pytest.mark.asyncio
+async def test_rota_operador_exige_permissao_de_sessao():
+    sessao = await _make_sessao()
+    user = await _make_user(module_perms='painel')
+
+    communicator = await _communicator(sessao.pk, user, operador=True)
+    connected, close_code = await communicator.connect()
+    assert not connected
+    assert close_code == 4403
+
+
+@pytest.mark.django_db(transaction=False)
+@pytest.mark.asyncio
+async def test_rota_publica_nao_aceita_voto():
+    from unittest import mock
+    sessao = await _make_sessao()
+    user = await _make_user_painel_e_sessao()
+
+    communicator = await _communicator(sessao.pk, user)
+    with mock.patch('sapl.painel.views._cast_vote') as cast:
+        connected, _ = await communicator.connect()
+        assert connected
+        await communicator.receive_json_from()
+        await communicator.send_json_to(
+            {'type': 'vote', 'parlamentar_id': 1, 'voto': 'Sim'})
+        resposta = await communicator.receive_json_from()
+        assert resposta['type'] == 'vote_error'
+        assert not cast.called
     await communicator.disconnect()
