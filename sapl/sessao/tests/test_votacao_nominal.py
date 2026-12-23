@@ -833,3 +833,45 @@ def test_tela_nominal_sem_nominal_aberta_redireciona(admin_client, cenario):
     assert response.status_code == 302
     assert response['Location'] == reverse(
         'sapl.sessao:ordemdia_list', kwargs={'pk': sessao.pk})
+
+
+def _leitura_url(sessao, item):
+    return reverse('sapl.sessao:leituraod_v2_action', kwargs={
+        'pk': sessao.pk, 'oid': item.pk, 'mid': item.materia_id})
+
+
+@pytest.mark.django_db(transaction=False)
+def test_leitura_v2_registra_item_de_leitura_aberto(admin_client):
+    from sapl.sessao.models import RegistroLeitura
+    sessao = _sessao_plenaria()
+    item = baker.make(OrdemDia, sessao_plenaria=sessao, materia=_materia(),
+                      tipo_votacao=4, votacao_aberta=True)
+
+    assert admin_client.post(_leitura_url(sessao, item)).status_code == 200
+    assert RegistroLeitura.objects.filter(ordem=item).exists()
+
+
+@pytest.mark.django_db(transaction=False)
+def test_leitura_v2_recusa_nominal_votada_e_item_de_outra_sessao(admin_client):
+    from sapl.sessao.models import RegistroLeitura
+    sessao, nominal = _ordem_nominal_aberta()
+    baker.make(RegistroVotacao, ordem=nominal, materia=nominal.materia,
+               tipo_resultado_votacao=baker.make(TipoResultadoVotacao))
+    OrdemDia.objects.filter(pk=nominal.pk).update(
+        votacao_aberta=False, resultado='Aprovada')
+    assert admin_client.post(_leitura_url(sessao, nominal)).status_code == 400
+
+    outra = _sessao_plenaria()
+    leitura_alheia = baker.make(OrdemDia, sessao_plenaria=outra, materia=_materia(),
+                                tipo_votacao=4, votacao_aberta=True)
+    url = reverse('sapl.sessao:leituraod_v2_action', kwargs={
+        'pk': sessao.pk, 'oid': leitura_alheia.pk, 'mid': leitura_alheia.materia_id})
+    assert admin_client.post(url).status_code == 404
+
+    fechada = baker.make(OrdemDia, sessao_plenaria=sessao, materia=_materia(),
+                         tipo_votacao=4, votacao_aberta=False)
+    assert admin_client.post(_leitura_url(sessao, fechada)).status_code == 409
+
+    assert not RegistroLeitura.objects.exists()
+    nominal.refresh_from_db()
+    assert nominal.resultado != 'Matéria lida'

@@ -5216,10 +5216,29 @@ def leitura_v2_action(request, pk, oid, mid, fase='ordem'):
     else:
         body = request.POST
 
-    materia = MateriaLegislativa.objects.get(id=mid)
     model = OrdemDia if fase == 'ordem' else ExpedienteMateria
     lookup_field = 'ordem' if fase == 'ordem' else 'expediente'
-    materia_votacao = model.objects.get(id=oid)
+    # O item precisa ser desta sessão e desta matéria (a URL leva os três).
+    materia_votacao = model.objects.filter(
+        id=oid, sessao_plenaria_id=pk, materia_id=mid).select_related(
+        'materia').first()
+    if materia_votacao is None:
+        raise Http404()
+    materia = materia_votacao.materia
+
+    # Só item de leitura, e aberto; uma leitura já registrada pode ter a
+    # observação editada, como na tela legada.
+    ja_lida = RegistroLeitura.objects.filter(
+        materia=materia, **{lookup_field: materia_votacao}).exists()
+    if materia_votacao.tipo_votacao != 4:
+        return JsonResponse({"ok": False, "message":
+                             "Esta matéria não é de leitura."}, status=400)
+    if RegistroVotacao.objects.filter(**{lookup_field: materia_votacao}).exists():
+        return JsonResponse({"ok": False, "message":
+                             "Esta matéria já foi votada."}, status=409)
+    if not materia_votacao.votacao_aberta and not ja_lida:
+        return JsonResponse({"ok": False, "message":
+                             "A leitura desta matéria não está aberta."}, status=409)
 
     RegistroLeitura.objects.update_or_create(
         materia=materia, **{lookup_field: materia_votacao},
