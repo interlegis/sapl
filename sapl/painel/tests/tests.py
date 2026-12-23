@@ -230,10 +230,34 @@ def test_cronometro_e_compartilhado_entre_sessoes_diferentes(locmem_cache, admin
     baker.make(ConfiguracoesAplicacao, mostrar_voto=True, mostrar_brasao_painel=False)
 
     admin_client.get(reverse('sapl.painel:cronometro_painel'),
-                     {'tipo': 'discurso', 'action': 'start'})
+                     {'pk_sessao': sessao.pk, 'tipo': 'discurso', 'action': 'start'})
 
     data = build_dados_painel(None, sessao.pk)
     assert data['cronometro_discurso'] == 'start'
+
+
+@pytest.mark.django_db(transaction=False)
+def test_cronometro_de_uma_sessao_nao_afeta_outra(locmem_cache, admin_client):
+    baker.make(ConfiguracoesAplicacao, mostrar_voto=True, mostrar_brasao_painel=False)
+    sessao_a = _sessao_plenaria()
+    sessao_b = _sessao_plenaria()
+    SessaoPlenaria.objects.filter(pk__in=[sessao_a.pk, sessao_b.pk]).update(
+        painel_aberto=True)
+
+    admin_client.get(reverse('sapl.painel:cronometro_painel'),
+                     {'pk_sessao': sessao_b.pk, 'tipo': 'aparte', 'action': 'start'})
+
+    assert build_dados_painel(None, sessao_b.pk)['cronometro_aparte'] == 'start'
+    assert build_dados_painel(None, sessao_b.pk)['cronometro_ativo'] == 'aparte'
+    assert build_dados_painel(None, sessao_a.pk)['cronometro_aparte'] is None
+    assert build_dados_painel(None, sessao_a.pk)['cronometro_ativo'] == 'discurso'
+
+
+@pytest.mark.django_db(transaction=False)
+def test_cronometro_sem_sessao_e_rejeitado(locmem_cache, admin_client):
+    response = admin_client.get(reverse('sapl.painel:cronometro_painel'),
+                                {'tipo': 'discurso', 'action': 'start'})
+    assert response.status_code == 400
 
 
 @pytest.mark.django_db(transaction=False)

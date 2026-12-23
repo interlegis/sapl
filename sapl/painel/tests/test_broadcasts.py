@@ -204,7 +204,7 @@ async def test_cronometro_dispara_broadcast_com_valor_atualizado():
 
         await sync_to_async(admin_client.get)(
             reverse('sapl.painel:cronometro_painel'),
-            {'tipo': 'discurso', 'action': 'start'})
+            {'pk_sessao': sessao.pk, 'tipo': 'discurso', 'action': 'start'})
 
         mensagem = await communicator.receive_json_from()
         assert mensagem['type'] == 'data'

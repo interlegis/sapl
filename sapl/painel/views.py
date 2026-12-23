@@ -10,7 +10,7 @@ from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.urls import reverse
 from django.db.models import Q
-from django.http import HttpResponse, JsonResponse
+from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.http.response import Http404, HttpResponseRedirect
 from django.shortcuts import render
 from django.utils import timezone
@@ -353,7 +353,7 @@ def switch_painel(request):
     if not sessao.painel_aberto:
         now_ts = _time.time()
         for t in ['discurso', 'aparte', 'ordem', 'consideracoes']:
-            val = cache.get(CRONOMETRO_CACHE_KEY.format(t))
+            val = cache.get(CRONOMETRO_CACHE_KEY.format(sessao.id, t))
             if isinstance(val, dict) and val.get('action') == 'start':
                 elapsed = now_ts - val.get('start_ts', now_ts)
                 base_rem = val.get('remaining_at_start', val.get('duration', 300))
@@ -365,7 +365,8 @@ def switch_painel(request):
                     'remaining_at_start': remaining,
                     'updated_at': now_ts,
                 }
-                cache.set(CRONOMETRO_CACHE_KEY.format(t), entry, CRONOMETRO_CACHE_TIMEOUT)
+                cache.set(CRONOMETRO_CACHE_KEY.format(sessao.id, t), entry,
+                          CRONOMETRO_CACHE_TIMEOUT)
 
     # Notifica todos os clientes WebSocket da mudança de status do painel
     # (antes o switch_painel não disparava broadcast, por isso o painel não
@@ -384,9 +385,11 @@ def verifica_painel(request):
     return resposta
 
 
-CRONOMETRO_CACHE_KEY = 'cronometro:{}'
+# Uma chave por sessão: duas sessões com o painel aberto ao mesmo tempo
+# (ex.: ordinária e solene no mesmo dia) não compartilham cronômetro.
+CRONOMETRO_CACHE_KEY = 'cronometro:{}:{}'  # sessao_id, tipo
 CRONOMETRO_CACHE_TIMEOUT = None  # não expira sozinho — só quando outro action chega
-CRONOMETRO_ULTIMO_ATIVO_KEY = 'cronometro:ultimo_ativo'
+CRONOMETRO_ULTIMO_ATIVO_KEY = 'cronometro:{}:ultimo_ativo'  # sessao_id
 
 
 class CronometroStatus(dict):
@@ -422,12 +425,19 @@ def cronometro_painel(request):
     Isso permite que qualquer cliente que conecte (ou dê F5) recalcule o
     tempo restante correto a partir de (start_ts + remaining_at_start - now()).
     """
+    try:
+        sessao_id = int(request.GET['pk_sessao'])
+    except (KeyError, ValueError):
+        return HttpResponseBadRequest('pk_sessao é obrigatório.')
+    if not SessaoPlenaria.objects.filter(id=sessao_id).exists():
+        raise Http404
     tipo = request.GET['tipo']
     action = request.GET['action']
     remaining_param = request.GET.get('remaining')
 
     # Registra o tipo como o último cronômetro operado pelo operador
-    cache.set(CRONOMETRO_ULTIMO_ATIVO_KEY, tipo, CRONOMETRO_CACHE_TIMEOUT)
+    cache.set(CRONOMETRO_ULTIMO_ATIVO_KEY.format(sessao_id), tipo,
+              CRONOMETRO_CACHE_TIMEOUT)
 
     # Lê a duração configurada no AppConfig
     app_config = ConfiguracoesAplicacao.objects.first()
@@ -441,7 +451,7 @@ def cronometro_painel(request):
     duration_secs = int(duration_td.total_seconds()) if duration_td else 300  # default 5min
 
     # Recupera estado anterior
-    prev = cache.get(CRONOMETRO_CACHE_KEY.format(tipo)) or {}
+    prev = cache.get(CRONOMETRO_CACHE_KEY.format(sessao_id, tipo)) or {}
 
     now_ts = _time.time()
     if action == 'start':
@@ -494,16 +504,15 @@ def cronometro_painel(request):
             'updated_at': now_ts,
         }
 
-    cache.set(CRONOMETRO_CACHE_KEY.format(tipo), entry, CRONOMETRO_CACHE_TIMEOUT)
+    cache.set(CRONOMETRO_CACHE_KEY.format(sessao_id, tipo), entry,
+              CRONOMETRO_CACHE_TIMEOUT)
 
-    sessao = SessaoPlenaria.objects.filter(painel_aberto=True).first()
-    if sessao:
-        broadcast_dados_painel(request, sessao.id)
+    broadcast_dados_painel(request, sessao_id)
 
     return HttpResponse({})
 
 
-def get_cronometro_status(request, name):
+def get_cronometro_status(request, sessao_id, name):
     """
     Retorna o estado serializado do cronômetro para incluir no payload do
     painel. O dict retornado é normalizado pelo frontend (normalizePainel.js)
@@ -514,7 +523,7 @@ def get_cronometro_status(request, name):
     Compatibilidade: se ainda houver uma string no cache (formato antigo),
     retorna a string diretamente para não quebrar instâncias em migração.
     """
-    val = cache.get(CRONOMETRO_CACHE_KEY.format(name))
+    val = cache.get(CRONOMETRO_CACHE_KEY.format(sessao_id, name))
     if val is None:
         return None
     if isinstance(val, dict):
@@ -739,11 +748,11 @@ def build_dados_painel(request, pk, force_mostrar_voto=False):
         # convenção seguida aqui.
         'sessao_iniciada': sessao.iniciada is not False,
         'tema_solene': sessao.tema_solene,
-        'cronometro_aparte': get_cronometro_status(request, 'aparte'),
-        'cronometro_discurso': get_cronometro_status(request, 'discurso'),
-        'cronometro_ordem': get_cronometro_status(request, 'ordem'),
-        'cronometro_consideracoes': get_cronometro_status(request, 'consideracoes'),
-        'cronometro_ativo': cache.get(CRONOMETRO_ULTIMO_ATIVO_KEY) or 'discurso',
+        'cronometro_aparte': get_cronometro_status(request, pk, 'aparte'),
+        'cronometro_discurso': get_cronometro_status(request, pk, 'discurso'),
+        'cronometro_ordem': get_cronometro_status(request, pk, 'ordem'),
+        'cronometro_consideracoes': get_cronometro_status(request, pk, 'consideracoes'),
+        'cronometro_ativo': cache.get(CRONOMETRO_ULTIMO_ATIVO_KEY.format(pk)) or 'discurso',
         'status_painel': sessao.painel_aberto,
         'brasao': brasao,
         'mostrar_voto': efetivo_mostrar_voto

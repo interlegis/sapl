@@ -1645,10 +1645,10 @@ class PainelView(PermissionRequiredForAppCrudMixin, TemplateView):
         from django.core.cache import cache
         from sapl.painel.views import CRONOMETRO_CACHE_KEY
         cronometros_status = {
-            'discurso': cache.get(CRONOMETRO_CACHE_KEY.format('discurso')),
-            'aparte': cache.get(CRONOMETRO_CACHE_KEY.format('aparte')),
-            'ordem': cache.get(CRONOMETRO_CACHE_KEY.format('ordem')),
-            'consideracoes': cache.get(CRONOMETRO_CACHE_KEY.format('consideracoes')),
+            'discurso': cache.get(CRONOMETRO_CACHE_KEY.format(sessao_pk, 'discurso')),
+            'aparte': cache.get(CRONOMETRO_CACHE_KEY.format(sessao_pk, 'aparte')),
+            'ordem': cache.get(CRONOMETRO_CACHE_KEY.format(sessao_pk, 'ordem')),
+            'consideracoes': cache.get(CRONOMETRO_CACHE_KEY.format(sessao_pk, 'consideracoes')),
         }
 
         context.update({

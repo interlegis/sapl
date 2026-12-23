@@ -163,7 +163,7 @@ $(function() {
             milliseconds: false,
             format: formatTime
         }).on('runnerFinish', function(eventObject, info){
-            $.get('/painel/cronometro', { tipo: tipo, action: 'stop', remaining: 0 } );
+            $.get('{% url 'sapl.painel:cronometro_painel' %}', { pk_sessao: {{ root_pk }}, tipo: tipo, action: 'stop', remaining: 0 } );
             if (audioAlertFinish) {
                 audioAlertFinish.play();
             }
@@ -188,13 +188,13 @@ $(function() {
             if ($btnStart.text() === 'Parar') {
                 $el.runner('stop');
                 var remaining = Math.max(0, Math.round($el.runner('info').time / 1000));
-                $.get('/painel/cronometro', { tipo: tipo, action: 'stop', remaining: remaining } );
+                $.get('{% url 'sapl.painel:cronometro_painel' %}', { pk_sessao: {{ root_pk }}, tipo: tipo, action: 'stop', remaining: remaining } );
                 $btnReset.show();
                 $btnStart.text('Resumir');
             } else {
                 $el.runner('start');
                 var remaining = Math.max(0, Math.round($el.runner('info').time / 1000));
-                $.get('/painel/cronometro', { tipo: tipo, action: 'start', remaining: remaining } );
+                $.get('{% url 'sapl.painel:cronometro_painel' %}', { pk_sessao: {{ root_pk }}, tipo: tipo, action: 'start', remaining: remaining } );
                 $btnReset.hide();
                 $btnStart.text('Parar');
             }
@@ -212,7 +212,7 @@ $(function() {
             });
             $el.runner('reset');
             $btnStart.text('Iniciar');
-            $.get('/painel/cronometro', { tipo: tipo, action: 'reset' } );
+            $.get('{% url 'sapl.painel:cronometro_painel' %}', { pk_sessao: {{ root_pk }}, tipo: tipo, action: 'reset' } );
         });
     }
 
