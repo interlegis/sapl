@@ -393,3 +393,11 @@ def test_tablet_aberto_antes_da_votacao_descobre_a_sessao_pelo_status():
     OrdemDia.objects.filter(pk=ordem.pk).update(votacao_aberta=True)
 
     assert votante_client.get(status_url).json()['sessao_id'] == sessao.pk
+
+
+@pytest.mark.django_db(transaction=False)
+def test_tablet_define_urls_antes_do_bundle():
+    sessao, _ordem = _ordem_nominal_aberta()
+    _vereador, votante_client = _votante_com_client(sessao)
+    html = votante_client.get(reverse('sapl.painel:voto_individual')).content.decode()
+    assert html.index('VOTO_INDIVIDUAL_STATUS_URL') < html.index('js/voto-individual.')

@@ -28,13 +28,14 @@
     <voto-individual ref="votoIndividual"></voto-individual>
 </div>
 
-{% render_chunk_vendors 'js' %}
-{% render_bundle 'global' 'js' %}
-{% render_bundle 'voto-individual' 'js' %}
-
+{# Antes do bundle: o app lê estas URLs no mounted(). #}
 <script type="text/javascript">
     window.VOTO_INDIVIDUAL_URL = "{% url 'sapl.painel:voto_individual' %}";
     window.VOTO_INDIVIDUAL_STATUS_URL = "{% url 'sapl.painel:voto_individual_status' %}";
 </script>
+
+{% render_chunk_vendors 'js' %}
+{% render_bundle 'global' 'js' %}
+{% render_bundle 'voto-individual' 'js' %}
 </body>
 </html>
