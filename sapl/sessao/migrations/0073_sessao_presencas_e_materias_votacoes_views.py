@@ -19,8 +19,14 @@ class Migration(migrations.Migration):
         e não é o alvo do N+1 que esta mudança resolve).
     """
 
+    # As views leem tabelas de parlamentares e materia: sem depender das
+    # migrations delas, um migrate pode criar a view antes de um ALTER de
+    # coluna que ela usa (ex.: parlamentares.0031 em partido.sigla), e o
+    # ALTER falha com "cannot alter type of a column used by a view".
     dependencies = [
         ('sessao', '0072_votacao_aberta_unique_constraint'),
+        ('parlamentares', '0053_registra_mesas_inconsistentes'),
+        ('materia', '0088_fix_view_materiaemtramitacao'),
     ]
 
     operations = [

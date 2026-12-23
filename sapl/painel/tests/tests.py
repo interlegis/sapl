@@ -346,3 +346,20 @@ def test_tablet_revalida_presenca_no_momento_do_voto():
         _save_voto_individual(request, context_vars, voto_valor='Sim', ip='127.0.0.1')
 
     assert not VotoParlamentar.objects.filter(ordem=ordem, parlamentar=vereador).exists()
+
+
+@pytest.mark.django_db(transaction=False)
+def test_suplente_com_dois_mandatos_aparece_uma_vez_no_painel():
+    baker.make(ConfiguracoesAplicacao, mostrar_voto=True, mostrar_brasao_painel=False)
+    sessao, _ordem = _ordem_nominal_aberta()
+    suplente = _presente_com_mandato(sessao, datetime.date(2021, 1, 1),
+                                     datetime.date(2021, 6, 30))
+    baker.make(Mandato, parlamentar=suplente, legislatura=sessao.legislatura,
+               data_inicio_mandato=datetime.date(2022, 1, 1))
+    _presente_com_mandato(sessao, datetime.date(2021, 1, 1))
+
+    data = build_dados_painel(None, sessao.pk)
+
+    ids = [p['parlamentar_id'] for p in data['presentes']]
+    assert sorted(ids) == sorted(set(ids))
+    assert data['num_presentes'] == 2
