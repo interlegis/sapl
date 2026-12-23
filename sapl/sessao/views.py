@@ -2985,6 +2985,21 @@ def votacao_nominal_v2_view(request, pk):
     nenhuma checagem de permissão — fechado aqui, mesmo padrão de
     sapl.painel.views.check_permission.
     """
+    # Como nominal.html no 3.1.x (N-1a): sem nominal aberta a tela não
+    # abre. Sem isso ela mostrava "em aberto" com os selects, ou a última
+    # matéria votada como se estivesse aberta.
+    ordem = OrdemDia.objects.filter(sessao_plenaria_id=pk, votacao_aberta=True).last()
+    expediente = ExpedienteMateria.objects.filter(
+        sessao_plenaria_id=pk, votacao_aberta=True).last()
+    aberta = ordem or expediente
+    if not aberta or aberta.tipo_votacao != 2:
+        messages.add_message(
+            request, messages.ERROR,
+            _('Não há matéria com votação nominal aberta nesta sessão.'))
+        lista = 'sapl.sessao:expedientemateria_list' if (expediente and not ordem) \
+            else 'sapl.sessao:ordemdia_list'
+        return HttpResponseRedirect(reverse(lista, kwargs={'pk': pk}))
+
     context = {
         'pk': pk,
         'tipos_resultado': list(TipoResultadoVotacao.objects.all().values('id', 'nome')),

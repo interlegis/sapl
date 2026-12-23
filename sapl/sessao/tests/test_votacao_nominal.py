@@ -816,3 +816,20 @@ def test_voto_da_mesa_para_outro_item_e_recusado():
                    item_id=ordem.pk + 1000, item_etapa='ordemdia')
     assert erro.value.status == 409
     assert not VotoParlamentar.objects.filter(ordem=ordem).exists()
+
+
+@pytest.mark.django_db(transaction=False)
+@pytest.mark.parametrize('cenario', ['sem_materia', 'simbolica'])
+def test_tela_nominal_sem_nominal_aberta_redireciona(admin_client, cenario):
+    sessao, ordem = _ordem_nominal_aberta()
+    if cenario == 'sem_materia':
+        OrdemDia.objects.filter(pk=ordem.pk).update(votacao_aberta=False)
+    else:
+        OrdemDia.objects.filter(pk=ordem.pk).update(tipo_votacao=1)
+
+    response = admin_client.get(
+        reverse('sapl.sessao:votacaonominal_v2', kwargs={'pk': sessao.pk}))
+
+    assert response.status_code == 302
+    assert response['Location'] == reverse(
+        'sapl.sessao:ordemdia_list', kwargs={'pk': sessao.pk})
