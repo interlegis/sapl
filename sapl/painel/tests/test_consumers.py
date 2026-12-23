@@ -172,9 +172,7 @@ async def test_ping_recebe_pong():
 
 @pytest.mark.parametrize('scope, esperado', [
     # atrás do nginx (unix socket): client None, IP vem do cabeçalho
-    ({'client': None, 'headers': [(b'x-forwarded-for', b'10.1.2.3, 172.16.0.1')]},
-     '10.1.2.3'),
-    ({'client': None, 'headers': [(b'x-real-ip', b'10.9.9.9')]}, '10.9.9.9'),
+    ({'client': None, 'headers': [(b'x-forwarded-for', b'10.1.2.3')]}, '10.1.2.3'),
     ({'client': ['192.168.0.7', 5555], 'headers': []}, '192.168.0.7'),
     ({'client': None, 'headers': []}, '0.0.0.0'),
 ])

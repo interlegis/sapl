@@ -421,20 +421,20 @@ def get_client_ip(request):
 
 def get_client_ip_from_scope(scope):
     """
-    Equivalente de get_client_ip() para um scope ASGI (WebSocket). Atrás do
-    nginx o daphne escuta num unix socket e scope['client'] vem None, então
-    os cabeçalhos do proxy vêm primeiro, como no HTTP.
+    get_client_ip() para um scope ASGI (WebSocket): monta o META
+    equivalente e usa a mesma regra do HTTP, em vez de repetir a escolha do
+    cabeçalho aqui. Atrás do nginx o daphne escuta num unix socket e
+    scope['client'] vem None; nunca devolve None.
     """
-    from ratelimit.core import ip_mask
-    headers = {k.decode('latin1').lower(): v.decode('latin1')
-               for k, v in scope.get('headers') or []}
-    x_forwarded_for = headers.get('x-forwarded-for')
-    if x_forwarded_for:
-        ip = x_forwarded_for.split(',')[0].strip()
-    else:
-        client = scope.get('client') or (None, None)
-        ip = headers.get('x-real-ip') or client[0] or '0.0.0.0'
-    return ip_mask(ip)
+    from types import SimpleNamespace
+    meta = {}
+    for nome, valor in scope.get('headers') or []:
+        chave = nome.decode('latin1').upper().replace('-', '_')
+        meta['HTTP_' + chave] = valor.decode('latin1')
+    client = scope.get('client')
+    if client and client[0]:
+        meta['REMOTE_ADDR'] = client[0]
+    return get_client_ip(SimpleNamespace(META=meta))
 
 
 def ratelimit_ip(group, request):
