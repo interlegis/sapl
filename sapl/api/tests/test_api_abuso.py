@@ -5,7 +5,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from model_bakery import baker
-from rest_framework.throttling import AnonRateThrottle
+from rest_framework.throttling import AnonRateThrottle, ScopedRateThrottle
 
 from sapl.api.pagination import StandardPagination
 from sapl.api.tests.conftest import resultados
@@ -211,3 +211,63 @@ def test_health_check_nao_e_limitado(api, limite_requisicoes, url):
     client = api()
 
     assert 429 not in {client.get(url).status_code for _ in range(5)}
+
+
+@pytest.mark.django_db(transaction=False)
+def test_x_forwarded_for_forjado_nao_renova_o_limite(api, legislaturas,
+                                                     limite_requisicoes):
+    """
+    O nginx da imagem acrescenta o endereço real ao X-Forwarded-For que o
+    cliente mandou; só esse último valor identifica o cliente.
+    """
+    client = api()
+    status = [client.get(URL_LEGISLATURA,
+                         HTTP_X_FORWARDED_FOR=f'10.0.0.{i}, 200.1.1.1'
+                         ).status_code
+              for i in range(4)]
+
+    assert status == [200, 200, 200, 429]
+
+
+@pytest.mark.django_db(transaction=False)
+def test_clientes_distintos_tem_limites_separados(api, legislaturas,
+                                                  limite_requisicoes):
+    client = api()
+    status = [client.get(URL_LEGISLATURA,
+                         HTTP_X_FORWARDED_FOR=f'200.1.1.{i}').status_code
+              for i in range(4)]
+
+    assert status == [200, 200, 200, 200]
+
+
+URL_TOKEN = '/api/auth/token'
+
+
+@pytest.fixture
+def limite_token(monkeypatch):
+    monkeypatch.setattr(ScopedRateThrottle, 'THROTTLE_RATES',
+                        {'auth_token': '3/min'})
+
+
+@pytest.mark.django_db(transaction=False)
+def test_obtencao_de_token_e_limitada(api, usuario, limite_token):
+    usuario('operador')
+    client = api()
+    status = [client.post(URL_TOKEN,
+                          {'username': 'operador', 'password': 'errada'},
+                          HTTP_X_FORWARDED_FOR=f'10.0.0.{i}, 200.1.1.1'
+                          ).status_code
+              for i in range(4)]
+
+    assert status == [400, 400, 400, 429]
+
+
+@pytest.mark.django_db(transaction=False)
+def test_obtencao_de_token_com_credenciais_validas(api, usuario,
+                                                   limite_token):
+    usuario('operador')
+    response = api().post(URL_TOKEN, {'username': 'operador',
+                                      'password': 'senha-de-teste'})
+
+    assert response.status_code == 200
+    assert response.json()['token']

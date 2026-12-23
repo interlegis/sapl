@@ -4,6 +4,7 @@ import re
 from urllib.parse import quote
 
 from django.conf import settings
+from django.contrib.auth.models import AnonymousUser
 from django.http import FileResponse, Http404, HttpResponse
 
 from sapl.materia.models import Proposicao, pode_ver_proposicao
@@ -45,9 +46,9 @@ MODELOS_DE_SESSAO = {m._meta.model_name: m for m in (
     JustificativaAusencia)}
 
 
-def _de_sessao_oculta(request, partes):
+def _de_sessao_oculta(user, partes):
     model = MODELOS_DE_SESSAO.get(partes[2])
-    if request.user.is_authenticated or not model or len(partes) < 5 or \
+    if user.is_authenticated or not model or len(partes) < 5 or \
             partes[1] != 'public' or not re.fullmatch(r'[0-9]+', partes[3]):
         return False
     if model is SessaoPlenaria:
@@ -57,7 +58,27 @@ def _de_sessao_oculta(request, partes):
             pk__in=model.objects.filter(pk=partes[3]).values(
                 'sessao_plenaria_id'))
     return sessoes.exists() and not restringe_sessoes_visiveis(
-        sessoes, request.user).exists()
+        sessoes, user).exists()
+
+
+def _caminho_invalido(path):
+    return any(p in ('', '.', '..') for p in path.split('/')) or \
+        '\x00' in path
+
+
+def _protegido(path):
+    return path.startswith('sapl/private/') or bool(PROTEGIDO_RE.match(path))
+
+
+def livre_para_anonimo(path):
+    """Se o arquivo de media em `path` pode ser entregue a quem não tem
+    login, sem consultar o objeto dono: não é protegido nem de sessão
+    oculta. Usado também para decidir o que pode entrar num PDF."""
+    if _caminho_invalido(path) or _protegido(path):
+        return False
+    partes = path.split('/')
+    return not (len(partes) > 2 and
+                _de_sessao_oculta(AnonymousUser(), partes))
 
 
 def _nome_protegido(request, path):
@@ -87,14 +108,13 @@ def _caminho_em_media(nome):
 
 def media(request, path):
     partes = path.split('/')
-    if any(p in ('', '.', '..') for p in partes) or '\x00' in path:
+    if _caminho_invalido(path):
         raise Http404
 
-    protegido = path.startswith('sapl/private/') or bool(
-        PROTEGIDO_RE.match(path))
+    protegido = _protegido(path)
     nome = _nome_protegido(request, path) if protegido else path
 
-    if len(partes) > 2 and _de_sessao_oculta(request, partes):
+    if len(partes) > 2 and _de_sessao_oculta(request.user, partes):
         raise Http404
     nome_arquivo = os.path.basename(nome)
 

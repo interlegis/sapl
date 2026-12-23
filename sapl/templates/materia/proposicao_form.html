@@ -44,7 +44,7 @@
           return;
         $.get(url, formData).done(function(data) {
           if (data.pagination.total_entries == 1)
-            $(".ementa_materia").html(data.results[0].ementa).removeClass('hidden');
+            $(".ementa_materia").text(data.results[0].ementa).removeClass('hidden');
           else
             $(".ementa_materia").html('').addClass('hidden');
         });

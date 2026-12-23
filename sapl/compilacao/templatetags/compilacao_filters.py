@@ -58,7 +58,8 @@ def dispositivotree(parser, token):
 
 @register.filter
 def get_bloco_atualizador(pk_atualizador):
-    return Dispositivo.objects.order_by('ordem_bloco_atualizador').filter(
+    return Dispositivo.objects.order_by(
+        'ordem_bloco_atualizador', 'pk').filter(
         Q(dispositivo_pai_id=pk_atualizador) |
         Q(dispositivo_atualizador_id=pk_atualizador)).select_related()
 

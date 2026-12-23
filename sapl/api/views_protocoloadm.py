@@ -1,13 +1,13 @@
 
 from django.apps.registry import apps
-from django.db.models import Q
 
 from drfautoapi.drfautoapi import ApiViewSetConstrutor, \
     customize, wrapper_queryset_response_for_drf_action
 from sapl.api.permissions import SaplModelPermissions
 from sapl.base.models import AppConfig, DOC_ADM_OSTENSIVO
 from sapl.protocoloadm.models import DocumentoAdministrativo, \
-    DocumentoAcessorioAdministrativo, TramitacaoAdministrativo, Anexado
+    DocumentoAcessorioAdministrativo, TramitacaoAdministrativo, Anexado, \
+    VinculoDocAdminMateria, restringe_documentos_adm_visiveis
 
 
 ApiViewSetConstrutor.build_class(
@@ -41,16 +41,11 @@ class _DocumentoAdministrativoViewSet:
 
     def get_queryset(self):
         """
-        mesmo tendo passado pelo teste de permissões, deve ser filtrado,
-        pelo campo restrito. Sendo este igual a True, disponibilizar apenas
-        a um usuário conectado. Apenas isso, sem critérios outros de permissão,
-        conforme implementado em DocumentoAdministrativoCrud
+        Mesmo tendo passado pelo teste de permissões, só os documentos que o
+        usuário pode ver, pelas regras de pode_ver_documento_adm.
         """
-        qs = super().get_queryset()
-
-        if self.request.user.is_anonymous:
-            qs = qs.exclude(restrito=True)
-        return qs
+        return restringe_documentos_adm_visiveis(
+            super().get_queryset(), self.request.user)
 
 
 @customize(DocumentoAcessorioAdministrativo)
@@ -60,11 +55,8 @@ class _DocumentoAcessorioAdministrativoViewSet:
         _DocumentoAdministrativoViewSet.DocumentoAdministrativoPermission,)
 
     def get_queryset(self):
-        qs = super().get_queryset()
-
-        if self.request.user.is_anonymous:
-            qs = qs.exclude(documento__restrito=True)
-        return qs
+        return restringe_documentos_adm_visiveis(
+            super().get_queryset(), self.request.user, 'documento__')
 
 
 @customize(TramitacaoAdministrativo)
@@ -79,11 +71,8 @@ class _TramitacaoAdministrativoViewSet:
         _DocumentoAdministrativoViewSet.DocumentoAdministrativoPermission,)
 
     def get_queryset(self):
-        qs = super().get_queryset()
-
-        if self.request.user.is_anonymous:
-            qs = qs.exclude(documento__restrito=True)
-        return qs
+        return restringe_documentos_adm_visiveis(
+            super().get_queryset(), self.request.user, 'documento__')
 
 
 @customize(Anexado)
@@ -96,10 +85,16 @@ class _AnexadoViewSet:
         _DocumentoAdministrativoViewSet.DocumentoAdministrativoPermission,)
 
     def get_queryset(self):
-        qs = super().get_queryset()
+        qs = restringe_documentos_adm_visiveis(
+            super().get_queryset(), self.request.user,
+            'documento_principal__')
+        return restringe_documentos_adm_visiveis(
+            qs, self.request.user, 'documento_anexado__')
 
-        if self.request.user.is_anonymous:
-            qs = qs.exclude(
-                Q(documento_principal__restrito=True) |
-                Q(documento_anexado__restrito=True))
-        return qs
+
+@customize(VinculoDocAdminMateria)
+class _VinculoDocAdminMateriaViewSet:
+
+    def get_queryset(self):
+        return restringe_documentos_adm_visiveis(
+            super().get_queryset(), self.request.user, 'documento__')

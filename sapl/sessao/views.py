@@ -20,7 +20,7 @@ from django.utils import timezone
 from django.utils.datastructures import MultiValueDictKeyError
 from django.utils.decorators import method_decorator
 from django.utils.encoding import force_text
-from django.utils.html import strip_tags
+from django.utils.html import format_html, strip_tags
 from django.utils.translation import ugettext_lazy as _
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
@@ -42,7 +42,8 @@ from sapl.materia.views import MateriaLegislativaPesquisaView
 from sapl.painel.views import broadcast_dados_painel
 from sapl.parlamentares.models import (Filiacao, Legislatura, Mandato,
                                        Parlamentar, SessaoLegislativa)
-from sapl.protocoloadm.models import DocumentoAdministrativo
+from sapl.protocoloadm.models import DocumentoAdministrativo, \
+    pode_ver_documento_adm
 from sapl.sessao.apps import AppConfig
 from sapl.sessao.forms import ExpedienteMateriaForm, OrdemDiaForm, OrdemExpedienteLeituraForm, \
     CorrespondenciaForm, CorrespondenciaEmLoteFilterSet
@@ -66,7 +67,8 @@ from .models import (Bancada, CargoBancada, CargoMesa,
                      SessaoPlenaria, SessaoPlenariaPresenca, TipoExpediente,
                      TipoResultadoVotacao, TipoSessaoPlenaria, VotoParlamentar, TipoRetiradaPauta,
                      RetiradaPauta, TipoJustificativa, JustificativaAusencia, OradorOrdemDia,
-                     ORDENACAO_RESUMO, RegistroLeitura, restringe_sessoes_visiveis)
+                     ORDENACAO_RESUMO, RegistroLeitura, restringe_sessoes_visiveis,
+                     restringe_registros_de_sessoes_visiveis)
 
 TipoSessaoCrud = CrudAux.build(TipoSessaoPlenaria, 'tipo_sessao_plenaria')
 TipoJustificativaCrud = CrudAux.build(TipoJustificativa, 'tipo_justificativa')
@@ -730,8 +732,9 @@ class TransferenciaMateriasSessaoAbstract(PermissionRequiredMixin, ListView):
             return context
 
         if self.expediente:
-            context['title'] = '%s <small>(%s)</small>' % (
-                self.title, sessao_plenaria_atual.__str__()
+            context['title'] = format_html(
+                '{} <small>({})</small>',
+                self.title, sessao_plenaria_atual
             )
 
             context["categoria_materia"] = self.categoria_materia
@@ -740,8 +743,9 @@ class TransferenciaMateriasSessaoAbstract(PermissionRequiredMixin, ListView):
             ).exists()
 
         elif self.ordem:
-            context["title"] = '%s <small>(%s)</small>' % (
-                self.title, sessao_plenaria_atual.__str__()
+            context["title"] = format_html(
+                '{} <small>({})</small>',
+                self.title, sessao_plenaria_atual
             )
 
             context["categoria_materia"] = self.categoria_materia
@@ -946,7 +950,9 @@ class MateriaOrdemDiaCrud(MasterDetailCrud):
 
         def get_queryset(self):
             return prefetch_materias_sessao(
-                super().get_queryset().select_related('sessao_plenaria'),
+                super().get_queryset().select_related(
+                    'sessao_plenaria', 'tramitacao__materia__tipo',
+                    'tramitacao__status'),
                 com_situacao=False)
 
 
@@ -1532,8 +1538,8 @@ class PresencaView(FormMixin, PresencaMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         context = FormMixin.get_context_data(self, **kwargs)
-        context['title'] = '%s <small>(%s)</small>' % (
-            _('Presença'), self.object)
+        context['title'] = format_html(
+            '{} <small>({})</small>', _('Presença'), self.object)
         sessao = context['object']
         tipo_sessao = sessao.tipo
         if tipo_sessao.nome == "Solene":
@@ -1678,8 +1684,8 @@ class PresencaOrdemDiaView(FormMixin, PresencaMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         context = FormMixin.get_context_data(self, **kwargs)
-        context['title'] = '%s <small>(%s)</small>' % (
-            _('Presença Ordem do Dia'), self.object)
+        context['title'] = format_html(
+            '{} <small>({})</small>', _('Presença Ordem do Dia'), self.object)
         return context
 
     @method_decorator(permission_required('sessao.add_presencaordemdia'))
@@ -1786,8 +1792,8 @@ class MesaView(FormMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         context = FormMixin.get_context_data(self, **kwargs)
-        context['title'] = '%s <small>(%s)</small>' % (
-            _('Mesa Diretora'), self.object)
+        context['title'] = format_html(
+            '{} <small>({})</small>', _('Mesa Diretora'), self.object)
         sessao = context['object']
         tipo_sessao = sessao.tipo
         if tipo_sessao.nome == "Solene":
@@ -2140,7 +2146,8 @@ def prefetch_materias_sessao(qs, com_situacao=True):
         Prefetch('materia__numeracao_set', to_attr='_numeracao_prefetch'),
         Prefetch(
             'materia__autoria_set',
-            queryset=Autoria.objects.select_related('autor'),
+            queryset=Autoria.objects.select_related('autor').prefetch_related(
+                'autor__autor_related'),
             to_attr='_autoria_prefetch'),
         Prefetch(
             'registrovotacao_set',
@@ -2163,18 +2170,42 @@ def prefetch_materias_sessao(qs, com_situacao=True):
         *prefetches)
 
 
+def turno_na_sessao(materia, data_sessao):
+    """Turno da última tramitação com turno até `data_sessao`, lido do
+    `_tramitacao_prefetch` de `prefetch_materias_sessao`."""
+    tramitacao = next((t for t in materia._tramitacao_prefetch
+                       if t.data_tramitacao <= data_sessao), None)
+    return get_turno(tramitacao.turno) if tramitacao else ''
+
+
+def registros_da_materia(item):
+    """Votação, retirada e leitura da matéria atual de um item de pauta
+    (ExpedienteMateria ou OrdemDia) preparado por `prefetch_materias_sessao`."""
+    def primeiro(registros):
+        return next((r for r in registros
+                     if r.materia_id == item.materia_id), None)
+    return (primeiro(item._votacao_prefetch),
+            primeiro(item._retirada_prefetch),
+            primeiro(item._leitura_prefetch))
+
+
 def agrupa_votos_por_materia(campo, ids):
-    """Busca todos os VotoParlamentar de uma seção em uma única query.
+    """Busca todos os VotoParlamentar apurados de uma seção em uma única query.
 
     `campo` é 'expediente' ou 'ordem' — as FKs desnormalizadas de
     VotoParlamentar. O agrupamento preserva a ordem da query, que herda o
     `Meta.ordering = ('id',)` do model.
+
+    Só entram os votos já apurados (com votacao): durante a votação nominal,
+    o voto dado pelo tablet fica sem votacao até a Mesa encerrar, e o resumo
+    e a ata são públicos.
     """
     votos = defaultdict(list)
     if not ids:
         return votos
     qs = VotoParlamentar.objects.filter(
-        **{'%s_id__in' % campo: ids}).select_related('parlamentar')
+        **{'%s_id__in' % campo: ids},
+        votacao__isnull=False).select_related('parlamentar')
     for voto in qs:
         votos[getattr(voto, '%s_id' % campo)].append(voto)
     return votos
@@ -2191,16 +2222,7 @@ def get_materias_expediente(sessao_plenaria):
         'expediente', [m.id for m in expedientes])
 
     for m in expedientes:
-        tramitacao = next(
-            (t for t in m.materia._tramitacao_prefetch
-             if t.data_tramitacao <= data_sessao), '')
-
-        rv = next((r for r in m._votacao_prefetch
-                   if r.materia_id == m.materia_id), None)
-        rp = next((r for r in m._retirada_prefetch
-                   if r.materia_id == m.materia_id), None)
-        rl = next((r for r in m._leitura_prefetch
-                   if r.materia_id == m.materia_id), None)
+        rv, rp, rl = registros_da_materia(m)
         if rv:
             resultado = rv.tipo_resultado_votacao.nome
             resultado_observacao = rv.observacao
@@ -2238,7 +2260,7 @@ def get_materias_expediente(sessao_plenaria):
             'ementa': m.materia.ementa,
             'titulo': m.materia,
             'numero': m.numero_ordem,
-            'turno': get_turno(tramitacao.turno) if tramitacao else None,
+            'turno': turno_na_sessao(m.materia, data_sessao) or None,
             'situacao': materia_em_tramitacao.tramitacao.status if materia_em_tramitacao else _("Não informada"),
             'resultado': resultado,
             'resultado_observacao': resultado_observacao,
@@ -2358,17 +2380,7 @@ def get_materias_ordem_do_dia(sessao_plenaria):
         'ordem', [o.id for o in ordens])
 
     for o in ordens:
-        tramitacao = next(
-            (t for t in o.materia._tramitacao_prefetch
-             if t.data_tramitacao <= data_sessao), '')
-
-        # Verificar resultado
-        rv = next((r for r in o._votacao_prefetch
-                   if r.materia_id == o.materia_id), None)
-        rp = next((r for r in o._retirada_prefetch
-                   if r.materia_id == o.materia_id), None)
-        rl = next((r for r in o._leitura_prefetch
-                   if r.materia_id == o.materia_id), None)
+        rv, rp, rl = registros_da_materia(o)
         if rv:
             resultado = rv.tipo_resultado_votacao.nome
             resultado_observacao = rv.observacao
@@ -2407,7 +2419,7 @@ def get_materias_ordem_do_dia(sessao_plenaria):
             'ementa_observacao': o.observacao,
             'titulo': o.materia,
             'numero': o.numero_ordem,
-            'turno': get_turno(tramitacao.turno) if tramitacao else None,
+            'turno': turno_na_sessao(o.materia, data_sessao) or None,
             'situacao': materia_em_tramitacao.tramitacao.status if materia_em_tramitacao else _("Não informada"),
             'resultado': resultado,
             'resultado_observacao': resultado_observacao,
@@ -2500,7 +2512,7 @@ def get_votos_nominais(sessao_plenaria_id, model, campo):
     """
     materias = list(model.objects.filter(
         sessao_plenaria_id=sessao_plenaria_id, tipo_votacao=2
-    ).select_related('materia').order_by('numero_ordem'))
+    ).select_related('materia__tipo').order_by('numero_ordem'))
 
     votos_por_materia = defaultdict(list)
     if materias:
@@ -2677,8 +2689,8 @@ class ExpedienteView(FormMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         context = FormMixin.get_context_data(self, **kwargs)
-        context['title'] = '%s <small>(%s)</small>' % (
-            _('Expediente Diversos'), self.object)
+        context['title'] = format_html(
+            '{} <small>({})</small>', _('Expediente Diversos'), self.object)
         sessao = context['object']
         tipo_sessao = sessao.tipo
         if tipo_sessao.nome == "Solene":
@@ -2770,8 +2782,8 @@ class OcorrenciaSessaoView(FormMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         context = FormMixin.get_context_data(self, **kwargs)
-        context['title'] = 'Ocorrências da Sessão <small>(%s)</small>' % (
-            self.object)
+        context['title'] = format_html(
+            'Ocorrências da Sessão <small>({})</small>', self.object)
         sessao = context['object']
         tipo_sessao = sessao.tipo
         if tipo_sessao.nome == "Solene":
@@ -2837,8 +2849,8 @@ class ConsideracoesFinaisView(FormMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         context = FormMixin.get_context_data(self, **kwargs)
-        context['title'] = 'Considerações Finais <small>(%s)</small>' % (
-            self.object)
+        context['title'] = format_html(
+            'Considerações Finais <small>({})</small>', self.object)
         sessao = context['object']
         tipo_sessao = sessao.tipo
         if tipo_sessao.nome == "Solene":
@@ -3387,22 +3399,40 @@ class VotacaoNominalExpedienteEditView(VotacaoNominalEditAbstract):
     ordem = False
 
 
-class VotacaoNominalTransparenciaDetailView(TemplateView):
+class RegistroVotacaoTransparenciaMixin:
+    # 'ordem' ou 'expediente'; se None, vem de ?materia=ordem|expediente
+    materia_votacao = None
+
+    def get_registro_votacao(self):
+        """
+        A última votação registrada da matéria da ordem do dia ou do
+        expediente, se a sessão for visível. Enquanto a votação não termina,
+        não há registro: 404. Sem essa checagem, o filtro votacao=None dos
+        votos nominais pegaria os votos ainda não apurados de todas as
+        votações abertas.
+        """
+        materia_votacao = self.materia_votacao or self.request.GET.get(
+            'materia', None)
+        if materia_votacao not in ('ordem', 'expediente'):
+            raise Http404()
+
+        votacao = restringe_registros_de_sessoes_visiveis(
+            RegistroVotacao.objects.filter(
+                **{materia_votacao: self.kwargs['oid']}),
+            self.request.user).last()
+        if votacao is None:
+            raise Http404()
+        return votacao
+
+
+class VotacaoNominalTransparenciaDetailView(RegistroVotacaoTransparenciaMixin,
+                                            TemplateView):
     template_name = 'sessao/votacao/nominal_transparencia.html'
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
 
-        materia_votacao = self.request.GET.get('materia', None)
-
-        if materia_votacao == 'ordem':
-            votacao = RegistroVotacao.objects.filter(
-                ordem=self.kwargs['oid']).last()
-        elif materia_votacao == 'expediente':
-            votacao = RegistroVotacao.objects.filter(
-                expediente=self.kwargs['oid']).last()
-        else:
-            raise Http404()
+        votacao = self.get_registro_votacao()
 
         context['votacao'] = votacao
 
@@ -3426,17 +3456,16 @@ class VotacaoNominalTransparenciaDetailView(TemplateView):
             yield tipo
 
 
-class VotacaoNominalExpedienteDetailView(DetailView):
+class VotacaoNominalExpedienteDetailView(RegistroVotacaoTransparenciaMixin,
+                                         DetailView):
     template_name = 'sessao/votacao/nominal_detail.html'
+    materia_votacao = 'expediente'
 
     def get(self, request, *args, **kwargs):
         context = {}
-        materia_id = kwargs['mid']
-        expediente_id = kwargs['oid']
 
-        votacao = RegistroVotacao.objects.filter(materia_id=materia_id,
-                                                 expediente_id=expediente_id).last()
-        expediente = ExpedienteMateria.objects.filter(id=expediente_id).last()
+        votacao = self.get_registro_votacao()
+        expediente = votacao.expediente
         votos = VotoParlamentar.objects.filter(votacao_id=votacao.id)
 
         list_votos = []
@@ -3475,22 +3504,14 @@ class VotacaoNominalExpedienteDetailView(DetailView):
                        kwargs={'pk': pk}) + page
 
 
-class VotacaoSimbolicaTransparenciaDetailView(TemplateView):
+class VotacaoSimbolicaTransparenciaDetailView(
+        RegistroVotacaoTransparenciaMixin, TemplateView):
     template_name = 'sessao/votacao/simbolica_transparencia.html'
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
 
-        materia_votacao = self.request.GET.get('materia', None)
-
-        if materia_votacao == 'ordem':
-            votacao = RegistroVotacao.objects.filter(
-                ordem=self.kwargs['oid']).last()
-        elif materia_votacao == 'expediente':
-            votacao = RegistroVotacao.objects.filter(
-                expediente=self.kwargs['oid']).last()
-        else:
-            raise Http404()
+        votacao = self.get_registro_votacao()
 
         context['votacao'] = votacao
 
@@ -5379,13 +5400,16 @@ def recuperar_documento(request):
 
     qs = DocumentoAdministrativo.objects.order_by('-id')
     qs = qs.filter(tipo_id=tipo, ano=ano, numero=numero)
-
-    is_anon = request.user.is_anonymous
-    is_restrito = qs.filter(restrito=True).exists()
-    if is_anon and not is_ostensivo or is_anon and is_restrito or not qs.exists():
-        return JsonResponse({'detail': 'Documento administrativo não encontrado.'})
-
     d = qs.first()
+
+    # a busca é do formulário de correspondência: além de quem pode ver o
+    # documento, vale para quem cadastra correspondências
+    gerencia_correspondencias = any(
+        request.user.has_perm(perm) for perm in (
+            'sessao.add_correspondencia', 'sessao.change_correspondencia'))
+    if not d or not (gerencia_correspondencias or
+                     pode_ver_documento_adm(request.user, d)):
+        return JsonResponse({'detail': 'Documento administrativo não encontrado.'})
     return JsonResponse(
         {
             'id': d.id,
@@ -5506,7 +5530,7 @@ class CorrespondenciaCrud(MasterDetailCrud):
             )
             return (
                 verbose_name,
-                f'<a href="{url}">{d}</a><br>{d.assunto}'
+                format_html('<a href="{}">{}</a><br>{}', url, d, d.assunto)
             )
 
         def get_object(self, queryset=None):
@@ -5544,8 +5568,8 @@ class CorrespondenciaEmLoteView(PermissionRequiredMixin, FilterView):
         s = SessaoPlenaria.objects.get(pk=self.kwargs['pk'])
 
         context['root_pk'] = self.kwargs['pk']
-        context['title'] = _(
-            'Correspondencias em Lote <small>({})</small>').format(s)
+        context['title'] = format_html(
+            _('Correspondencias em Lote <small>({})</small>'), s)
 
         # Verifica se os campos foram preenchidos
         msg = None

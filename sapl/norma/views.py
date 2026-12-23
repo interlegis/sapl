@@ -13,6 +13,7 @@ from django.urls import reverse
 from django.urls.base import reverse_lazy
 from django.utils import timezone
 from django.utils.encoding import force_text
+from django.utils.html import conditional_escape
 from django.utils.translation import ugettext_lazy as _
 from django.views.generic import TemplateView, UpdateView
 from django.views.generic.edit import FormView
@@ -30,7 +31,7 @@ from sapl.compilacao.views import IntegracaoTaView
 from sapl.crud.base import (RP_DETAIL, RP_LIST, Crud, CrudAux,
                             MasterDetailCrud, make_pagination)
 from sapl.materia.models import Orgao
-from sapl.utils import show_results_filter_set, get_client_ip, filter_url_sem_pagina, \
+from sapl.utils import show_results_filter_set, get_client_ip, filter_url_sem_pagina, pdf_url_fetcher, \
     sapn_is_enabled, MultiFormatOutputMixin, ratelimit_ip
 
 from .forms import (AnexoNormaJuridicaForm, NormaFilterSet, NormaJuridicaForm,
@@ -361,7 +362,7 @@ class NormaCrud(Crud):
 
         def hook_epigrafe(self, obj, ss, url):
 
-            return obj.epigrafe, reverse_lazy(
+            return conditional_escape(obj.epigrafe), reverse_lazy(
                 'sapl.norma:norma_ta',
                 kwargs={'pk': obj.id})
 
@@ -552,7 +553,8 @@ def gerar_pdf_impressos(request, context, template_name):
     template = loader.get_template(template_name)
     html = template.render(context, request)
     pdf = weasyprint.HTML(
-        string=html, base_url=request.build_absolute_uri()).write_pdf()
+        string=html, base_url=request.build_absolute_uri(),
+        url_fetcher=pdf_url_fetcher).write_pdf()
 
     response = HttpResponse(pdf, content_type='application/pdf')
     response['Content-Disposition'] = 'inline; filename="relatorio_impressos.pdf"'

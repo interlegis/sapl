@@ -3,8 +3,10 @@ import collections
 import itertools
 import logging
 import os
+from urllib.parse import urlparse
 
 from django.apps.registry import apps
+from django.conf import settings as django_settings
 from django.contrib import messages
 from django.contrib.auth import authenticate, login, get_user_model, views
 from django.contrib.auth.mixins import PermissionRequiredMixin
@@ -23,11 +25,13 @@ from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.utils.encoding import force_bytes
+from django.utils.html import escape, format_html, format_html_join
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from django.utils.translation import ugettext_lazy as _
 from django.views.generic import (FormView, ListView)
 from django.views.generic.base import RedirectView, TemplateView
 from django_filters.views import FilterView
+from haystack import connections
 from haystack.query import SearchQuerySet
 from haystack.views import SearchView
 from ratelimit.decorators import ratelimit
@@ -47,12 +51,14 @@ from sapl.parlamentares.models import (
     Filiacao, Legislatura, Mandato, Parlamentar)
 from sapl.protocoloadm.models import (Anexado, Protocolo)
 from sapl.relatorios.views import (relatorio_estatisticas_acesso_normas)
-from sapl.sessao.models import (Bancada, SessaoPlenaria)
+from sapl.sessao.models import (
+    Bancada, SessaoPlenaria, restringe_sessoes_visiveis)
 from sapl.settings import EMAIL_SEND_USER, RATE_LIMITER_RATE
 from sapl.utils import (gerar_hash_arquivo, intervalos_tem_intersecao, mail_service_configured,
                         SEPARADOR_HASH_PROPOSICAO, show_results_filter_set, google_recaptcha_configured,
                         get_client_ip, sapn_is_enabled, is_weak_password, ratelimit_ip,
-                        filter_url_sem_pagina)
+                        filter_url_sem_pagina, get_base_url,
+                        EnderecoPublicoObrigatorioMixin)
 from .forms import (AlterarSenhaForm, CasaLegislativaForm, ConfiguracoesAppForm, EstatisticasAcessoNormasForm)
 from .models import AppConfig, CasaLegislativa
 
@@ -94,18 +100,35 @@ class LoginSapl(views.LoginView):
 
 
 class ConfirmarEmailView(TemplateView):
+    """Página de confirmação do link enviado aos operadores de Autor.
+
+    Não altera is_active: o operador já é cadastrado ativo, e o token é o
+    mesmo da recuperação de senha (default_token_generator), que não leva
+    is_active no hash. Ativar aqui reativaria contas desativadas de
+    propósito, inclusive com o token de um e-mail de recuperação de senha.
+    """
     template_name = "email/confirma.html"
 
     def get(self, request, *args, **kwargs):
-        uid = urlsafe_base64_decode(self.kwargs['uidb64'])
-        user = get_user_model().objects.get(id=uid)
-        user.is_active = True
-        user.save()
+        try:
+            uid = urlsafe_base64_decode(self.kwargs['uidb64']).decode()
+            user = get_user_model().objects.get(pk=uid)
+        except (TypeError, ValueError, OverflowError,
+                get_user_model().DoesNotExist):
+            raise Http404
+
+        if not default_token_generator.check_token(
+                user, self.kwargs['token']):
+            raise Http404
+
         context = self.get_context_data(**kwargs)
         return self.render_to_response(context)
 
 
-class RecuperarSenhaEmailView(PasswordResetView):
+class RecuperarSenhaEmailView(EnderecoPublicoObrigatorioMixin,
+                              PasswordResetView):
+    """Com SAPL_BASE_URL definido, o link do e-mail usa esse endereço em
+    vez do cabeçalho Host da requisição."""
     logger = logging.getLogger(__name__)
 
     success_url = reverse_lazy('sapl.base:recuperar_senha_finalizado')
@@ -114,24 +137,31 @@ class RecuperarSenhaEmailView(PasswordResetView):
     template_name = 'base/recuperar_senha_email_form.html'
     from_email = EMAIL_SEND_USER
     form_class = RecuperarSenhaForm
+    servico_indisponivel = _('Recuperação de senha indisponível')
 
-    def get(self, request, *args, **kwargs):
+    def form_valid(self, form):
+        if not django_settings.SAPL_BASE_URL:
+            return super().form_valid(form)
 
+        base = urlparse(django_settings.SAPL_BASE_URL)
+        form.save(
+            domain_override=base.netloc,
+            use_https=base.scheme == 'https',
+            token_generator=self.token_generator,
+            from_email=self.from_email,
+            email_template_name=self.email_template_name,
+            subject_template_name=self.subject_template_name,
+            request=self.request,
+            html_email_template_name=self.html_email_template_name,
+            extra_email_context=self.extra_email_context)
+        return super(PasswordResetView, self).form_valid(form)
+
+    def dispatch(self, request, *args, **kwargs):
         if not google_recaptcha_configured():
             self.logger.warning(_('Google Recaptcha não configurado!'))
             messages.error(request, _('Google Recaptcha não configurado!'))
             return redirect(request.META.get('HTTP_REFERER', '/'))
-
-        return PasswordResetView.get(self, request, *args, **kwargs)
-
-    def post(self, request, *args, **kwargs):
-
-        if not google_recaptcha_configured():
-            self.logger.warning(_('Google Recaptcha não configurado!'))
-            messages.error(request, _('Google Recaptcha não configurado!'))
-            return redirect(request.META.get('HTTP_REFERER', '/'))
-
-        return PasswordResetView.post(self, request, *args, **kwargs)
+        return super().dispatch(request, *args, **kwargs)
 
 
 class RecuperarSenhaFinalizadoView(PasswordResetDoneView):
@@ -229,8 +259,7 @@ class AutorCrud(CrudAux):
                     kwargs['uidb64'] = urlsafe_base64_encode(
                         force_bytes(user.pk))
                     assunto = "SAPL - Confirmação de Conta"
-                    full_url = self.request.get_raw_uri()
-                    url_base = full_url[:full_url.find('sistema') - 1]
+                    url_base = get_base_url(self.request)
 
                     mensagem = (
                             "Este e-mail foi utilizado para fazer cadastro no " +
@@ -271,16 +300,16 @@ class AutorCrud(CrudAux):
     class DetailView(CrudAux.DetailView):
 
         def hook_operadores(self, obj):
-            r = '<ul>{}</ul>'.format(
-                ''.join(
-                    [
-                        '<li>{} - <i>({})</i> - '
-                        '<small>{}</small>'
-                        '</li>'.format(u.first_name, u, u.email)
-                        for u in obj.operadores.all()
-                    ]
+            r = format_html(
+                '<ul>{}</ul>',
+                format_html_join(
+                    '',
+                    '<li>{} - <i>({})</i> - '
+                    '<small>{}</small>'
+                    '</li>',
+                    ((u.first_name, u, u.email)
+                     for u in obj.operadores.all())
                 )
-
             )
             return 'Operadores', r
 
@@ -306,14 +335,13 @@ class AutorCrud(CrudAux):
         form_search_class = ListWithSearchForm
 
         def hook_operadores(self, *args, **kwargs):
-            r = '<ul>{}</ul>'.format(
-                ''.join(
-                    [
-                        '<li>{} - <i>({})</i></li>'.format(u.first_name, u)
-                        for u in args[0].operadores.all()
-                    ]
+            r = format_html(
+                '<ul>{}</ul>',
+                format_html_join(
+                    '',
+                    '<li>{} - <i>({})</i></li>',
+                    ((u.first_name, u) for u in args[0].operadores.all())
                 )
-
             )
             return r, ''
 
@@ -1081,7 +1109,8 @@ class UserCrud(Crud):
         layout_key = 'UserDetail'
 
         def hook_usuario(self, obj):
-            return 'Usuário', '{}<br><small>{}</small>'.format(
+            return 'Usuário', format_html(
+                '{}<br><small>{}</small>',
                 obj.get_full_name() or '...',
                 obj.email
             )
@@ -1090,11 +1119,12 @@ class UserCrud(Crud):
             return 'Token', str(obj.auth_token) if hasattr(obj, 'auth_token') else '&nbsp;'
 
         def hook_username(self, obj):
-            return 'username', obj.username
+            return 'username', escape(obj.username)
 
         def get_context_data(self, **kwargs):
             context = Crud.DetailView.get_context_data(self, **kwargs)
-            context['title'] = '{} <i>({})</i><br><small>{}</small>'.format(
+            context['title'] = format_html(
+                '{} <i>({})</i><br><small>{}</small>',
                 self.object.get_full_name() or '...',
                 self.object.username,
                 self.object.email
@@ -1134,7 +1164,8 @@ class UserCrud(Crud):
             return 'Ativo'
 
         def hook_usuario(self, *args, **kwargs):
-            return '{} <i>({})</i><br><small>{}</small>'.format(
+            return format_html(
+                '{} <i>({})</i><br><small>{}</small>',
                 args[0].get_full_name() or '...',
                 args[0].username,
                 args[0].email
@@ -1538,33 +1569,62 @@ def filtro_campos(dicionario):
     return dicionario
 
 
+LIMITE_PESQUISA_TEXTUAL = 100
+
+
 def pesquisa_textual(request):
-    if 'q' not in request.GET:
+    termo = request.GET.get('q', '').strip()
+    if not termo:
         return JsonResponse({'total': 0,
                              'resultados': []})
 
-    results = SearchQuerySet().filter(content=request.GET['q'])
-    json_dict = {
-        'total': results.count(),
-        'parametros': request.GET['q'],
-        'resultados': [],
-    }
+    busca = SearchQuerySet().filter(content=termo)
+    resultados_indice = busca[:LIMITE_PESQUISA_TEXTUAL]
+    ids_por_modelo = collections.defaultdict(list)
+    for resultado in resultados_indice:
+        ids_por_modelo[resultado.model].append(resultado.pk)
 
-    for e in results:
+    # O load_all() do Haystack busca páginas adicionais para preencher
+    # o lote quando encontra registros excluídos. Carregue só o lote lido.
+    indice = connections['default'].get_unified_index()
+    objetos_por_id = {}
+    for modelo, ids in ids_por_modelo.items():
+        queryset = indice.get_index(modelo).read_queryset(using='default')
+        objetos_por_id.update({
+            (modelo, str(pk)): objeto
+            for pk, objeto in queryset.in_bulk(ids).items()
+        })
 
-        sec_dict = {}
-        try:
-            sec_dict['pk'] = e.object.pk
-        except:
-            # Index and db are out of sync. Object has been deleted from
-            # database
+    objetos = [
+        objetos_por_id.get((resultado.model, str(resultado.pk)))
+        for resultado in resultados_indice
+    ]
+    ids_sessoes = [objeto.pk for objeto in objetos
+                   if isinstance(objeto, SessaoPlenaria)]
+    sessoes = SessaoPlenaria.objects.filter(pk__in=ids_sessoes)
+    sessoes_visiveis = set(restringe_sessoes_visiveis(
+        sessoes, request.user).values_list('pk', flat=True))
+
+    resultados = []
+    for objeto in objetos:
+        if objeto is None:
+            # O registro foi excluído e ainda consta no índice.
             continue
-        dici = filtro_campos(e.object.__dict__)
-        sec_dict['objeto'] = str(dici)
-        sec_dict['text'] = str(e.object.ementa)
+        if isinstance(objeto, SessaoPlenaria):
+            if objeto.pk not in sessoes_visiveis:
+                continue
+            texto = str(objeto)
+        else:
+            texto = str(objeto.ementa)
+        resultados.append({
+            'pk': objeto.pk,
+            'objeto': str(filtro_campos(objeto.__dict__.copy())),
+            'text': texto,
+            'model': str(type(objeto)),
+        })
 
-        sec_dict['model'] = str(type(e.object))
-
-        json_dict['resultados'].append(sec_dict)
-
-    return JsonResponse(json_dict)
+    return JsonResponse({
+        'total': len(resultados),
+        'parametros': termo,
+        'resultados': resultados,
+    })

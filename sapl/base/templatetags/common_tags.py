@@ -3,6 +3,7 @@ import re
 from django import template
 from django.template.defaultfilters import stringfilter
 from django.utils.dateparse import parse_datetime as django_parse_datetime
+from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 from webpack_loader import utils
 
@@ -148,7 +149,10 @@ def paginacao_limite_superior(pagina):
 
 @register.filter
 def resultado_votacao(materia):
-    ra = materia.registrovotacao_set.last()
+    # .all() usa o prefetch da pesquisa de matérias, que deixa de fora as
+    # votações de sessões ocultas do público; .last() faria outra query
+    votacoes = list(materia.registrovotacao_set.all())
+    ra = votacoes[-1] if votacoes else None
     rb = materia.retiradapauta_set.last()
     rl = materia.registroleitura_set.last()
 
@@ -411,9 +415,7 @@ def sanitize(value):
 @register.filter(is_safe=True)
 @stringfilter
 def dont_break_out(value):
-    _safe = '<div class="dont-break-out">{}</div>'.format(value)
-    _safe = mark_safe(_safe)
-    return _safe
+    return format_html('<div class="dont-break-out">{}</div>', value)
 
 
 @register.filter(expects_localtime=True)

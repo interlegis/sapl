@@ -1,10 +1,9 @@
 from django.conf.urls import include, url
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView, \
     SpectacularRedocView
-from rest_framework.authtoken.views import obtain_auth_token
 
 from sapl.api.deprecated import SessaoPlenariaViewSet
-from sapl.api.views import recria_token, SaplApiViewSetConstrutor
+from sapl.api.views import ObtemToken, recria_token, SaplApiViewSetConstrutor
 
 from .apps import AppConfig
 from .views_health import HealthzView, ReadyzView
@@ -36,6 +35,6 @@ urlpatterns = [
     url(r'^api/', include(urlpatterns_api_doc)),
     url(r'^api/', include(urlpatterns_router)),
 
-    url(r'^api/auth/token$', obtain_auth_token),
+    url(r'^api/auth/token$', ObtemToken.as_view()),
     url(r'^api/recriar-token/(?P<pk>\d*)$', recria_token, name="recria_token"),
 ]

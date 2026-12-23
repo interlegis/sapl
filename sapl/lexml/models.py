@@ -1,4 +1,5 @@
 from django.db import models
+from django.utils.safestring import mark_safe
 from django.utils.translation import ugettext_lazy as _
 
 
@@ -25,7 +26,8 @@ class LexmlProvedor(models.Model):  # LexmlRegistroProvedor
     def pretty_xml(self):
         import html
         safe_xml = html.escape(self.xml)
-        return safe_xml.replace('\\n', '<br/>').replace(' ', '&nbsp;')
+        return mark_safe(
+            safe_xml.replace('\\n', '<br/>').replace(' ', '&nbsp;'))
 
     class Meta:
         verbose_name = _('Provedor Lexml')

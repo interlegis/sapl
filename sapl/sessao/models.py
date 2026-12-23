@@ -182,6 +182,25 @@ def restringe_sessoes_visiveis(qs, user):
         Q(data_inicio__lte=timezone.localdate()))
 
 
+def restringe_registros_de_sessoes_visiveis(qs, user):
+    """Restringe votações, votos e leituras às sessões visíveis.
+
+    Esses models (RegistroVotacao, VotoParlamentar, RegistroLeitura) não
+    apontam para a sessão: chegam a ela pela matéria da ordem do dia ou do
+    expediente. Aplica a eles a regra de restringe_sessoes_visiveis. Um
+    registro sem ordem e sem expediente não pertence a nenhuma sessão e
+    continua visível.
+    """
+    if user.is_authenticated:
+        return qs
+
+    visiveis = restringe_sessoes_visiveis(SessaoPlenaria.objects.all(), user)
+    return qs.filter(
+        Q(ordem__isnull=True) | Q(ordem__sessao_plenaria__in=visiveis),
+        Q(expediente__isnull=True) |
+        Q(expediente__sessao_plenaria__in=visiveis))
+
+
 class SessaoPlenaria(models.Model):
     # TODO trash??? Seems to have been a FK in the past. Would be:
     # andamento_sessao = models.ForeignKey(

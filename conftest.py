@@ -1,6 +1,6 @@
 import pytest
 from django_webtest import DjangoTestApp, WebTestMixin
-from rest_framework.throttling import AnonRateThrottle
+from rest_framework.throttling import AnonRateThrottle, ScopedRateThrottle
 
 
 @pytest.fixture(autouse=True)
@@ -11,6 +11,8 @@ def sem_limite_de_requisicoes_da_api(monkeypatch):
     limite (sapl/api/tests/test_api_abuso.py) definem a própria taxa.
     """
     monkeypatch.setattr(AnonRateThrottle, 'THROTTLE_RATES', {'anon': None})
+    monkeypatch.setattr(ScopedRateThrottle, 'THROTTLE_RATES',
+                        {'auth_token': None})
 
 
 class OurTestApp(DjangoTestApp):

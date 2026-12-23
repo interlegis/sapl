@@ -9,7 +9,8 @@ from sapl.api.serializers import ChoiceSerializer,\
     SessaoPlenariaECidadaniaSerializer
 from sapl.base.models import AppConfig, DOC_ADM_OSTENSIVO
 from sapl.sessao.models import SessaoPlenaria, ExpedienteSessao,\
-    Correspondencia, restringe_sessoes_visiveis
+    Correspondencia, VotoParlamentar, restringe_sessoes_visiveis,\
+    restringe_registros_de_sessoes_visiveis
 from sapl.utils import choice_anos_com_sessaoplenaria
 
 
@@ -67,11 +68,45 @@ class _RestringeSessoesVisiveisMixin:
             SessaoPlenaria.objects.all(), self.request.user))
 
 
+class _RestringeRegistrosDeSessoesVisiveisMixin:
+    """
+    Para votações, votos e leituras, que chegam à sessão pela ordem do dia
+    ou pelo expediente.
+    """
+
+    def get_queryset(self):
+        return restringe_registros_de_sessoes_visiveis(
+            super().get_queryset(), self.request.user)
+
+
 for _model in apps.get_app_config('sessao').get_models():
-    if _model is not SessaoPlenaria and any(
-            f.name == 'sessao_plenaria' for f in _model._meta.fields):
-        customize(_model)(type('_%sViewSet' % _model.__name__,
-                               (_RestringeSessoesVisiveisMixin,), {}))
+    if _model is SessaoPlenaria:
+        continue
+    _campos = {f.name for f in _model._meta.fields}
+    if 'sessao_plenaria' in _campos:
+        _mixin = _RestringeSessoesVisiveisMixin
+    elif {'ordem', 'expediente'} <= _campos:
+        _mixin = _RestringeRegistrosDeSessoesVisiveisMixin
+    else:
+        continue
+    customize(_model)(type('_%sViewSet' % _model.__name__, (_mixin,), {}))
+
+
+@customize(VotoParlamentar)
+class _VotoParlamentarViewSet:
+
+    def get_queryset(self):
+        """
+        Na votação nominal, o voto dado pelo tablet fica sem votacao até a
+        Mesa encerrar a votação. Como no painel (sapl.painel.views.get_votos),
+        esse voto só aparece se a Casa exibe o voto antes do encerramento
+        (AppConfig.mostrar_voto). Quem pode alterar votos vê todos.
+        """
+        qs = super().get_queryset()
+        if self.request.user.has_perm('sessao.change_votoparlamentar') or \
+                AppConfig.attr('mostrar_voto'):
+            return qs
+        return qs.filter(votacao__isnull=False)
 
 
 @customize(Correspondencia)

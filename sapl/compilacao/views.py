@@ -13,7 +13,7 @@ from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.core.signing import Signer
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.db.models.query import QuerySet
 from django.http.response import (HttpResponse, HttpResponseRedirect,
@@ -22,6 +22,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
 from django.utils.dateparse import parse_date
 from django.utils.encoding import force_text
+from django.utils.html import format_html
 from django.utils.translation import ugettext_lazy as _
 from django.views.generic.base import TemplateView
 from django.views.generic.detail import DetailView
@@ -48,6 +49,7 @@ from sapl.compilacao.models import (STATUS_TA_EDITION, STATUS_TA_PRIVATE,
                                     TipoDispositivo, TipoNota, TipoPublicacao,
                                     TipoTextoArticulado, TipoVide,
                                     VeiculoPublicacao, Vide)
+from sapl.compilacao.ordem import chave_entre
 from sapl.compilacao.utils import (DISPOSITIVO_SELECT_RELATED,
                                    DISPOSITIVO_SELECT_RELATED_EDIT,
                                    get_integrations_view_names, valid_int)
@@ -560,9 +562,9 @@ class TaDetailView(CompMixin, DetailView):
     @property
     def title(self):
         if self.get_object().content_object:
-            return _(
-                'Metadados para o Texto Articulado de %s\n'
-                '<small>%s</small>') % (
+            return format_html(
+                _('Metadados para o Texto Articulado de {}\n'
+                  '<small>{}</small>'),
                 self.get_object().content_object._meta.verbose_name_plural,
                 self.get_object().content_object.epigrafe)
         else:
@@ -637,7 +639,7 @@ class TaDeleteView(CompMixin, DeleteView):
 
     @property
     def title(self):
-        return '<b>Texto Articulado:</b> %s' % self.object
+        return format_html('<b>Texto Articulado:</b> {}', self.object)
 
 
 class DispositivoSuccessUrlMixin(CompMixin):
@@ -797,9 +799,10 @@ class PublicacaoListView(PublicacaoMixin, ListView):
 
     @property
     def title(self):
-        return _('%s <small>(%s)</small>' % (
+        return format_html(
+            '{} <small>({})</small>',
             self.model._meta.verbose_name_plural,
-            self.ta))
+            self.ta)
 
     @property
     def create_url(self):
@@ -917,7 +920,7 @@ class TextView(CompMixin, ListView):
 
     @property
     def title(self):
-        return '<b>Texto Articulado:</b> %s' % self.object
+        return format_html('<b>Texto Articulado:</b> {}', self.object)
 
     def has_permission(self):
         self.object = self.ta
@@ -994,7 +997,6 @@ class TextView(CompMixin, ListView):
         self.fim_vigencia = None
         self.ta_vigencia = None
         params = {
-            'ordem__gt': 0,
             'ta_id': self.kwargs['ta_id']
         }
         if 'sign' in self.kwargs:
@@ -1374,7 +1376,7 @@ class TextEditView(CompMixin, TemplateView):
 
                     alts = Dispositivo.objects.values_list(
                         'pk', flat=True).order_by(
-                        'ordem_bloco_atualizador').filter(
+                        'ordem_bloco_atualizador', 'pk').filter(
                         Q(dispositivo_pai_id=d.pk) |
                         Q(dispositivo_atualizador_id=d.pk))
 
@@ -1436,8 +1438,8 @@ class TextEditView(CompMixin, TemplateView):
             td = TipoDispositivo.objects.filter(class_css='articulacao')[0]
             a = Dispositivo()
             a.nivel = 0
-            a.ordem = Dispositivo.INTERVALO_ORDEM
-            a.ordem_bloco_atualizador = 0
+            a.ordem = chave_entre(None, None)
+            a.ordem_bloco_atualizador = ''
             a.set_numero_completo([1, 0, 0, 0, 0, 0, ])
             a.ta = ta
             a.tipo_dispositivo = td
@@ -1450,8 +1452,8 @@ class TextEditView(CompMixin, TemplateView):
             td = TipoDispositivo.objects.filter(class_css='ementa')[0]
             e = Dispositivo()
             e.nivel = 1
-            e.ordem = a.ordem + Dispositivo.INTERVALO_ORDEM
-            e.ordem_bloco_atualizador = 0
+            e.ordem = chave_entre(a.ordem, None)
+            e.ordem_bloco_atualizador = ''
             e.set_numero_completo([1, 0, 0, 0, 0, 0, ])
             e.ta = ta
             e.tipo_dispositivo = td
@@ -1463,8 +1465,8 @@ class TextEditView(CompMixin, TemplateView):
 
             a.pk = None
             a.nivel = 0
-            a.ordem = e.ordem + Dispositivo.INTERVALO_ORDEM
-            a.ordem_bloco_atualizador = 0
+            a.ordem = chave_entre(e.ordem, None)
+            a.ordem_bloco_atualizador = ''
             a.set_numero_completo([2, 0, 0, 0, 0, 0, ])
             a.save()
 
@@ -1531,38 +1533,11 @@ class ActionDragAndMoveDispositivoAlteradoMixin(ActionsCommonsMixin):
         else:
             dpt.dispositivo_atualizador = bloco
 
-        filhos = Dispositivo.objects.order_by(
-            'ordem_bloco_atualizador').filter(
-            Q(dispositivo_pai_id=bloco.pk) |
-            Q(dispositivo_atualizador_id=bloco.pk))
-
-        if not filhos.exists():
-            dpt.ordem_bloco_atualizador = Dispositivo.INTERVALO_ORDEM
-        else:
-            index = int(self.request.GET['index'])
-            fpks = filhos.values_list(
-                'pk', flat=True).order_by('ordem_bloco_atualizador')
-
-            index_dpt = 0
-            try:
-                index_dpt = list(fpks).index(dpt.pk)
-            except:
-                pass
-
-            filho_index = filhos[
-                index if index_dpt >= index
-                else index + 1] if (
-                index if index_dpt >= index
-                else index + 1) < filhos.count() else filhos.last()
-            if filhos.last() == filho_index:
-                dpt.ordem_bloco_atualizador = \
-                    filho_index.ordem_bloco_atualizador + 1
-            else:
-                dpt.ordem_bloco_atualizador = \
-                    filho_index.ordem_bloco_atualizador - 1
+        # index é a posição final de dpt entre os demais filhos do bloco.
+        dpt.ordem_bloco_atualizador = bloco.chave_no_bloco(
+            posicao=int(self.request.GET['index']), exceto_pk=dpt.pk)
 
         dpt.save()
-        bloco.ordenar_bloco_alteracao()
 
         return {}
 
@@ -2404,11 +2379,9 @@ class ActionDispositivoCreateMixin(ActionsCommonsMixin):
                                                'foi excedido.'), time=6000)
                             return data
 
-            ordem = base.criar_espaco(
+            dp.ordem, = base.criar_espaco(
                 espaco_a_criar=1, local=local_add)
-
             dp.rotulo = dp.rotulo_padrao()
-            dp.ordem = ordem
 
             if not registro_inclusao:
                 dp.incrementar_irmaos(variacao, [local_add, ], force=False)
@@ -2443,13 +2416,16 @@ class ActionDispositivoCreateMixin(ActionsCommonsMixin):
             # Inserção automática
             if count_auto_insert:
 
-                ordem = dp.criar_espaco(
-                    espaco_a_criar=count_auto_insert, local='json_add_in')
+                # Uma chave para cada dispositivo que o laço abaixo cria.
+                tipos_dp_auto_insert = list(tipos_dp_auto_insert)
+                ordens = dp.criar_espaco(
+                    espaco_a_criar=len(tipos_dp_auto_insert),
+                    local='json_add_in')
 
                 dp_pk = dp.pk
-                dp.ordem = ordem
                 dp.nivel += 1
-                for tipoauto in tipos_dp_auto_insert:
+                for tipoauto, ordem in zip(tipos_dp_auto_insert, ordens):
+                    dp.ordem = ordem
                     dp.dispositivo_pai_id = dp_pk
                     dp.pk = None
                     dp.tipo_dispositivo = tipoauto.filho_permitido
@@ -2465,11 +2441,10 @@ class ActionDispositivoCreateMixin(ActionsCommonsMixin):
                     dp.save()
                     dp_auto_insert = dp
 
-                    ordem += Dispositivo.INTERVALO_ORDEM
                 dp = Dispositivo.objects.get(pk=dp_pk)
                 dp.ta_publicado = None
                 dp.dispositivo_atualizador = None
-                dp.ordem_bloco_atualizador = 0
+                dp.ordem_bloco_atualizador = ''
                 dp.save(clean=False)
 
             ''' Reenquadrar todos os dispositivos que possuem pai
@@ -2688,46 +2663,59 @@ class ActionsEditMixin(ActionDragAndMoveDispositivoAlteradoMixin,
                   'alteração não pode ser retroativo!'), time=10000)
             return data"""
 
-        data = self.json_add_next(context,
-                                  local_add=local_add,
-                                  create_auto_inserts=True,
-                                  registro_inclusao=True)
+        # json_add_next grava o novo dispositivo no texto alterado antes de
+        # ele ser ligado ao bloco. Se a ligação falhar, por exemplo porque o
+        # bloco já alterou um dispositivo com a mesma numeração, nada da
+        # inclusão pode ficar gravado.
+        try:
+            with transaction.atomic():
+                data = self.json_add_next(context,
+                                          local_add=local_add,
+                                          create_auto_inserts=True,
+                                          registro_inclusao=True)
 
-        if data and data['pk']:
+                if data and data['pk']:
 
-            ndp = Dispositivo.objects.get(pk=data['pk'])
+                    ndp = Dispositivo.objects.get(pk=data['pk'])
 
-            ndp.dispositivo_atualizador = bloco_alteracao
-            ndp.ta_publicado = bloco_alteracao.ta
-            ndp.publicacao = bloco_alteracao.publicacao
-            ndp.dispositivo_vigencia = bloco_alteracao.dispositivo_vigencia
-            if ndp.dispositivo_vigencia:
-                ndp.inicio_eficacia = ndp.dispositivo_vigencia.inicio_eficacia
-                ndp.inicio_vigencia = ndp.dispositivo_vigencia.inicio_vigencia
-            else:
-                ndp.inicio_eficacia = bloco_alteracao.inicio_eficacia
-                ndp.inicio_vigencia = bloco_alteracao.inicio_vigencia
+                    ndp.dispositivo_atualizador = bloco_alteracao
+                    ndp.ta_publicado = bloco_alteracao.ta
+                    ndp.publicacao = bloco_alteracao.publicacao
+                    ndp.dispositivo_vigencia = \
+                        bloco_alteracao.dispositivo_vigencia
+                    if ndp.dispositivo_vigencia:
+                        ndp.inicio_eficacia = \
+                            ndp.dispositivo_vigencia.inicio_eficacia
+                        ndp.inicio_vigencia = \
+                            ndp.dispositivo_vigencia.inicio_vigencia
+                    else:
+                        ndp.inicio_eficacia = bloco_alteracao.inicio_eficacia
+                        ndp.inicio_vigencia = bloco_alteracao.inicio_vigencia
 
-            dispositivos_do_bloco = \
-                bloco_alteracao.dispositivos_alterados_set.order_by(
-                    'ordem_bloco_atualizador')
-            if dispositivos_do_bloco.exists():
-                ndp.ordem_bloco_atualizador = dispositivos_do_bloco.last(
-                ).ordem_bloco_atualizador + Dispositivo.INTERVALO_ORDEM
+                    ndp.ordem_bloco_atualizador = \
+                        bloco_alteracao.chave_apos_os_alterados(
+                            exceto_pk=ndp.pk)
+                    ndp.save()
 
-            ndp.save()
-            bloco_alteracao.ordenar_bloco_alteracao()
+                    data.update({'pk': ndp.pk,
+                                 'pai': [bloco_alteracao.pk, ]})
+                    return data
 
-            data.update({'pk': ndp.pk,
-                         'pai': [bloco_alteracao.pk, ]})
-        else:
-            data.update({'pk': bloco_alteracao.pk,
-                         'pai': [bloco_alteracao.pk, ]})
-            self.set_message(
-                data, 'danger',
-                _('Não é possível incluir seu Registro de Inclusão, '
-                  'verifique a opção escolhida e as variações possíveis!'),
-                time=10000)
+                # json_add_next devolve sem pk quando falha, e pode já ter
+                # gravado parte da inclusão.
+                transaction.set_rollback(True)
+
+        except (ValidationError, IntegrityError) as e:
+            username = self.request.user.username
+            self.logger.error("user=" + username + ". " + str(e))
+
+        data.update({'pk': bloco_alteracao.pk,
+                     'pai': [bloco_alteracao.pk, ]})
+        self.set_message(
+            data, 'danger',
+            _('Não é possível incluir seu Registro de Inclusão, '
+              'verifique a opção escolhida e as variações possíveis!'),
+            time=10000)
 
         return data
 
@@ -2913,10 +2901,8 @@ class ActionsEditMixin(ActionDragAndMoveDispositivoAlteradoMixin,
             ndp.inicio_vigencia = bloco_alteracao.inicio_vigencia
 
         try:
-            ordem = dsp_a_alterar.criar_espaco(
+            ndp.ordem, = dsp_a_alterar.criar_espaco(
                 espaco_a_criar=1, local='json_add_in_with_auto')
-
-            ndp.ordem = ordem
             ndp.dispositivo_atualizador = bloco_alteracao
             ndp.ta_publicado = bloco_alteracao.ta
 
@@ -2932,16 +2918,9 @@ class ActionsEditMixin(ActionDragAndMoveDispositivoAlteradoMixin,
                 ndp.fim_vigencia = n.inicio_vigencia - \
                     timedelta(days=1)
 
-            # Coloca o novo dispostivo no final do bloco
-            dispositivos_do_bloco = \
-                bloco_alteracao.dispositivos_alterados_set.order_by(
-                    'ordem_bloco_atualizador')
-
-            if dispositivos_do_bloco.exists():
-                ndp.ordem_bloco_atualizador = dispositivos_do_bloco.last(
-                ).ordem_bloco_atualizador + Dispositivo.INTERVALO_ORDEM
-            else:
-                ndp.ordem_bloco_atualizador = Dispositivo.INTERVALO_ORDEM
+            # Coloca o novo dispostivo após os já alterados pelo bloco
+            ndp.ordem_bloco_atualizador = \
+                bloco_alteracao.chave_apos_os_alterados()
 
             ndp.save()
 
@@ -2951,8 +2930,6 @@ class ActionsEditMixin(ActionDragAndMoveDispositivoAlteradoMixin,
             p.save()
 
             if n:
-                # a ordem desse objeto foi alterada pela função criar_espaco
-                # deve ser recarregado para atualização
                 n.refresh_from_db()
                 n.dispositivo_substituido = ndp
                 n.save()
@@ -2961,9 +2938,6 @@ class ActionsEditMixin(ActionDragAndMoveDispositivoAlteradoMixin,
             for d in filhos_diretos.all():
                 d.dispositivo_pai = ndp
                 d.save(clean=False)
-
-            # ndp.ta.reordenar_dispositivos()
-            # bloco_alteracao.ordenar_bloco_alteracao()
 
             if not revogacao:
                 if 'message' not in data:

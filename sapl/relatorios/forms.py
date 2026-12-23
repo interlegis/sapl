@@ -235,6 +235,27 @@ class RelatorioNormasMesFilterSet(django_filters.FilterSet):
         return parent.distinct().order_by('data')
 
 
+class RelatorioPresencaSessaoForm(forms.Form):
+    """
+    O período é opcional, mas, quando informado, precisa da data inicial e
+    da final.
+    """
+
+    def clean(self):
+        cleaned_data = super().clean()
+
+        periodo = cleaned_data.get('data_inicio')
+        if periodo:
+            if periodo.start is None:
+                raise forms.ValidationError(
+                    _('Formulário inválido! Preencha a data do Período Inicial.'))
+            if periodo.stop is None:
+                raise forms.ValidationError(
+                    _('Formulário inválido! Preencha a data do Período Final.'))
+
+        return cleaned_data
+
+
 class RelatorioPresencaSessaoFilterSet(django_filters.FilterSet):
     class Meta(FilterOverridesMetaMixin):
         model = SessaoPlenaria
@@ -242,6 +263,7 @@ class RelatorioPresencaSessaoFilterSet(django_filters.FilterSet):
                   'sessao_legislativa',
                   'tipo',
                   'legislatura']
+        form = RelatorioPresencaSessaoForm
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -260,7 +282,9 @@ class RelatorioPresencaSessaoFilterSet(django_filters.FilterSet):
 
         self.form.fields['legislatura'].required = True
 
-        self.filters['data_inicio'].label = 'Período (Inicial - Final)'
+        # O form já foi criado acima: mudar o label em self.filters não
+        # teria efeito.
+        self.form.fields['data_inicio'].label = 'Período (Inicial - Final)'
 
         tipo_sessao_ordinaria = self.filters['tipo'].queryset.filter(
             nome='Ordinária')

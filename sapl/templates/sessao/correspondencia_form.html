@@ -15,22 +15,28 @@
           { tipo_documento: tipo_documento, numero_documento: numero_documento, ano_documento: ano_documento },
           function(data, status) {
             $('.assunto-documento').closest('.row').remove()
+
+            // A marcação é fixa; os dados do documento entram como texto.
+            const quadro = $(`<div class="alert alert-${data.restrito || !data.is_ostensivo ? 'danger' : 'info'} assunto-documento"/>`).html(
+
+              (data.id === undefined) ? `<strong data-campo="detail"></strong>`
+              :
+                `
+                ${data.restrito? '<strong>ATENÇÃO, este é um documento restrito!!!</strong><br>':''}
+                ${!data.is_ostensivo? '<strong>ATENÇÃO, os documentos administrativos estão configurados globalmente como restritos!!!</strong><br>':''}
+                <strong data-campo="epigrafe"></strong><br>
+                <strong>Data do Documento: </strong><span data-campo="data"></span> - <strong>Interessado: </strong><span data-campo="interessado"></span><br>
+                <strong>Assunto:</strong> <span data-campo="assunto"></span><br><br>
+                `
+            )
+            const campos = Object.assign({}, data, {interessado: data.interessado ? data.interessado : 'Não Informado.'})
+            quadro.find('[data-campo]').each(function() {
+              $(this).text(campos[this.dataset.campo])
+            })
+
             $("#div_id_tipo_documento").closest('.row').after(
               $('<div class="row"/>').append(
-                $('<div class="col-12"/>').append(
-                  $(`<div class="alert alert-${data.restrito || !data.is_ostensivo ? 'danger' : 'info'} assunto-documento"/>`).html(
-
-                    (data.id === undefined) ? `<strong>${data.detail}</strong>`
-                    :
-                      `
-                      ${data.restrito? '<strong>ATENÇÃO, este é um documento restrito!!!</strong><br>':''}
-                      ${!data.is_ostensivo? '<strong>ATENÇÃO, os documentos administrativos estão configurados globalmente como restritos!!!</strong><br>':''}
-                      <strong>${data.epigrafe}</strong><br>
-                      <strong>Data do Documento: </strong>${data.data} - <strong>Interessado: </strong>${data.interessado?data.interessado:'Não Informado.'}<br>
-                      <strong>Assunto:</strong> ${data.assunto}<br><br>
-                      `
-                  )
-                )
+                $('<div class="col-12"/>').append(quadro)
               )
             )
           }

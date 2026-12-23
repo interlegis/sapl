@@ -430,3 +430,31 @@ def test_pesquisar_sessao_mantem_filtros_sem_ano_na_paginacao(admin_client):
 
     assert response.status_code == 200
     assert response.context['filter_url'] == '&data_inicio__month=3'
+
+
+@pytest.mark.django_db(transaction=False)
+def test_lista_da_ordem_do_dia_nao_consulta_por_materia(admin_client):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    from sapl.materia.models import (MateriaLegislativa, StatusTramitacao,
+                                     Tramitacao)
+    from sapl.sessao.models import OrdemDia
+
+    status = baker.make(StatusTramitacao, descricao='Em análise')
+
+    def conta(n):
+        sessao = baker.make(SessaoPlenaria)
+        for i in range(n):
+            materia = baker.make(MateriaLegislativa)
+            tramitacao = baker.make(Tramitacao, materia=materia,
+                                    status=status)
+            baker.make(OrdemDia, sessao_plenaria=sessao, materia=materia,
+                       tramitacao=tramitacao, numero_ordem=i + 1)
+        url = reverse('sapl.sessao:ordemdia_list', kwargs={'pk': sessao.pk})
+        admin_client.get(url)  # aquece o cache
+        with CaptureQueriesContext(connection) as q:
+            assert admin_client.get(url).status_code == 200
+        return len(q)
+
+    assert conta(2) == conta(6)

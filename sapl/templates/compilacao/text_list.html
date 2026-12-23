@@ -39,7 +39,7 @@
 
   {% include 'compilacao/text_list__embedded.html'%}
 
-  {{object.tipo_ta.rodape_global|dont_break_out}}
+  {{object.tipo_ta.rodape_global|sanitize|dont_break_out}}
 
 
 {% endblock base_content %}

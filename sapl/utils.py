@@ -20,7 +20,7 @@ from crispy_forms.layout import Button, HTML, Fieldset, Div
 from django import forms
 from django.apps import apps
 from django.conf import settings
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.contrib.contenttypes.fields import (GenericForeignKey, GenericRel,
                                                 GenericRelation)
 from django.core.cache import cache
@@ -34,6 +34,7 @@ from django.db.models import Q
 from django.db.models.fields.related import ForeignKey
 from django.forms import BaseForm
 from django.forms.widgets import SplitDateTimeWidget, ClearableFileInput
+from django.shortcuts import redirect
 from django.http.response import JsonResponse, HttpResponse
 from django.utils import six, timezone
 from django.utils.safestring import mark_safe
@@ -410,12 +411,20 @@ def xstr(s):
 
 
 def get_client_ip(request):
+    """Endereço do cliente pela mesma regra da API (NUM_PROXIES do DRF):
+    conta-se API_NUM_PROXIES a partir do fim do X-Forwarded-For, nunca o
+    primeiro item, que o cliente escolhe. Valor que não seja IP (cabeçalho
+    malformado ou NUM_PROXIES vazio) cai no REMOTE_ADDR."""
+    import ipaddress
+
     from ratelimit.core import ip_mask
-    x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
-    if x_forwarded_for:
-        ip = x_forwarded_for.split(',')[0]
-    else:
-        ip = request.META.get('HTTP_X_REAL_IP') or request.META.get('REMOTE_ADDR') or '0.0.0.0'
+    from rest_framework.throttling import BaseThrottle
+
+    ip = BaseThrottle().get_ident(request)
+    try:
+        ipaddress.ip_address(ip)
+    except ValueError:
+        ip = request.META.get('REMOTE_ADDR') or '0.0.0.0'
     return ip_mask(ip)
 
 
@@ -444,9 +453,99 @@ def ratelimit_ip(group, request):
     return get_client_ip(request)
 
 
+def _arquivo_local_para_pdf(caminho_url):
+    """Arquivo em disco correspondente a uma URL de /static/ ou de /media/
+    pública, ou None. De media só entra o que sapl.base.media entregaria a
+    quem não tem login (livre_para_anonimo)."""
+    from django.contrib.staticfiles import finders
+    from sapl.base.media import livre_para_anonimo
+
+    if caminho_url.startswith(settings.STATIC_URL):
+        relativo = caminho_url[len(settings.STATIC_URL):]
+        raiz = settings.STATIC_ROOT
+        caminho = os.path.join(raiz, relativo)
+        if not os.path.isfile(caminho):
+            encontrado = finders.find(relativo)
+            if not encontrado:
+                return None
+            return os.path.realpath(encontrado)
+    elif caminho_url.startswith(settings.MEDIA_URL):
+        relativo = caminho_url[len(settings.MEDIA_URL):]
+        if not livre_para_anonimo(relativo):
+            return None
+        raiz = settings.MEDIA_ROOT
+        caminho = os.path.join(raiz, relativo)
+    else:
+        return None
+
+    raiz = os.path.realpath(raiz)
+    caminho = os.path.realpath(caminho)
+    if not caminho.startswith(raiz + os.sep) or not os.path.isfile(caminho):
+        return None
+    return caminho
+
+
+def pdf_url_fetcher(url, *args, **kwargs):
+    """url_fetcher do WeasyPrint que não faz requisições de rede.
+
+    Só são carregados URIs data: e arquivos de /static/ e da parte pública de
+    /media/, lidos do disco qualquer que seja o host da URL. O resto é
+    recusado, e o WeasyPrint gera o PDF sem o recurso. Em DEBUG, o servidor
+    de desenvolvimento do frontend (localhost) continua acessível.
+    """
+    import mimetypes
+    from urllib.parse import unquote, urlparse
+
+    from weasyprint import default_url_fetcher
+
+    if url.startswith('data:'):
+        return default_url_fetcher(url, *args, **kwargs)
+
+    partes = urlparse(url)
+    if settings.DEBUG and partes.scheme in ('http', 'https') and \
+            partes.hostname in ('localhost', '127.0.0.1'):
+        return default_url_fetcher(url, *args, **kwargs)
+
+    caminho = None
+    if partes.scheme in ('http', 'https'):
+        caminho = _arquivo_local_para_pdf(unquote(partes.path))
+    if caminho is None:
+        raise ValueError('Recurso externo não permitido no PDF: %s' % url)
+
+    return {
+        'file_obj': open(caminho, 'rb'),
+        'mime_type': mimetypes.guess_type(caminho)[0],
+        'redirected_url': url,
+    }
+
+
+def endereco_publico_configurado():
+    """Se os links enviados por e-mail não dependem de um Host escolhido
+    pelo cliente: SAPL_BASE_URL definido ou ALLOWED_HOSTS sem '*'."""
+    return bool(settings.SAPL_BASE_URL) or '*' not in settings.ALLOWED_HOSTS
+
+
+class EnderecoPublicoObrigatorioMixin:
+    """Desativa a tela que envia por e-mail links montados com
+    get_base_url quando, sem endereço público configurado, o Host dos
+    links seria o escolhido por quem faz a requisição."""
+    servico_indisponivel = _('Serviço indisponível')
+
+    def dispatch(self, request, *args, **kwargs):
+        if endereco_publico_configurado():
+            return super().dispatch(request, *args, **kwargs)
+        logging.getLogger(__name__).warning(
+            '%s bloqueado: defina SAPL_BASE_URL ou ALLOWED_HOSTS.',
+            type(self).__name__)
+        messages.error(request, _(
+            '{}: o endereço público do SAPL não foi configurado. Procure o '
+            'administrador do sistema.').format(self.servico_indisponivel))
+        return redirect(request.META.get('HTTP_REFERER', '/'))
+
+
 def get_base_url(request):
-    # TODO substituir por Site.objects.get_current().domain
-    # from django.contrib.sites.models import Site
+    if settings.SAPL_BASE_URL:
+        return settings.SAPL_BASE_URL
 
     current_domain = request.get_host()
     protocol = 'https' if request.is_secure() else 'http'
@@ -1139,40 +1238,6 @@ def ExtraiTag(texto, posicao):
             return i + 1
 
 
-def TrocaTag(texto, startTag, endTag, sizeStart, sizeEnd, styleName, subinitiTag, subendTag):
-    textoSaida = ''
-    insideTag = 0
-    i = 0
-    if texto is None or texto.strip() == '':
-        return texto
-    if '<tbody>' in texto:
-        texto = texto.replace('<tbody>', '')
-        texto = texto.replace('</tbody>', '')
-    if '<p>' in texto:
-        texto = texto.replace('<p>', '')
-        texto = texto.replace('</p>', '')
-    while (i < len(texto)):
-        shard = texto[i:i + sizeStart]
-        if (shard == startTag):
-            i = ExtraiTag(texto, i)
-            textoSaida += subinitiTag + styleName + '">'
-            insideTag = 1
-        else:
-            if (insideTag == 1):
-                if (texto[i:i + sizeEnd] == endTag):
-                    textoSaida += subendTag
-                    insideTag = 0
-                    i += sizeEnd
-                else:
-                    textoSaida += texto[i]
-                    i += 1
-            else:
-                textoSaida += texto[i]
-                i += 1
-
-    return textoSaida
-
-
 def RemoveTag(texto):
     textoSaida = ''
     i = 0
@@ -1440,13 +1505,7 @@ def is_report_allowed(request, url_path=None):
 
 
 def get_path_to_name_report_map():
-    return {'/relatorios/materia': '',
-            '/relatorios/capa-processo': '',
-            '/relatorios/ordem-dia': '',
-            '/relatorios/relatorio-documento-administrativo': '',
-            '/relatorios/espelho': '',
-            '/relatorios/protocolo': '',
-            '/sistema/relatorios/': '',
+    return {'/sistema/relatorios/': '',
             '/sistema/relatorios/materia-por-autor': 'Matérias por Autor',
             '/sistema/relatorios/relatorio-por-mes': 'Normas por mês',
             '/sistema/relatorios/relatorio-por-vigencia': 'Normas por vigência',
