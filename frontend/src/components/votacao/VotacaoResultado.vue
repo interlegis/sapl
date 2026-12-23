@@ -37,9 +37,10 @@ export default {
       const entry = this.totalVotos.find(t => t.tipo === 'Abstenção');
       return entry ? entry.total : 0;
     },
+    // 'Não Votou' só é gravado no encerramento: durante a votação, conta
+    // os presentes ainda sem voto.
     naoVotou() {
-      const entry = this.totalVotos.find(t => t.tipo === 'Não Votou');
-      return entry ? entry.total : 0;
+      return this.parlamentares.filter(p => !p.voto || p.voto === 'Não Votou').length;
     }
   },
   mounted() {

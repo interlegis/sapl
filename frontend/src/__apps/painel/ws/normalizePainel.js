@@ -10,6 +10,8 @@
 
 export const DEFAULT_STATE = Object.freeze({
   sessao_aberta: false,
+  sessao_iniciada: false,
+  sessao_finalizada: false,
   painel_aberto: false,
   mostrar_voto: false,
   message: '',
@@ -40,7 +42,14 @@ export const DEFAULT_STATE = Object.freeze({
   parlamentares: [],
   oradores: [],
 
-  materia: {},
+  materia: {
+    texto: '',
+    ementa: '',
+    observacao: '',
+    resultado_votacao: '',
+    tipo_votacao: '',
+    registro: false
+  },
   resultado: {
     numero_votos: {}
   },
@@ -128,13 +137,13 @@ export function normalizePainelData (raw) {
       nome_parlamentar: asString(o.nome, '')
     }))
 
-  console.log(d.sessao_iniciada)
-
   return {
     // sessao_iniciada vem de sessao.iniciada is not False (True ou None
     // contam como "iniciada" — sessões legadas ficaram com None, mesma
     // convenção de restringe_sessoes_visiveis() no backend).
     sessao_aberta: !!d.sessao_iniciada && !d.sessao_finalizada,
+    sessao_iniciada: !!d.sessao_iniciada,
+    sessao_finalizada: !!d.sessao_finalizada,
     painel_aberto: d.status_painel != null ? !!d.status_painel : DEFAULT_STATE.painel_aberto,
     mostrar_voto: d.mostrar_voto != null ? !!d.mostrar_voto : DEFAULT_STATE.mostrar_voto,
     message: asString(d.msg_painel, DEFAULT_STATE.message),
@@ -169,7 +178,11 @@ export function normalizePainelData (raw) {
       texto: asString(d.materia_legislativa_texto, ''),
       ementa: asString(d.materia_legislativa_ementa, ''),
       observacao: asString(d.observacao_materia, ''),
-      resultado_votacao: asString(d.tipo_resultado, '')
+      resultado_votacao: asString(d.tipo_resultado, ''),
+      // 'Simbólica' | 'Nominal' | 'Secreta' | 'Leitura' (ou '')
+      tipo_votacao: asString(d.tipo_votacao, ''),
+      // true quando a votação já foi registrada (ou a matéria lida)
+      registro: !!d.registro
     },
 
     resultado: {

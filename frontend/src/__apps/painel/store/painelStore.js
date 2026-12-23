@@ -20,6 +20,31 @@ export const usePainelStore = defineStore('painel', {
   getters: {
     canRender: (s) => !!(s.sessao_aberta && s.painel_aberto),
 
+    // Regras do telão do 3.1.x (painel/index.html, P-8):
+    // - parlamentares continuam na tela com a sessão finalizada;
+    // - matéria e resultado somem na sessão solene e na finalizada;
+    // - resultado não aparece para matéria de leitura.
+    mostraParlamentares: (s) => !!(s.painel_aberto && s.sessao_iniciada),
+    mostraMateria: (s) => !!(s.sessao_aberta && s.painel_aberto && !s.sessao.sessao_solene),
+    mostraResultado: (s) => !!(s.sessao_aberta && s.painel_aberto && !s.sessao.sessao_solene &&
+      s.materia.tipo_votacao !== 'Leitura'),
+    tituloMateria: (s) => {
+      const resultado = (s.materia.resultado_votacao || '').toUpperCase()
+      if (resultado.includes('APROV') || resultado.includes('REJEIT')) return 'Matéria Votada'
+      if (resultado.includes('LIDA')) return 'Matéria Lida'
+      return s.materia.tipo_votacao === 'Leitura' ? 'Matéria em Leitura' : 'Matéria em Votação'
+    },
+    classeResultado: (s) => {
+      const resultado = (s.materia.resultado_votacao || '').toUpperCase()
+      if (resultado.includes('APROV')) return 'resultado-aprovado'
+      if (resultado.includes('REJEIT')) return 'resultado-rejeitado'
+      return ''
+    },
+    observacaoCurta: (s) => {
+      const texto = s.materia.observacao || ''
+      return texto.length > 151 ? texto.substr(0, 145) + '(...)' : texto
+    },
+
     // Getters usados pelo app `votacao` (apuração ao vivo a partir dos votos).
     totalVotos: (s) => {
       const totals = [

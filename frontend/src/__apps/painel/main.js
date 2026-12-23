@@ -108,7 +108,6 @@ new Vue({
         try {
               // console.log(`Data received from ws: ${JSON.stringify(message.data)}`);
               const data = JSON.parse(message.data);
-              console.log(JSON.stringify(data));
               if (data.type === 'data') {
                     this.updateState(data);
               } else if (data.type === 'pong') {

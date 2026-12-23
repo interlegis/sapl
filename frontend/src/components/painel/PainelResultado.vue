@@ -1,5 +1,5 @@
 <template>
-        <div class="painel p-3 d-flex flex-column" id="resultado_votacao_div" v-if="canRender">
+        <div class="painel p-3 d-flex flex-column" id="resultado_votacao_div" v-if="mostraResultado">
             <div id="box_votacao" class="w-100">
                 <table class="table-custom w-100 mb-0" id="tabela_resultados">
                     <tbody id="votacao">
@@ -43,7 +43,7 @@ export default {
   },
   beforeDestroy() {},
   computed: {
-    ...mapState(usePainelStore, ["canRender", "resultado", "parlamentares"]),
+    ...mapState(usePainelStore, ["mostraResultado", "resultado", "parlamentares"]),
     numPresentes() {
       if (this.resultado && this.resultado.numero_votos && typeof this.resultado.numero_votos.num_presentes !== 'undefined' && this.resultado.numero_votos.num_presentes !== null) {
         return this.resultado.numero_votos.num_presentes;

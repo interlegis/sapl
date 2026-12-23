@@ -1,6 +1,6 @@
 <template>
     <div id="parlamentares">
-        <div class="container-fluid" id="parlamentares_container" v-if="canRender">
+        <div class="container-fluid" id="parlamentares_container" v-if="mostraParlamentares">
             <div class="parlamentares-grid" id="parlamentares_row">
                 <div v-for="p in parlamentares"
                      :key="p.parlamentar_id"
@@ -43,10 +43,20 @@ export default {
   },
   beforeDestroy() {},
   computed: {
-    ...mapState(usePainelStore, ["canRender", "parlamentares", "mostrar_voto"])
+    ...mapState(usePainelStore, ["mostraParlamentares", "parlamentares", "mostrar_voto", "materia"]),
+    // Depois do registro, quem ficou sem voto aparece como "Não votou"
+    // (como no 3.1.x desde o #3855). Com a votação aberta, voto vazio só
+    // significa "ainda não votou" e não ganha faixa.
+    registrada() {
+      return this.materia.registro && this.materia.tipo_votacao === 'Nominal';
+    }
   },
   methods: {
+    naoVotou(parlamentar) {
+      return parlamentar.voto === 'Não Votou' || (this.registrada && !parlamentar.voto);
+    },
     votoClass(parlamentar) {
+      if (this.naoVotou(parlamentar)) return 'voto-ausente';
       const voto = parlamentar.voto;
       if (!voto) return '';
       if (this.mostrar_voto) {
@@ -61,6 +71,7 @@ export default {
       return '';
     },
     votoText(parlamentar) {
+      if (this.naoVotou(parlamentar)) return 'Não votou';
       const voto = parlamentar.voto;
       if (!voto) return '';
       if (this.mostrar_voto) {
