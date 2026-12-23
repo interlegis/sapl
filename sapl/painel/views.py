@@ -634,7 +634,6 @@ def get_presentes(pk, response, materia):
         'presentes': presentes_list,
         'num_presentes': len(presentes_list),
         'oradores': oradores_list,
-        'msg_painel': str(_('Votação aberta!')),
     })
 
     return response
@@ -779,12 +778,14 @@ def build_dados_painel(request, pk, force_mostrar_voto=False):
     if ordem_dia:
         response['registro_aberto'] = ordem_dia.registro_aberto
         response['item_aberto'] = {'id': ordem_dia.pk, 'etapa': 'ordemdia'}
+        response['msg_painel'] = str(_('Votação aberta!'))
         return get_votos(
             get_presentes(pk, response, ordem_dia),
             ordem_dia, efetivo_mostrar_voto)
     elif expediente:
         response['registro_aberto'] = expediente.registro_aberto
         response['item_aberto'] = {'id': expediente.pk, 'etapa': 'expediente'}
+        response['msg_painel'] = str(_('Votação aberta!'))
         return get_votos(
             get_presentes(pk, response, expediente),
             expediente, efetivo_mostrar_voto)
@@ -821,6 +822,7 @@ def build_dados_painel(request, pk, force_mostrar_voto=False):
         ultimo_timestamp = last_expediente_leitura.data_hora
 
     if ordem_expediente:
+        response['msg_painel'] = ''
         return get_votos(
             get_presentes(pk, response, ordem_expediente),
             ordem_expediente, efetivo_mostrar_voto)

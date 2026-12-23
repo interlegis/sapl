@@ -13,7 +13,7 @@ from sapl.painel.views import build_dados_painel
 from sapl.parlamentares.models import (Filiacao, Legislatura, Mandato,
                                        Parlamentar, Partido,
                                        SessaoLegislativa, Votante)
-from sapl.sessao.models import (ExpedienteMateria, OrdemDia,
+from sapl.sessao.models import (ExpedienteMateria, OrdemDia, RegistroVotacao,
                                 PresencaOrdemDia, SessaoPlenaria,
                                 TipoResultadoVotacao, TipoSessaoPlenaria,
                                 VotoParlamentar)
@@ -404,3 +404,18 @@ def test_tablet_define_urls_antes_do_bundle():
     _vereador, votante_client = _votante_com_client(sessao)
     html = votante_client.get(reverse('sapl.painel:voto_individual')).content.decode()
     assert html.index('VOTO_INDIVIDUAL_STATUS_URL') < html.index('js/voto-individual.')
+
+
+@pytest.mark.django_db(transaction=False)
+def test_mensagem_votacao_aberta_so_com_materia_aberta():
+    baker.make(ConfiguracoesAplicacao, mostrar_voto=True, mostrar_brasao_painel=False)
+    sessao, ordem = _ordem_nominal_aberta()
+    assert build_dados_painel(None, sessao.pk)['msg_painel'] == 'Votação aberta!'
+
+    OrdemDia.objects.filter(pk=ordem.pk).update(votacao_aberta=False)
+    assert build_dados_painel(None, sessao.pk)['msg_painel'] == \
+        'Nenhuma matéria disponivel para votação.'
+
+    baker.make(RegistroVotacao, ordem=ordem, materia=ordem.materia,
+               tipo_resultado_votacao=baker.make(TipoResultadoVotacao))
+    assert build_dados_painel(None, sessao.pk)['msg_painel'] == ''
