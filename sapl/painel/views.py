@@ -247,6 +247,10 @@ def votante_status(request):
         'error_message': context.get('error_message'),
         'status_message': context.get('status_message'),
         'voto_parlamentar': context.get('voto_parlamentar'),
+        # Sessão com votação aberta, se houver: o tablet aberto antes da
+        # votação começar não tem sessão para conectar o WebSocket e
+        # descobre por aqui quando uma votação abre.
+        'sessao_id': context.get('sessao_id'),
     })
 
 

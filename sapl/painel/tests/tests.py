@@ -377,3 +377,19 @@ def test_broadcast_dentro_de_transacao_espera_o_commit():
             painel_views.broadcast_dados_painel(None, 1)
             assert not enviar.called
         enviar.assert_called_once_with(1)
+
+
+@pytest.mark.django_db(transaction=False)
+def test_tablet_aberto_antes_da_votacao_descobre_a_sessao_pelo_status():
+    sessao, ordem = _ordem_nominal_aberta()
+    OrdemDia.objects.filter(pk=ordem.pk).update(votacao_aberta=False)
+    _vereador, votante_client = _votante_com_client(sessao)
+    status_url = reverse('sapl.painel:voto_individual_status')
+
+    pagina = votante_client.get(reverse('sapl.painel:voto_individual'))
+    assert 'data-sessao-id=""' in pagina.content.decode()
+    assert votante_client.get(status_url).json()['sessao_id'] is None
+
+    OrdemDia.objects.filter(pk=ordem.pk).update(votacao_aberta=True)
+
+    assert votante_client.get(status_url).json()['sessao_id'] == sessao.pk

@@ -9,6 +9,8 @@ import { isPermanentCloseCode, permanentCloseMessage, nextBackoffDelay, INITIAL_
 import VotoIndividual from '../../components/voto-individual/VotoIndividual.vue'
 import WsStatusBanner from '../../components/painel/WsStatusBanner.vue'
 
+const SEM_SESSAO_POLL_MS = 15000
+
 Vue.component('voto-individual', VotoIndividual)
 Vue.component('ws-status-banner', WsStatusBanner)
 
@@ -26,6 +28,7 @@ new Vue({
       ws: null,
       reconnectTimer: null,
       reconnectDelay: INITIAL_BACKOFF_MS,
+      semSessaoTimer: null,
       wsStatus: 'connecting',
       wsErrorMessage: 'Conectando ao servidor de tempo real…'
     }
@@ -38,6 +41,8 @@ new Vue({
     this.fetchStatus()
     if (this.sessaoId) {
       this.connectWS()
+    } else {
+      this.aguardarSessao()
     }
   },
   methods: {
@@ -67,8 +72,36 @@ new Vue({
           comp.errorMessage = data.error_message || ''
           comp.statusMessage = data.status_message || ''
           comp.votoParlamentar = data.voto_parlamentar || ''
+          this.trocarSessao(data.sessao_id ? String(data.sessao_id) : null)
         })
         .catch(() => { /* tenta de novo no próximo broadcast do WS */ })
+    },
+    // Sem votação aberta, o tablet não sabe em que sessão a próxima vai
+    // abrir (aberto antes de a votação começar, ou a próxima pode ser em
+    // outra sessão): consulta o status de tempo em tempo até uma abrir.
+    // Com votação aberta, quem avisa das mudanças é o WebSocket.
+    aguardarSessao () {
+      if (this.semSessaoTimer) return
+      this.semSessaoTimer = setInterval(() => this.fetchStatus(), SEM_SESSAO_POLL_MS)
+    },
+    trocarSessao (sessaoId) {
+      if (!sessaoId) {
+        this.aguardarSessao()
+        return
+      }
+      if (this.semSessaoTimer) {
+        clearInterval(this.semSessaoTimer)
+        this.semSessaoTimer = null
+      }
+      if (sessaoId === this.sessaoId) return
+      this.sessaoId = sessaoId
+      if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
+      if (this.ws) {
+        // a sessão mudou: o close abaixo reconecta na nova pelo backoff
+        this.ws.close()
+      } else {
+        this.connectWS()
+      }
     },
     connectWS () {
       const url = this.wsURL()
@@ -85,7 +118,6 @@ new Vue({
           const data = JSON.parse(message.data)
           if (data.type === 'data') {
             // Atualiza o display compartilhado da matéria (sessao/materia)
-            console.log(`${JSON.stringify(data.payload)}`);
             this.painelStore().applyData(data.payload)
             // E dispara a checagem do estado pessoal — sem poll periódico,
             // isto é a única forma de saber que algo mudou.
@@ -109,6 +141,7 @@ new Vue({
       })
     },
     beforeDestroy () {
+      if (this.semSessaoTimer) clearInterval(this.semSessaoTimer)
       if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
       if (this.ws) this.ws.close()
     }
