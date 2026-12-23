@@ -27,14 +27,12 @@ class _ScopeRequest:
 
 class PainelConsumer(AsyncJsonWebsocketConsumer):
     """
-    Um grupo por SessaoPlenaria (`sessao_<id>`) — painel público, tela de
-    voto individual (tablet) e tela de registro do operador conectam todos
-    aqui. O snapshot é sempre completo (não deltas — ver Parte 3 do plano
-    de migração polling->push), mas não é mais idêntico para todo mundo:
-    cada conexão pede o seu próprio a cada aviso de mudança (ver
-    painel_refresh()), com o voto mascarado ou não conforme o papel de
-    quem está conectado (self.is_operator) — o grupo em si nunca carrega
-    o voto real, só um sinal de "algo mudou".
+    Painel público, tela de voto individual (tablet), leitura e simbólica
+    entram no grupo público `sessao_<id>`; a tela de votação nominal da
+    Mesa entra pela rota /operador/ no grupo `sessao_<id>_operador`. O
+    snapshot é sempre completo (não deltas) e montado uma vez por evento em
+    broadcast_dados_painel(), uma versão por grupo: o voto real só vai
+    para o grupo do operador.
     """
 
     async def connect(self):
@@ -71,7 +69,8 @@ class PainelConsumer(AsyncJsonWebsocketConsumer):
         self.is_operator = self.rota_operador
         self.can_cast_vote = self.rota_operador
 
-        self.group_name = 'sessao_{}'.format(self.sessao_id)
+        from sapl.painel.views import grupo_painel
+        self.group_name = grupo_painel(self.sessao_id, operador=self.rota_operador)
         await self.channel_layer.group_add(self.group_name, self.channel_name)
         await self.accept()
 
@@ -92,21 +91,9 @@ class PainelConsumer(AsyncJsonWebsocketConsumer):
             await self._handle_registro_toggle(content)
 
     async def data(self, event):
-        # Ainda aceito por compatibilidade (não é mais como
-        # broadcast_dados_painel() manda algo pro grupo, mas nada impede
-        # outro caller de enviar um group_send neste formato).
+        # Snapshot já montado por broadcast_dados_painel() na versão deste
+        # grupo (pública ou do operador).
         await self.send_json({'type': 'data', 'payload': event['payload']})
-
-    async def painel_refresh(self, event):
-        """
-        Handler do sinal leve que broadcast_dados_painel() manda pro grupo
-        (`{"type": "painel.refresh"}` — Channels troca o "." por "_" no
-        nome do método). Cada conexão reconsulta o snapshot por conta
-        própria e manda só pra si mesma: é aqui, não no group_send, que o
-        voto real fica restrito a quem tem self.is_operator.
-        """
-        payload = await self._build_dados_painel(self.sessao_id)
-        await self.send_json({'type': 'data', 'payload': payload})
 
     async def _handle_vote(self, content):
         if not getattr(self, 'can_cast_vote', False):
@@ -124,10 +111,7 @@ class PainelConsumer(AsyncJsonWebsocketConsumer):
             return
 
         await self.send_json({'type': 'vote_ack', **result})
-        # Sinal pro grupo inteiro (inclusive esta conexão) reconsultar —
-        # não manda o payload aqui: quem recebe decide seu próprio
-        # mostrar_voto em painel_refresh().
-        await self.channel_layer.group_send(self.group_name, {'type': 'painel.refresh'})
+        await self._broadcast()
 
     async def _handle_registro_toggle(self, content):
         """
@@ -149,7 +133,12 @@ class PainelConsumer(AsyncJsonWebsocketConsumer):
             return
 
         await self.send_json({'type': 'registro_toggle_ack', **result})
-        await self.channel_layer.group_send(self.group_name, {'type': 'painel.refresh'})
+        await self._broadcast()
+
+    @database_sync_to_async
+    def _broadcast(self):
+        from sapl.painel.views import broadcast_dados_painel
+        broadcast_dados_painel(None, self.sessao_id)
 
     @database_sync_to_async
     def _toggle_registro(self, aberto):
@@ -178,10 +167,15 @@ class PainelConsumer(AsyncJsonWebsocketConsumer):
         # HTTP que não precisam existir antes do Django estar totalmente
         # pronto, o que já é garantido aqui por database_sync_to_async
         # rodar depois de django.setup() em sapl/asgi.py).
+        import time
+
         from sapl.painel.views import build_dados_painel
-        return build_dados_painel(
+        gerado_em = time.time()
+        payload = build_dados_painel(
             _ScopeRequest(self.scope), sessao_id,
             force_mostrar_voto=getattr(self, 'is_operator', False))
+        payload['gerado_em'] = gerado_em
+        return payload
 
     @database_sync_to_async
     def _user_pode_conectar(self, user):

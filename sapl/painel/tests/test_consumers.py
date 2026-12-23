@@ -282,3 +282,41 @@ async def test_rota_publica_nao_aceita_voto():
         assert resposta['type'] == 'vote_error'
         assert not cast.called
     await communicator.disconnect()
+
+
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
+@pytest.mark.asyncio
+async def test_broadcast_monta_snapshot_uma_vez_por_papel_e_nao_por_conexao():
+    from unittest import mock
+
+    from sapl.painel import views as painel_views
+    sessao = await _make_sessao()
+    await _set_mostrar_voto(False)
+    user_publico = await _make_user(module_perms='painel')
+    user_mesa = await _make_user(module_perms='sessao')
+
+    telas = []
+    for _ in range(5):
+        c = await _communicator(sessao.pk, user_publico)
+        assert (await c.connect())[0]
+        await c.receive_json_from()
+        telas.append(c)
+    mesa = await _communicator(sessao.pk, user_mesa, operador=True)
+    assert (await mesa.connect())[0]
+    await mesa.receive_json_from()
+
+    original = painel_views.build_dados_painel
+    with mock.patch.object(painel_views, 'build_dados_painel',
+                           side_effect=original) as build:
+        await sync_to_async(painel_views.broadcast_dados_painel)(None, sessao.pk)
+        assert build.call_count == 2
+
+    for c in telas:
+        payload = (await c.receive_json_from())['payload']
+        assert payload['mostrar_voto'] is False
+        assert 'gerado_em' in payload
+        await c.disconnect()
+    payload_mesa = (await mesa.receive_json_from())['payload']
+    assert payload_mesa['mostrar_voto'] is True
+    assert await mesa.receive_nothing()
+    await mesa.disconnect()

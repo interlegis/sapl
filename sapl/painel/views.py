@@ -714,14 +714,9 @@ def build_dados_painel(request, pk, force_mostrar_voto=False):
     `force_mostrar_voto`: usado por PainelConsumer para dar à conexão do
     operador/Mesa (painel/sessao module perms) o voto real de cada
     parlamentar, mesmo quando a Casa configura mostrar_voto=False para o
-    público. Cada conexão WebSocket pede seu próprio payload (ver
-    PainelConsumer.painel_refresh) em vez de um único payload comum
-    broadcastado a todo o grupo — assim o voto real nunca trafega para a
-    conexão do telão público/tablets, só para quem tem permissão de
-    operação. Sem isso, dar visibilidade real ao operador exigiria colocar
-    o voto real no payload do grupo inteiro (legível no DevTools do telão
-    público mesmo que a UI não o renderize) ou deixar a Mesa cega para
-    votos já registrados por tablet.
+    público. broadcast_dados_painel() monta as duas versões e manda cada
+    uma para o seu grupo — assim o voto real nunca trafega para a conexão
+    do telão público/tablets, só para quem tem permissão de operação.
     """
     sessao = SessaoPlenaria.objects.get(id=pk)
 
@@ -820,29 +815,47 @@ def build_dados_painel(request, pk, force_mostrar_voto=False):
     return get_presentes(pk, response, None)
 
 
+def grupo_painel(sessao_id, operador=False):
+    """
+    Grupo do channel layer de uma sessão. O telão, os tablets e as telas
+    de leitura/simbólica ficam no grupo público; a tela de votação nominal
+    da Mesa fica no grupo do operador (ver PainelConsumer.connect).
+    """
+    return 'sessao_{}{}'.format(sessao_id, '_operador' if operador else '')
+
+
+def payloads_painel(sessao_id):
+    """
+    Snapshot do painel nas duas versões: pública (voto mascarado se a Casa
+    configura mostrar_voto=False) e do operador (voto real). Montado uma vez
+    por evento, não uma vez por conexão: com 20 telas abertas, cada voto
+    custava 20 remontagens, em fila na thread única de banco do daphne.
+
+    `gerado_em` deixa o frontend descartar um snapshot montado antes do que
+    já está na tela (dois votos simultâneos podem chegar fora de ordem).
+    """
+    gerado_em = _time.time()
+    publico = build_dados_painel(None, sessao_id)
+    publico['gerado_em'] = gerado_em
+    if publico.get('mostrar_voto'):
+        operador = publico
+    else:
+        operador = build_dados_painel(None, sessao_id, force_mostrar_voto=True)
+        operador['gerado_em'] = gerado_em
+    return publico, operador
+
+
 def broadcast_dados_painel(request, sessao_id):
     """
-    Avisa o grupo WebSocket correspondente (sapl/painel/consumers.py::
-    PainelConsumer) de que algo mudou — chamado pelas views que alteram
-    voto/matéria/registro, sempre depois da escrita já ter sido commitada
-    no banco. `request` não é mais usado aqui (mantido só para não obrigar
-    a mudar todo call site); build_dados_painel() é chamado depois, uma vez
-    por conexão, não aqui.
-
-    Não carrega mais o payload: manda um sinal leve ("algo mudou nesta
-    sessão") e cada conexão reconsulta build_dados_painel() por conta
-    própria (PainelConsumer.painel_refresh), com o mostrar_voto certo para
-    o seu papel (força unmask para operador/Mesa, nunca para o telão
-    público/tablets — ver o docstring de build_dados_painel()). Um único
-    payload comum não daria pra fazer isso sem vazar o voto real da Mesa
-    para a conexão do telão público (legível via DevTools mesmo sem
-    renderizar), ou sem deixar a Mesa sem visibilidade do voto real.
+    Manda o snapshot atualizado para as telas conectadas da sessão: o
+    público para o grupo público, o do operador para o grupo da Mesa. O voto
+    real nunca vai para o grupo público. `request` não é usado (mantido
+    para não mudar os call sites).
 
     Best-effort: um Redis fora do ar não pode derrubar a ação que disparou
-    o broadcast (registrar voto, abrir/fechar matéria). Falha aqui só fica
-    no log — não há mais fallback de polling (removido nesta branch); quem
-    está sem WebSocket fica sem atualização em tempo real até reconectar
-    ou recarregar a tela.
+    o broadcast (registrar voto, abrir/fechar matéria). A falha só fica no
+    log; quem está conectado fica sem atualização até o próximo evento ou
+    até recarregar a tela.
     """
     from asgiref.sync import async_to_sync
     from channels.layers import get_channel_layer
@@ -851,9 +864,12 @@ def broadcast_dados_painel(request, sessao_id):
         layer = get_channel_layer()
         if layer is None:
             return
+        publico, operador = payloads_painel(sessao_id)
         async_to_sync(layer.group_send)(
-            'sessao_{}'.format(sessao_id),
-            {'type': 'painel.refresh'})
+            grupo_painel(sessao_id), {'type': 'data', 'payload': publico})
+        async_to_sync(layer.group_send)(
+            grupo_painel(sessao_id, operador=True),
+            {'type': 'data', 'payload': operador})
     except Exception:
         logging.getLogger(__name__).exception(
             'Falha ao fazer broadcast do painel para sessao_id={}.'.format(sessao_id))

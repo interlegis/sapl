@@ -15,7 +15,7 @@ function deepClone (x) {
 }
 
 export const usePainelStore = defineStore('painel', {
-  state: () => deepClone(DEFAULT_STATE),
+  state: () => ({ ...deepClone(DEFAULT_STATE), gerado_em: null }),
 
   getters: {
     canRender: (s) => !!(s.sessao_aberta && s.painel_aberto),
@@ -44,6 +44,16 @@ export const usePainelStore = defineStore('painel', {
   actions: {
     // Aplica o payload completo (`type: "data"`) do WebSocket.
     applyData (raw) {
+      // Dois eventos simultâneos (ex.: dois votos de tablet) podem chegar
+      // fora de ordem: descarta o snapshot montado antes do que está na tela.
+      const geradoEm = raw && typeof raw.gerado_em === 'number' ? raw.gerado_em : null
+      if (geradoEm !== null && this.gerado_em !== null && geradoEm < this.gerado_em) {
+        return
+      }
+      if (geradoEm !== null) {
+        this.gerado_em = geradoEm
+      }
+
       const next = normalizePainelData(raw)
 
       // flags simples
