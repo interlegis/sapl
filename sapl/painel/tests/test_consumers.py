@@ -155,3 +155,44 @@ async def test_ping_recebe_pong():
     assert resposta == {'type': 'pong'}
 
     await communicator.disconnect()
+
+
+@pytest.mark.parametrize('scope, esperado', [
+    # atrás do nginx (unix socket): client None, IP vem do cabeçalho
+    ({'client': None, 'headers': [(b'x-forwarded-for', b'10.1.2.3, 172.16.0.1')]},
+     '10.1.2.3'),
+    ({'client': None, 'headers': [(b'x-real-ip', b'10.9.9.9')]}, '10.9.9.9'),
+    ({'client': ['192.168.0.7', 5555], 'headers': []}, '192.168.0.7'),
+    ({'client': None, 'headers': []}, '0.0.0.0'),
+])
+def test_get_client_ip_from_scope_nunca_devolve_none(scope, esperado):
+    from sapl.utils import get_client_ip_from_scope
+    assert get_client_ip_from_scope(scope) == esperado
+
+
+@pytest.mark.django_db(transaction=False)
+@pytest.mark.asyncio
+async def test_voto_pelo_ws_atras_do_proxy_grava_ip_do_cabecalho():
+    from unittest import mock
+    sessao = await _make_sessao()
+    user = await _make_user(module_perms='painel')
+
+    communicator = WebsocketCommunicator(
+        PainelConsumer.as_asgi(), '/ws/painel/{}/'.format(sessao.pk),
+        headers=[(b'x-forwarded-for', b'10.1.2.3')])
+    communicator.scope['user'] = user
+    communicator.scope['session'] = {}
+    communicator.scope['url_route'] = {'kwargs': {'sessao_id': sessao.pk}}
+    communicator.scope['client'] = None
+
+    with mock.patch('sapl.painel.views._cast_vote',
+                    return_value={'parlamentar_id': 1, 'voto': 'Sim'}) as cast:
+        connected, _ = await communicator.connect()
+        assert connected
+        await communicator.receive_json_from()
+        await communicator.send_json_to(
+            {'type': 'vote', 'parlamentar_id': 1, 'voto': 'Sim'})
+        resposta = await communicator.receive_json_from()
+        assert resposta['type'] == 'vote_ack'
+        assert cast.call_args.kwargs['ip'] == '10.1.2.3'
+    await communicator.disconnect()

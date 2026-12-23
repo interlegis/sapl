@@ -419,6 +419,24 @@ def get_client_ip(request):
     return ip_mask(ip)
 
 
+def get_client_ip_from_scope(scope):
+    """
+    Equivalente de get_client_ip() para um scope ASGI (WebSocket). Atrás do
+    nginx o daphne escuta num unix socket e scope['client'] vem None, então
+    os cabeçalhos do proxy vêm primeiro, como no HTTP.
+    """
+    from ratelimit.core import ip_mask
+    headers = {k.decode('latin1').lower(): v.decode('latin1')
+               for k, v in scope.get('headers') or []}
+    x_forwarded_for = headers.get('x-forwarded-for')
+    if x_forwarded_for:
+        ip = x_forwarded_for.split(',')[0].strip()
+    else:
+        client = scope.get('client') or (None, None)
+        ip = headers.get('x-real-ip') or client[0] or '0.0.0.0'
+    return ip_mask(ip)
+
+
 def ratelimit_ip(group, request):
     """
         Ignore group param in django-ratelimit==3.0.1

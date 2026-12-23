@@ -5,6 +5,7 @@ from channels.generic.websocket import AsyncJsonWebsocketConsumer
 
 from sapl.painel.apps import AppConfig as PainelAppConfig
 from sapl.sessao.models import SessaoPlenaria
+from sapl.utils import get_client_ip_from_scope
 
 logger = logging.getLogger(__name__)
 
@@ -150,11 +151,10 @@ class PainelConsumer(AsyncJsonWebsocketConsumer):
     def _cast_vote(self, parlamentar_id, voto):
         # import local — mesmo motivo do import em _build_dados_painel.
         from sapl.painel.views import VoteError, _cast_vote
-        client = self.scope.get('client') or (None, None)
         try:
             return _cast_vote(
                 self.scope['user'], self.sessao_id, parlamentar_id, voto,
-                ip=client[0])
+                ip=get_client_ip_from_scope(self.scope))
         except VoteError as e:
             raise Exception(e.message) from None
 
