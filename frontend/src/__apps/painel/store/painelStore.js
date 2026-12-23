@@ -10,12 +10,26 @@
 import { defineStore } from 'pinia'
 import { DEFAULT_STATE, normalizePainelData } from '../ws/normalizePainel'
 
+// Hora do servidor em ms, a partir do relógio deste PC e da diferença
+// estimada pelo store.
+export function agoraServidorMs (store) {
+  return Date.now() + (store.relogio_offset_ms || 0)
+}
+
 function deepClone (x) {
   return JSON.parse(JSON.stringify(x))
 }
 
 export const usePainelStore = defineStore('painel', {
-  state: () => ({ ...deepClone(DEFAULT_STATE), gerado_em: null }),
+  state: () => ({
+    ...deepClone(DEFAULT_STATE),
+    gerado_em: null,
+    // Diferença entre o relógio do servidor e o deste PC, estimada pelo
+    // gerado_em de cada snapshot (ver agoraServidorMs). O relógio e o
+    // cronômetro do telão usam a hora do servidor, não a do PC (P-10).
+    relogio_offset_ms: null,
+    utc_offset_min: null
+  }),
 
   getters: {
     canRender: (s) => !!(s.sessao_aberta && s.painel_aberto),
@@ -77,6 +91,16 @@ export const usePainelStore = defineStore('painel', {
       }
       if (geradoEm !== null) {
         this.gerado_em = geradoEm
+        // O atraso de entrega só diminui a estimativa: fica a maior. Uma
+        // diferença de mais de um minuto é o relógio do PC sendo ajustado.
+        const estimativa = geradoEm * 1000 - Date.now()
+        if (this.relogio_offset_ms === null || estimativa > this.relogio_offset_ms ||
+            Math.abs(estimativa - this.relogio_offset_ms) > 60000) {
+          this.relogio_offset_ms = estimativa
+        }
+      }
+      if (raw && typeof raw.utc_offset_min === 'number') {
+        this.utc_offset_min = raw.utc_offset_min
       }
 
       const next = normalizePainelData(raw)

@@ -434,3 +434,13 @@ def test_registro_de_outra_materia_do_item_nao_conta_no_painel():
     OrdemDia.objects.filter(pk=ordem.pk).update(materia=_materia())
 
     assert build_dados_painel(None, sessao.pk)['numero_votos_sim'] == 0
+
+
+@pytest.mark.django_db(transaction=False)
+def test_payload_leva_o_fuso_do_servidor(settings):
+    baker.make(ConfiguracoesAplicacao, mostrar_voto=True, mostrar_brasao_painel=False)
+    sessao = _sessao_plenaria()
+    settings.TIME_ZONE = 'America/Manaus'
+    from django.utils import timezone as tz
+    tz.deactivate()
+    assert build_dados_painel(None, sessao.pk)['utc_offset_min'] == -240

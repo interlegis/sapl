@@ -11,6 +11,8 @@
 </template>
 
 <script>
+import { agoraServidorMs, usePainelStore } from '@/__apps/painel/store/painelStore'
+
 export default {
   name: 'PainelCronometro',
   props: ['id', 'title', 'visible', 'colorClass'],
@@ -79,7 +81,9 @@ export default {
         }
       } else if (action === 'start') {
         // Calcula o tempo restante a partir de remaining_at_start e start_ts
-        const nowSec = Date.now() / 1000
+        // start_ts é a hora do servidor: compara com a hora do servidor,
+        // não com a do PC do telão (P-10).
+        const nowSec = agoraServidorMs(usePainelStore()) / 1000
         const elapsed = start_ts != null ? Math.max(0, nowSec - start_ts) : 0
         const baseRem = remaining_at_start != null
           ? remaining_at_start

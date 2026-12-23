@@ -13,7 +13,7 @@
 
 <script>
 import { mapState } from 'pinia';
-import { usePainelStore } from '@/__apps/painel/store/painelStore';
+import { agoraServidorMs, usePainelStore } from '@/__apps/painel/store/painelStore';
 export default {
   name: 'PainelFooter',
   props: {
@@ -28,10 +28,17 @@ export default {
   },
 
   methods: {
+    // Hora e fuso do servidor (P-10): o PC do telão pode estar adiantado
+    // ou atrasado, e a Casa pode não estar em UTC-3.
+    agora() {
+      const store = usePainelStore();
+      const offset = store.utc_offset_min !== null ? store.utc_offset_min : -180;
+      return moment.utc(agoraServidorMs(store)).utcOffset(offset);
+    },
     startCurrentDateTime() {
-         this.data_atual = moment().utcOffset(-3).format("DD/MM/YY");
+         this.data_atual = this.agora().format("DD/MM/YY");
          this.currentDateTimeId = setInterval(() => {
-            this.relogio = moment.utc().utcOffset(-3).format("HH:mm:ss");
+            this.relogio = this.agora().format("HH:mm:ss");
          }, 500);
     },
   },

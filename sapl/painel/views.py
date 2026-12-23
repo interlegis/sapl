@@ -761,6 +761,10 @@ def build_dados_painel(request, pk, force_mostrar_voto=False):
         'cronometro_ordem': get_cronometro_status(request, pk, 'ordem'),
         'cronometro_consideracoes': get_cronometro_status(request, pk, 'consideracoes'),
         'cronometro_ativo': cache.get(CRONOMETRO_ULTIMO_ATIVO_KEY.format(pk)) or 'discurso',
+        # Fuso do servidor (settings.TIME_ZONE) para o relógio do telão, em
+        # vez de um UTC-3 fixo no frontend.
+        'utc_offset_min': int(
+            timezone.localtime(timezone.now()).utcoffset().total_seconds() // 60),
         'status_painel': sessao.painel_aberto,
         'brasao': brasao,
         'mostrar_voto': efetivo_mostrar_voto
