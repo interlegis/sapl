@@ -1,5 +1,6 @@
 from django.conf.urls import url
 from django.urls import path
+from django.views.generic import RedirectView
 
 from .apps import AppConfig
 from .views import (cronometro_painel, painel_view,
@@ -27,4 +28,12 @@ urlpatterns = [
          close_voting, name='close_voting'),
     path("painel/controller/<int:controller_id>/votos-status",
          votos_status, name='votos_status'),
+
+    # Endereços da 3.1.x: telões e tablets já configurados nas Casas.
+    path("painel-principal/<int:sessao_id>",
+         RedirectView.as_view(url='/painel/%(sessao_id)s', permanent=False,
+                              query_string=True)),
+    path("voto-individual/",
+         RedirectView.as_view(url='/painel/voto-individual', permanent=False,
+                              query_string=True)),
 ]

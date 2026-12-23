@@ -43,7 +43,7 @@ from sapl.sessao.views import (AdicionarVariasMateriasExpediente,
                                leitura_v2_view, leitura_v2_action)
 
 
-from django.views.generic import TemplateView
+from django.views.generic import RedirectView, TemplateView
 
 from .apps import AppConfig
 
@@ -255,4 +255,40 @@ urlpatterns = [
     url(r'^sessao/(?P<pk>\d+)/transf-mat-ordemdia$',
         TransferenciaMateriasOrdemDia.as_view(),
         name="transf_mat_ordemdia"),
+]
+
+
+# Endereços da 3.1.x renomeados na v2: favoritos, links salvos e telas
+# já configuradas nas Casas continuam funcionando.
+_OID_MID = r'(?P<oid>\d+)/(?P<mid>\d+)$'
+_OID_MID_NOVO = '%(oid)s/%(mid)s'
+_URLS_LEGADAS = [
+    (r'votacao_bloco/votnom$', 'votacao_bloco/votacao/nominal'),
+    (r'votacao_bloco/votsimb$', 'votacao_bloco/votacao/simbolica'),
+    (r'matordemdia/votnom/' + _OID_MID, 'v2/votacao'),
+    (r'matexp/votnom/' + _OID_MID, 'v2/votacao'),
+    (r'matordemdia/votnom/edit/' + _OID_MID,
+     'materia/ordemdia/votacao/nominal/edit/' + _OID_MID_NOVO),
+    (r'matexp/votnom/edit/' + _OID_MID,
+     'materia/expediente/votacao/nominal/edit/' + _OID_MID_NOVO),
+    (r'matexp/votnom/detail/' + _OID_MID,
+     'materia/expediente/votacao/nominal/detail/' + _OID_MID_NOVO),
+    (r'matordemdia/votsimbbloco/$', 'materia/ordemdia/votacao/simbolico/bloco/'),
+    (r'transf-mat-exp$', 'transferencia-materia-expediente'),
+]
+for _fase_antiga, _fase in (('matordemdia', 'ordemdia'), ('matexp', 'expediente')):
+    for _antigo, _novo in (('votsimb', 'votacao/simbolica'),
+                           ('votsimb/view', 'votacao/simbolica/view'),
+                           ('votsec', 'votacao/secreta'),
+                           ('votsec/view', 'votacao/secreta/view'),
+                           ('leitura', 'leitura')):
+        _URLS_LEGADAS.append((
+            '{}/{}/{}'.format(_fase_antiga, _antigo, _OID_MID),
+            'materia/{}/{}/{}'.format(_fase, _novo, _OID_MID_NOVO)))
+
+urlpatterns += [
+    url(r'^sessao/(?P<pk>\d+)/' + _antigo,
+        RedirectView.as_view(url='/sessao/%(pk)s/' + _novo,
+                             permanent=False, query_string=True))
+    for _antigo, _novo in _URLS_LEGADAS
 ]

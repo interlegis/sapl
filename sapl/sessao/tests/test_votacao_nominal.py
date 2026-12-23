@@ -657,3 +657,39 @@ def test_tela_v2_entrega_urls_de_cancelar_e_fechar_que_existem(admin_client):
         url = reverse('sapl.painel:' + nome, kwargs={'controller_id': sessao.pk})
         assert 'data-{}-url="{}"'.format(nome.split('_')[0], url) in html
         assert not url.startswith('/v2/')
+
+
+@pytest.mark.parametrize('antiga', [
+    '/painel-principal/7',
+    '/voto-individual/',
+    '/sessao/7/votacao_bloco/votnom',
+    '/sessao/7/votacao_bloco/votsimb',
+    '/sessao/7/matordemdia/votnom/1/2',
+    '/sessao/7/matexp/votnom/1/2',
+    '/sessao/7/matordemdia/votnom/edit/1/2',
+    '/sessao/7/matexp/votnom/edit/1/2',
+    '/sessao/7/matexp/votnom/detail/1/2',
+    '/sessao/7/matordemdia/votsimbbloco/',
+    '/sessao/7/transf-mat-exp',
+    '/sessao/7/matordemdia/votsimb/1/2',
+    '/sessao/7/matordemdia/votsimb/view/1/2',
+    '/sessao/7/matordemdia/votsec/1/2',
+    '/sessao/7/matordemdia/votsec/view/1/2',
+    '/sessao/7/matordemdia/leitura/1/2',
+    '/sessao/7/matexp/votsimb/1/2',
+    '/sessao/7/matexp/votsimb/view/1/2',
+    '/sessao/7/matexp/votsec/1/2',
+    '/sessao/7/matexp/votsec/view/1/2',
+    '/sessao/7/matexp/leitura/1/2',
+])
+def test_url_da_31x_redireciona_para_rota_que_existe(client, antiga):
+    from django.urls import resolve
+    from django.views.generic import RedirectView
+    response = client.get(antiga + '?x=1')
+    assert response.status_code == 302
+    destino, query = response['Location'].split('?')
+    assert query == 'x=1'
+    match = resolve(destino)
+    assert getattr(match.func, 'view_class', None) is not RedirectView
+    if antiga != '/voto-individual/':
+        assert '7' in match.kwargs.values() or 7 in match.kwargs.values()
