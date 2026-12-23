@@ -204,7 +204,8 @@ class PainelConsumer(AsyncJsonWebsocketConsumer):
         desmascarado): o mesmo gate da tela que a usa,
         votacao_nominal_v2_view (_check_sessao_permission).
         """
-        return user.has_module_perms('sessao')
+        from sapl.painel.views import check_permission_mesa
+        return check_permission_mesa(user)
 
     @database_sync_to_async
     def _sessao_existe(self, sessao_id):

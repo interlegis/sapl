@@ -44,6 +44,15 @@ def check_permission(user):
     return user.has_module_perms(AppConfig.label)
 
 
+def check_permission_mesa(user):
+    """
+    Gate da Mesa na votação nominal (tela v2, rota WS /operador/ e os
+    endpoints de voto, fechar e cancelar): permissão do módulo sessao, como
+    em nominal.html no 3.1.x (SessaoPermissionMixin).
+    """
+    return user.has_module_perms('sessao')
+
+
 def votacao_aberta(request):
     '''
     Função que verifica se há somente 1 uma matéria aberta ou
@@ -991,7 +1000,7 @@ def _cast_vote(user, controller_id, parlamentar_id, voto, ip=None):
     return {"parlamentar_id": parlamentar_id, "voto": voto, "created": created}
 
 
-@user_passes_test(check_permission)
+@user_passes_test(check_permission_mesa)
 def vote_controller(request, controller_id):
     """
     HTTP endpoint to cast/update a vote and broadcast the updated painel
@@ -1060,7 +1069,7 @@ def _toggle_registro(user, controller_id, aberto):
     return {"registro_aberto": aberto}
 
 
-@user_passes_test(check_permission)
+@user_passes_test(check_permission_mesa)
 def votos_status(request, controller_id):
     """
     Estado real (não mascarado por mostrar_voto) dos votos da matéria em
@@ -1091,7 +1100,7 @@ def votos_status(request, controller_id):
     })
 
 
-@user_passes_test(check_permission)
+@user_passes_test(check_permission_mesa)
 def cancel_voting(request, controller_id):
     """
     HTTP endpoint to cancel the current open voting and discard all votes.
@@ -1130,7 +1139,7 @@ def cancel_voting(request, controller_id):
     return JsonResponse({"ok": True, "message": "Votação cancelada com sucesso.", "redirect_url": redirect_url})
 
 
-@user_passes_test(check_permission)
+@user_passes_test(check_permission_mesa)
 def close_voting(request, controller_id):
     """
     HTTP endpoint to close the current voting and save the result.

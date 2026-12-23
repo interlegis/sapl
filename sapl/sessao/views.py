@@ -2970,7 +2970,8 @@ class VotacaoEditView(SessaoPermissionMixin):
 
 
 def _check_sessao_permission(user):
-    return user.has_module_perms(AppConfig.label)
+    from sapl.painel.views import check_permission_mesa
+    return check_permission_mesa(user)
 
 
 @never_cache

@@ -693,3 +693,30 @@ def test_url_da_31x_redireciona_para_rota_que_existe(client, antiga):
     assert getattr(match.func, 'view_class', None) is not RedirectView
     if antiga != '/voto-individual/':
         assert '7' in match.kwargs.values() or 7 in match.kwargs.values()
+
+
+def _client_com_permissoes(app_label):
+    from django.contrib.auth.models import Permission
+    from django.test import Client
+    user = get_user_model().objects.create_user(
+        username='perm-{}'.format(app_label), password='x')
+    user.user_permissions.add(
+        *Permission.objects.filter(content_type__app_label=app_label))
+    client = Client()
+    client.force_login(user)
+    return client
+
+
+@pytest.mark.django_db(transaction=False)
+@pytest.mark.parametrize('acao', ['close_voting', 'cancel_voting'])
+def test_operador_de_sessao_fecha_e_cancela_sem_permissao_do_painel(acao):
+    sessao, ordem = _ordem_nominal_aberta()
+    baker.make(VotoParlamentar, ordem=ordem, parlamentar=_presente(sessao), voto='Sim')
+    tipo_resultado = baker.make(TipoResultadoVotacao, nome='Aprovada', natureza='A')
+    url = reverse('sapl.painel:' + acao, kwargs={'controller_id': sessao.pk})
+
+    so_painel = _client_com_permissoes('painel')
+    assert so_painel.post(url, {'resultado_id': tipo_resultado.pk}).status_code == 302
+
+    so_sessao = _client_com_permissoes('sessao')
+    assert so_sessao.post(url, {'resultado_id': tipo_resultado.pk}).status_code == 200
