@@ -239,8 +239,10 @@ fix_logging_and_socket_perms() {
   install -Dm0660 /dev/null "$LOG_FILE"
   chown sapl:nginx "$LOG_FILE"
 
-  # stale socket cleanup (if any)
-  rm -f "$APP_DIR/run/gunicorn.sock" 2>/dev/null || true
+  # stale socket cleanup (if any). O daphne (twisted) deixa também um
+  # .lock ao lado do socket; se sobrar de um restart, ele não sobe mais.
+  rm -f "$APP_DIR/run/gunicorn.sock" \
+        "$APP_DIR/run/daphne.sock" "$APP_DIR/run/daphne.sock.lock" 2>/dev/null || true
 }
 
 setup_cache_dir() {
@@ -257,12 +259,36 @@ setup_cache_dir() {
 }
 
 start_services() {
+  local -a pids=()
+  local status=0
+  STOPPING=0
+
   log "Starting gunicorn..."
   gunicorn -c gunicorn.conf.py &
+  pids+=("$!")
+
+  # Mesmo usuário/grupo do gunicorn (gunicorn.conf.py): o daphne não tem
+  # opção própria para largar o root.
   log "Starting websockets (daphne)..."
-  daphne --unix-socket "$RUN_DIR/daphne.sock" sapl.asgi:application &
+  setpriv --reuid=sapl --regid=nginx --init-groups \
+    daphne --unix-socket "$RUN_DIR/daphne.sock" sapl.asgi:application &
+  pids+=("$!")
+
   log "Starting nginx..."
-  exec /usr/sbin/nginx -g "daemon off;"
+  /usr/sbin/nginx -g "daemon off;" &
+  pids+=("$!")
+
+  # Se qualquer um dos três cair, o container cai junto e o orquestrador o
+  # reinicia, em vez de seguir no ar sem painel (ou sem HTTP).
+  trap 'STOPPING=1; kill -TERM "${pids[@]}" 2>/dev/null || true' TERM INT
+  wait -n || status=$?
+  if [ "$STOPPING" -eq 0 ]; then
+    err "A service exited (status $status); stopping the container."
+    kill -TERM "${pids[@]}" 2>/dev/null || true
+  fi
+  wait || true
+  [ "$STOPPING" -eq 1 ] && exit 0
+  exit 1
 }
 
 main() {
