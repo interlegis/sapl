@@ -183,7 +183,10 @@ const v = new Vue({ // eslint-disable-line
     },
 
     onCancelar () {
-      console.log('Votação cancelada')
+      // Cancelar apaga os votos já lançados nesta rodada.
+      if (!window.confirm('Cancelar a votação? Os votos já registrados nesta votação serão apagados.')) {
+        return
+      }
       axios.post(this.cancelURL(), this.itemDoPedido(), {
         headers: { 'Content-Type': 'application/json' }
       })
