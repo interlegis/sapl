@@ -3245,13 +3245,14 @@ class VotacaoView(SessaoPermissionMixin):
                        kwargs={'pk': pk}) + page + "#id{}".format(self.kwargs['mid'])
 
 
-def fechar_votacao_materia(materia, user=None, canal=Canal.MESA_HTTP):
+def fechar_votacao_materia(materia, user=None, canal=Canal.MESA_HTTP,
+                           motivo=''):
     """
     Cancela a votação em curso ou anula a já registrada: a rodada fica
     cancelada/anulada (com a trilha de eventos) e os votos e o registro do
     item são apagados.
     """
-    anular_ou_cancelar(materia, user=user, canal=canal)
+    anular_ou_cancelar(materia, user=user, canal=canal, motivo=motivo)
     if type(materia) == OrdemDia:
         RegistroVotacao.objects.filter(ordem=materia).delete()
         VotoParlamentar.objects.filter(ordem=materia).delete()
