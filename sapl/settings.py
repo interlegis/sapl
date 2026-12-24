@@ -476,9 +476,11 @@ RATE_LIMITER_IP_PREFIX_BLOCKLIST_REFRESH = config('RATE_LIMITER_IP_PREFIX_BLOCKL
 # write contention across N keys. Increase for high-throughput deployments.
 RATE_LIMITER_INDEX_SHARDS = config('RATE_LIMITER_INDEX_SHARDS', default=3, cast=int)
 
-# Maximum 404 responses from one anonymous IP in one anon window before the IP
-# is blocked. Catches path-probing scanners that don't use recognised extensions.
-RATE_LIMIT_404_THRESHOLD = config('RATE_LIMIT_404_THRESHOLD', default=20, cast=int)
+# 401, 403 and 404 responses one anonymous IP may collect before it is blocked:
+# in a burst, and over a longer period (slow scans). Pages and /api/ are counted
+# apart; errors in /api/ block only this tenant's /api/. Empty disables a limit.
+RATE_LIMIT_ERRORS = config('RATE_LIMIT_ERRORS', default='20/m')
+RATE_LIMIT_ERRORS_SUSTAINED = config('RATE_LIMIT_ERRORS_SUSTAINED', default='150/h')
 
 # Paths exempt from rate limiting at the Django layer.
 # Regex strings matched against request.path.

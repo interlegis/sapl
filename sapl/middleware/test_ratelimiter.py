@@ -11,6 +11,8 @@ import time
 
 import pytest
 from unittest.mock import MagicMock, patch
+from django.core.cache import caches
+from django.http import HttpResponse
 from django.test import RequestFactory
 
 from sapl.middleware.ratelimit import (
@@ -77,6 +79,9 @@ def _make_middleware(
     api_window=60,
     api_block_seconds=300,
     api_same_origin_bypass=True,
+    errors='20/m',
+    errors_sustained='150/h',
+    bypass_paths=(),
 ):
     """
     Return (middleware, mock_cache).
@@ -97,8 +102,9 @@ def _make_middleware(
     mock_settings.RATE_LIMITER_RATE = anon_rate
     mock_settings.RATE_LIMITER_RATE_AUTHENTICATED = auth_rate
     mock_settings.RATE_LIMITER_RATE_BOT = '5/m'
-    mock_settings.RATE_LIMIT_404_THRESHOLD = 20
-    mock_settings.RATE_LIMIT_BYPASS_PATHS = []
+    mock_settings.RATE_LIMIT_ERRORS = errors
+    mock_settings.RATE_LIMIT_ERRORS_SUSTAINED = errors_sustained
+    mock_settings.RATE_LIMIT_BYPASS_PATHS = list(bypass_paths)
     mock_settings.POD_NAMESPACE = _NAMESPACE  # keep module-level _NAMESPACE consistent
     mock_settings.API_QUOTA_DAILY = 999999
     mock_settings.API_QUOTA_WEEKLY = 999999
@@ -924,3 +930,157 @@ def test_non_api_path_uses_global_evaluate_not_api_handler():
     mw(_anon_req(path='/'))
     mw._handle_api.assert_not_called()
     mw._evaluate.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# Error-based blocking (401, 403, 404)
+# ---------------------------------------------------------------------------
+
+_ERR_IP = '203.0.113.50'
+_PAGE_BLOCK = RL_IP_BLOCKED.format(ip=_ERR_IP)
+_API_BLOCK = RL_API_IP_BLOCKED.format(ns=_NAMESPACE, ip=_ERR_IP)
+
+
+@pytest.fixture
+def clock():
+    """Controls the limiter's clock; starts at the beginning of an hour."""
+    with patch('sapl.middleware.ratelimit.time') as mock_time:
+        mock_time.time.return_value = 1_800_000_000 // 3600 * 3600
+        yield mock_time.time
+
+
+def _error_middleware(status=404, **kwargs):
+    """Middleware on the real (in-memory) cache whose views answer `status`."""
+    kwargs = {'anon_rate': '100000/m', 'api_threshold': 100000, **kwargs}
+    mw, _ = _make_middleware(**kwargs)
+    mw._rl_cache = caches['ratelimit']
+    mw.get_response = MagicMock(
+        side_effect=lambda request: HttpResponse(status=status))
+    return mw
+
+
+def _page(**kwargs):
+    return _anon_req(ip=_ERR_IP, path='/nada', **kwargs)
+
+
+def _api(**kwargs):
+    return _api_req(ip=_ERR_IP, **kwargs)
+
+
+def _send(mw, make_request, times):
+    return [mw(make_request()).status_code for _ in range(times)]
+
+
+@pytest.mark.parametrize('make_request', [_page, _api])
+@pytest.mark.parametrize('status', [401, 403, 404])
+def test_error_burst_blocks_ip(clock, make_request, status):
+    mw = _error_middleware(status)
+    assert _send(mw, make_request, 21) == [status] * 20 + [429]
+
+
+@pytest.mark.parametrize('make_request', [_page, _api])
+@pytest.mark.parametrize('status', [200, 302, 304, 400, 429, 500])
+def test_other_statuses_are_not_counted(clock, make_request, status):
+    mw = _error_middleware(status)
+    assert _send(mw, make_request, 30) == [status] * 30
+
+
+@pytest.mark.parametrize('make_request', [_page, _api])
+def test_errors_below_limit_do_not_block(clock, make_request):
+    mw = _error_middleware()
+    _send(mw, make_request, 19)
+    clock.return_value += 60
+    assert _send(mw, make_request, 20) == [404] * 20
+
+
+@pytest.mark.parametrize('make_request, block_key', [
+    (_page, _PAGE_BLOCK), (_api, _API_BLOCK)])
+def test_slow_errors_block_and_reblock_until_the_hour_ends(
+        clock, make_request, block_key):
+    cache = caches['ratelimit']
+    mw = _error_middleware()
+    for _ in range(14):
+        _send(mw, make_request, 10)
+        clock.return_value += 60
+    _send(mw, make_request, 9)
+    assert cache.get(block_key) is None  # 149
+    _send(mw, make_request, 1)
+    assert cache.get(block_key)          # 150
+
+    cache.delete(block_key)  # block expired, same hour
+    assert _send(mw, make_request, 2) == [404, 429]
+
+    cache.delete(block_key)
+    clock.return_value += 3600
+    assert _send(mw, make_request, 2) == [404, 404]
+
+
+def test_api_errors_never_write_the_global_block(clock):
+    mw = _error_middleware(401)
+    _send(mw, _api, 21)
+    cache = caches['ratelimit']
+    assert cache.get(_API_BLOCK)
+    assert cache.get(_PAGE_BLOCK) is None
+    assert mw(_page()).status_code == 401
+
+
+def test_page_errors_write_the_global_block(clock):
+    mw = _error_middleware()
+    _send(mw, _page, 20)
+    assert caches['ratelimit'].get(_PAGE_BLOCK)
+    assert caches['ratelimit'].get(_API_BLOCK) is None
+
+
+def test_page_and_api_errors_are_counted_apart(clock):
+    mw = _error_middleware()
+    assert _send(mw, _page, 19) + _send(mw, _api, 19) == [404] * 38
+    assert caches['ratelimit'].get(_PAGE_BLOCK) is None
+    assert caches['ratelimit'].get(_API_BLOCK) is None
+
+
+def test_forged_same_origin_errors_are_counted(clock):
+    mw = _error_middleware()
+
+    def forged():
+        return _api(extra_meta={
+            'HTTP_HOST': 'testserver',
+            'HTTP_REFERER': 'http://testserver/',
+        })
+    assert _is_same_origin(forged())
+    assert _send(mw, forged, 21) == [404] * 20 + [429]
+
+
+@pytest.mark.parametrize('path', ['/nada', '/api/materia/'])
+def test_user_authenticated_by_the_view_is_not_counted(clock, path):
+    """DRF only sets the token's user while the view runs."""
+    mw = _error_middleware()
+
+    def view(request):
+        request.user = MagicMock(is_authenticated=True, pk=7)
+        return HttpResponse(status=404)
+    mw.get_response = view
+    assert _send(mw, lambda: _anon_req(ip=_ERR_IP, path=path), 30) == [404] * 30
+
+
+def test_options_and_bypass_paths_are_not_counted(clock):
+    mw = _error_middleware(bypass_paths=['^/nada'])
+    assert _send(mw, _page, 30) == [404] * 30
+    assert _send(mw, lambda: _api(method='OPTIONS'), 30) == [404] * 30
+
+
+@pytest.mark.parametrize('make_request', [_page, _api])
+def test_limiter_own_responses_are_not_counted(
+        clock, make_request, _seed_prefix_blocklist):
+    _seed_prefix_blocklist([_ERR_IP])
+    mw = _error_middleware()
+    mw._count_error = MagicMock()
+    clock.return_value = time.time()  # the seeded list is fresh
+    assert _send(mw, make_request, 2) == [403, 403]
+    mw._count_error.assert_not_called()
+
+
+def test_empty_setting_disables_each_limit(clock):
+    assert _send(_error_middleware(errors=''), _page, 150) == [404] * 150
+    caches['ratelimit'].clear()
+    mw = _error_middleware(errors='', errors_sustained='')
+    assert _send(mw, _page, 200) == [404] * 200

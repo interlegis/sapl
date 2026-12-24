@@ -795,7 +795,8 @@ Roll out to canary pods first; promote check-by-check in order of false-positive
 | 4th | `ip_rate` | Rolling IP counter ≥ 120/min | Low | Threshold calibrated from canary logs |
 | 5th | `suspicious_headers` | No Accept-Language **and** no Accept | Medium | Confirmed no legitimate clients omit both headers |
 | 6th | `ua_rotation` (ns/window) | NS/IP clock-aligned bucket ≥ 120 | Medium | |
-| 7th | `404_scan` | Anonymous IP accumulates ≥ 20 404s/min | Low | Catches path probes without known extensions |
+| 7th | `error_burst` / `api_error_burst` | Unauthenticated IP collects ≥ 20 401/403/404 responses in a minute | Low | Catches path probes without known extensions and repeated invalid tokens |
+| 8th | `error_sustained` / `api_error_sustained` | Same, ≥ 150 in a clock hour (slow scans); each further error renews the block until the hour ends | Medium | Limit checked against per-IP error counts in the access log |
 
 ### Decorator migration
 
@@ -1238,7 +1239,10 @@ Redis PDF caching would solve "high request volume reaching the file layer" — 
 | 0 | Static file cache (logos) | `static:{ns}:{sha256}` | 3 – 24 h | — | *Future* (requires OpenResty/Lua) |
 | 0 | File content cache (≤ 360 KB) | `file:{ns}:{sha256}` | 1 h | — | *Future* |
 | 1 | IP rate-limit counter | `rl:ip:{ip}:reqs` | 60 s | 120 (`RATE_LIMITER_RATE`) | `RL_IP_REQUESTS` |
-| 1 | IP 404 counter | `rl:ip:{ip}:404s` | 60 s | 20 (`RATE_LIMIT_404_THRESHOLD`) | `RL_IP_404S` |
+| 1 | IP error counter, pages (401/403/404) | `rl:ip:{ip}:errs:{bucket}` | 60 s | 20 (`RATE_LIMIT_ERRORS`) | `RL_IP_ERRORS` |
+| 1 | IP error counter, pages, hourly | `rl:{ns}:ip:{ip}:errs:h:{bucket}` | 1 h | 150 (`RATE_LIMIT_ERRORS_SUSTAINED`) | `RL_IP_ERRORS_SUSTAINED` |
+| 1 | IP error counter, `/api/` | `rl:api:ns:{ns}:ip:{ip}:errs:{bucket}` | 60 s | 20 (`RATE_LIMIT_ERRORS`) | `RL_API_IP_ERRORS` |
+| 1 | IP error counter, `/api/`, hourly | `rl:api:ns:{ns}:ip:{ip}:errs:h:{bucket}` | 1 h | 150 (`RATE_LIMIT_ERRORS_SUSTAINED`) | `RL_API_IP_ERRORS_SUSTAINED` |
 | 1 | IP blocked marker | `rl:ip:{ip}:blocked` | 300 s | — | `RL_IP_BLOCKED` |
 | 1 | Blocked-IP ZSET index | `rl:index:blocked_ips:{0..N-1}` | self-pruning ZSET, score=expiry ts, N=`RATE_LIMITER_INDEX_SHARDS` (default 3) | — | `RL_INDEX_BLOCKED_IPS` |
 | 1 | User rate-limit counter | `rl:{ns}:user:{uid}:reqs` | 60 s | 240 (`RATE_LIMITER_RATE_AUTHENTICATED`) | `RL_USER_REQUESTS` |
