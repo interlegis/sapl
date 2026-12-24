@@ -119,6 +119,7 @@ python manage.py waffle_switch <switch_name> on|off
 | `RATELIMIT_REDIS_DB` | Redis DB for the `rl:*` keys, shared by Django and nginx (default 1) |
 | `NGINX_REDIS_POOL_SIZE` | Redis connections per nginx worker (default 4) |
 | `CACHE_BACKEND` | `file` or `redis` |
+| `ANUBIS_URL` | Anubis sidecar that challenges clients downloading public documents (docker/k8s/anubis); unset disables it |
 | `POD_NAMESPACE` | K8s namespace (used in cache key prefix) |
 | `USE_SOLR` | Enable Haystack/Solr full-text search |
 | `SOLR_URL` / `SOLR_COLLECTION` | Solr connection |

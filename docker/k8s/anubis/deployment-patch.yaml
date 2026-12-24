@@ -1,0 +1,51 @@
+# Sidecar do Anubis no pod do SAPL (kubectl patch --type strategic).
+# DOMINIO: o endereço público da casa, sem https://.
+spec:
+  template:
+    spec:
+      containers:
+        - name: sapl
+          env:
+            - name: ANUBIS_URL
+              value: "http://127.0.0.1:8923"
+        - name: anubis
+          image: ghcr.io/techarohq/anubis:v1.29.1
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: BIND
+              value: ":8923"
+            - name: TARGET          # um espaço: só responde ao auth_request
+              value: " "
+            - name: POLICY_FNAME
+              value: /data/cfg/botPolicy.yaml
+            - name: REDIRECT_DOMAINS
+              value: "DOMINIO"
+            - name: COOKIE_SAME_SITE
+              value: "Lax"
+            - name: ED25519_PRIVATE_KEY_HEX
+              valueFrom:
+                secretKeyRef:
+                  name: anubis-key
+                  key: ED25519_PRIVATE_KEY_HEX
+          volumeMounts:
+            - name: anubis-policy
+              mountPath: /data/cfg
+              readOnly: true
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: anubis-policy
+          configMap:
+            name: anubis-policy

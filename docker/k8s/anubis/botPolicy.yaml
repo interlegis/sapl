@@ -1,0 +1,29 @@
+# Política do Anubis para o download de documentos públicos do SAPL. O nginx só
+# consulta o Anubis nesses downloads, por isso não há regras por caminho: no
+# modo de subrequisição, o Anubis não recebe a URL do documento.
+bots:
+  # Google, Bing, DuckDuckGo, Internet Archive etc.
+  - import: (data)/crawlers/_allow-good.yaml
+
+  # Integrações conhecidas. Libere pelo IP: o User-Agent é fácil de imitar.
+  # - name: portal-da-transparencia
+  #   action: ALLOW
+  #   remote_addresses: ["203.0.113.10/32"]
+
+  - name: demais-clientes
+    user_agent_regex: .*
+    action: CHALLENGE
+    challenge:
+      algorithm: fast
+      difficulty: 2
+
+# O nginx entende 200 como liberado: DENY precisa ser 403.
+status_codes:
+  CHALLENGE: 200
+  DENY: 403
+
+# Um sidecar por pod e uma réplica: basta a memória. Com mais réplicas, use
+# backend valkey, para o desafio emitido por um pod valer em outro.
+store:
+  backend: memory
+  parameters: {}
