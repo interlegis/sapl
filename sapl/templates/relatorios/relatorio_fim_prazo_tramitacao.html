@@ -46,7 +46,7 @@
                     <br/>
                     <strong>Status: </strong>{{ materia_em_tramitacao.materia.tramitacao_set.first.status }}
                     <br/>
-                    <strong>Texto da Ação: </strong>{{ materia_em_tramitacao.materia.tramitacao_set.first.texto }}
+                    <strong>Texto da Ação: </strong>{{ materia_em_tramitacao.materia.tramitacao_set.first.texto|links_tramitacao }}
                   </small>
                 {% endif %}
               </td>

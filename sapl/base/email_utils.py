@@ -7,11 +7,13 @@ from django.core.mail import EmailMultiAlternatives, get_connection, send_mail
 from django.urls import reverse
 from django.template import Context, loader
 from django.utils import timezone
+from django.utils.safestring import mark_safe
 
 from sapl.base.models import CasaLegislativa
 from sapl.materia.models import AcompanhamentoMateria
 from sapl.protocoloadm.models import (AcompanhamentoDocumento,
                                       pode_acompanhar_documento_adm)
+from sapl.sanitize import TextWithLinks
 from sapl.settings import EMAIL_SEND_USER
 from sapl.utils import mail_service_configured
 from django.utils.translation import ugettext_lazy as _
@@ -185,6 +187,13 @@ def criar_email_tramitacao(base_url, casa_legislativa, tipo, doc_mat, status,
         ementa = doc_mat.assunto
         tramitacao = doc_mat.tramitacaoadministrativo_set.last()
 
+    texto_acao = tramitacao.texto
+    texto_acao_txt = None
+    if tipo == 'materia':
+        acao = TextWithLinks(texto_acao)
+        texto_acao_txt = acao.as_text_with_urls()
+        texto_acao = mark_safe(acao.as_html(use_href_if_empty=True))
+
     templates = load_email_templates(['email/tramitacao.txt',
                                       'email/tramitacao.html'],
                                      {"casa_legislativa": casa_nome,
@@ -198,7 +207,8 @@ def criar_email_tramitacao(base_url, casa_legislativa, tipo, doc_mat, status,
                                       "data": tramitacao.data_tramitacao,
                                       "status": status,
                                       "localizacao": unidade_destino,
-                                      "texto_acao": tramitacao.texto,
+                                      "texto_acao": texto_acao,
+                                      "texto_acao_txt": texto_acao_txt,
                                       "hash_txt": hash_txt,
                                       "materia": str(doc_mat),
                                       "base_url": base_url,
