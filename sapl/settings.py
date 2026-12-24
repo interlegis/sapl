@@ -237,6 +237,12 @@ REST_FRAMEWORK = {
         # Tentativas de obter token (/api/auth/token) por cliente.
         "auth_token": config('API_THROTTLE_AUTH_TOKEN',
                              default='5/min') or None,
+        # Voto individual (sapl.api.voto_individual), por conta: o envio
+        # do voto e a consulta de estado/confirmação.
+        "voto_individual": config('API_THROTTLE_VOTO',
+                                  default='30/min') or None,
+        "voto_individual_estado": config('API_THROTTLE_VOTO_ESTADO',
+                                         default='120/min') or None,
     },
     # O cliente é identificado pelo X-Forwarded-For: API_NUM_PROXIES é o
     # número de proxies reversos à frente do gunicorn, e usa-se o endereço

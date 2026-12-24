@@ -15,17 +15,17 @@
                 <div class="fs-6 fst-italic">{{ materia.ementa }}</div>
             </div>
 
-            <form method="POST" :action="voteActionUrl">
-                <input type="hidden" name="csrfmiddlewaretoken" :value="csrfToken">
-                <!-- A rodada que esta tela mostra: reaberta a votação, o
-                     servidor recusa o voto da rodada anterior. -->
-                <input type="hidden" name="rodada_id" :value="rodadaId">
-                <div class="d-flex justify-content-center gap-3 flex-wrap">
-                    <button type="submit" name="voto" value="Sim" class="btn btn-lg btn-success btn-voto">Sim</button>
-                    <button type="submit" name="voto" value="Não" class="btn btn-lg btn-danger btn-voto">Não</button>
-                    <button type="submit" name="voto" value="Abstenção" class="btn btn-lg btn-secondary btn-voto">Abstenção</button>
-                </div>
-            </form>
+            <!-- O voto vai pela API (/api/sessao/votante/voto/) com a rodada
+                 que esta tela mostra: reaberta a votação, o servidor recusa
+                 o voto da rodada anterior. -->
+            <div class="d-flex justify-content-center gap-3 flex-wrap">
+                <button v-for="opcao in opcoes" :key="opcao.voto" type="button"
+                        :class="['btn', 'btn-lg', opcao.classe, 'btn-voto']"
+                        :disabled="enviando || !rodadaId"
+                        @click="votar(opcao.voto)">{{ opcao.voto }}</button>
+            </div>
+            <p v-if="enviando" class="text-info mt-3">Enviando voto…</p>
+            <p v-if="avisoMessage" class="text-warning mt-3">{{ avisoMessage }}</p>
         </template>
 
         <template v-else>
@@ -43,6 +43,7 @@
 <script>
 import { mapState } from 'pinia'
 import { usePainelStore } from '@/__apps/painel/store/painelStore'
+import { enviarVoto } from '@/__apps/voto-individual/enviarVoto'
 
 export default {
   name: 'VotoIndividual',
@@ -53,16 +54,20 @@ export default {
       statusMessage: '',
       votoParlamentar: '',
       rodadaId: '',
-      csrfToken: ''
+      avisoMessage: '',
+      enviando: false,
+      csrfToken: '',
+      opcoes: [
+        { voto: 'Sim', classe: 'btn-success' },
+        { voto: 'Não', classe: 'btn-danger' },
+        { voto: 'Abstenção', classe: 'btn-secondary' }
+      ]
     }
   },
   computed: {
     ...mapState(usePainelStore, ['materia', 'sessao']),
     sessaoPlenaria () {
       return this.sessao && this.sessao.sessao_plenaria
-    },
-    voteActionUrl () {
-      return window.VOTO_INDIVIDUAL_URL
     },
     votoColorClass () {
       if (this.votoParlamentar === 'Sim') return 'text-success'
@@ -76,6 +81,27 @@ export default {
     this.csrfToken = el ? el.value : ''
   },
   methods: {
+    votar (voto) {
+      this.enviando = true
+      this.avisoMessage = ''
+      enviarVoto({
+        url: window.VOTO_INDIVIDUAL_API_URL,
+        csrfToken: this.csrfToken,
+        rodadaId: this.rodadaId,
+        voto
+      })
+        .then(recibo => {
+          this.votoParlamentar = recibo.voto
+        })
+        .catch(erro => {
+          this.avisoMessage = erro.message
+        })
+        .finally(() => {
+          this.enviando = false
+          // Pede o estado de novo: o recibo e a mensagem vêm de lá.
+          this.$emit('votou')
+        })
+    },
     reload () {
       document.location.reload()
     },

@@ -24,13 +24,14 @@
 
 <div id="voto-individual-app" v-cloak data-sessao-id="{{ sessao_id }}">
     <ws-status-banner :status="wsStatus" :message="wsErrorMessage"></ws-status-banner>
-    <voto-individual ref="votoIndividual"></voto-individual>
+    <voto-individual ref="votoIndividual" @votou="fetchStatus"></voto-individual>
 </div>
 
 {# Antes do bundle: o app lê estas URLs no mounted(). #}
 <script type="text/javascript">
     window.VOTO_INDIVIDUAL_URL = "{% url 'sapl.painel:voto_individual' %}";
     window.VOTO_INDIVIDUAL_STATUS_URL = "{% url 'sapl.painel:voto_individual_status' %}";
+    window.VOTO_INDIVIDUAL_API_URL = "{% url 'sapl.api:votante_voto' %}";
 </script>
 
 {% render_chunk_vendors 'js' %}
