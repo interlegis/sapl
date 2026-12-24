@@ -54,6 +54,20 @@
       }
     }
 
+    function preencher_texto_acao(campo, partes) {
+      for (const parte of partes) {
+        if (typeof parte === 'string') {
+          campo.appendChild(document.createTextNode(parte))
+        } else {
+          const link = $('<a>')
+            .text(parte.texto)
+            .attr({ href: parte.href, rel: parte.rel })
+          if (parte.target === '_blank') link.attr('target', '_blank')
+          $(campo).append(link)
+        }
+      }
+    }
+
     function recuperar_tramitacao() {
         let tipo_materia = $("#id_tipo_materia").val()
         let numero_materia = $("#id_numero_materia").val()
@@ -91,14 +105,19 @@
                         )))
                       }
 
-                      // A marcação é fixa; os dados da tramitação entram como texto.
+                      // Só o texto da ação admite links validados no servidor.
                       const quadro = $('.tramitacao-materia').html(
                         `Data da Tramitação: <span data-campo="data_tramitacao"></span><br>
                          De: <strong data-campo="unidade_tramitacao_local"></strong> - Para: <strong data-campo="unidade_tramitacao_destino"></strong><br>
                          Status Atual: <span data-campo="status"></span><br>
                          Texto da Ação: <span data-campo="texto"></span>`)
                       quadro.find('[data-campo]').each(function() {
-                        $(this).text(option.data[this.dataset.campo])
+                        const campo = this.dataset.campo
+                        if (campo === 'texto') {
+                          preencher_texto_acao(this, option.data.texto)
+                        } else {
+                          $(this).text(option.data[campo])
+                        }
                       })
 
                     }).trigger('change')
