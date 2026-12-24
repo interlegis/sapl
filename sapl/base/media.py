@@ -1,3 +1,4 @@
+import hashlib
 import mimetypes
 import os
 import re
@@ -8,6 +9,8 @@ from django.contrib.auth.models import AnonymousUser
 from django.http import FileResponse, Http404, HttpResponse
 
 from sapl.materia.models import Proposicao, pode_ver_proposicao
+from sapl.middleware.ratelimit import (_NAMESPACE, RL_PATH_REQUESTS,
+                                       _incr_with_ttl)
 from sapl.protocoloadm.models import (DocumentoAcessorioAdministrativo,
                                       DocumentoAdministrativo,
                                       pode_ver_documento_adm)
@@ -116,6 +119,13 @@ def media(request, path):
 
     if len(partes) > 2 and _de_sessao_oculta(request.user, partes):
         raise Http404
+
+    _incr_with_ttl(
+        RL_PATH_REQUESTS.format(
+            ns=_NAMESPACE,
+            sha256=hashlib.sha256(f'/media/{path}'.encode()).hexdigest()),
+        ttl=settings.MEDIA_PATH_COUNTER_TTL)
+
     nome_arquivo = os.path.basename(nome)
 
     content_type = (mimetypes.guess_type(nome_arquivo)[0] or

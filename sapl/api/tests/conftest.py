@@ -39,7 +39,11 @@ def cache_isolado(settings):
         'default': {
             'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
             'LOCATION': 'sapl-api-tests',
-        }
+        },
+        'ratelimit': {
+            'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+            'LOCATION': 'sapl-api-tests-ratelimit',
+        },
     }
     cache.clear()
     yield
