@@ -950,9 +950,10 @@ def recuperar_tramitacao(request):
                                                  ano=ano,
                                                  numero=numero)
         tramitacao = {}
-        for obj in materia.tramitacao_set.all():
+        for obj in materia.tramitacao_set.select_related('status'):
             tramitacao[obj.id] = {
-                'status': obj.status.descricao,
+                'status': (obj.status.descricao if obj.status is not None
+                           else _('Status não informado')),
                 'texto': TextWithLinks(obj.texto).as_parts(),
                 'data_tramitacao': obj.data_tramitacao.strftime('%d/%m/%Y'),
                 'unidade_tramitacao_local': str(obj.unidade_tramitacao_local),
