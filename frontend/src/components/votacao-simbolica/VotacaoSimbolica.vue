@@ -59,8 +59,8 @@
         <div class="row">
             <div class="col-md-12">
                 <div class="form-group row justify-content-between">
-                    <input type="button" value="Cancelar Votação" class="btn btn-warning" @click="$emit('cancelar')" />
-                    <input type="button" value="Salvar" class="btn btn-primary" @click="onSalvar" />
+                    <input type="button" value="Cancelar Votação" class="btn btn-warning" @click="$emit('cancelar')" :disabled="enviando" />
+                    <input type="button" value="Salvar" class="btn btn-primary" @click="onSalvar" :disabled="enviando" />
                 </div>
             </div>
         </div>
@@ -85,6 +85,10 @@ export default {
     totalVotantes: {
       type: [String, Number],
       default: 0
+    },
+    enviando: {
+      type: Boolean,
+      default: false
     }
   },
   data () {

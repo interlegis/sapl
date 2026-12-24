@@ -25,6 +25,7 @@ new Vue({ // eslint-disable-line
   el: '#votacao-simbolica',
   data () {
     return {
+      enviando: false,
       sessaoId: null,
       oid: null,
       mid: null,
@@ -110,15 +111,22 @@ new Vue({ // eslint-disable-line
       })
     },
     postAction (payload) {
+      // Um duplo clique no Salvar gravava dois registros (V-Q1): o
+      // segundo pedido só sai depois que o primeiro falhar.
+      if (this.enviando) return
+      this.enviando = true
       axios.post(this.actionUrl(), payload, {
         headers: { 'Content-Type': 'application/json' }
       })
         .then(response => {
           if (response.data.redirect_url) {
             window.location.href = response.data.redirect_url
+          } else {
+            this.enviando = false
           }
         })
         .catch(error => {
+          this.enviando = false
           const data = error.response && error.response.data
           this.error_message = (data && data.message) || 'Erro ao processar a votação. Tente novamente.'
         })
