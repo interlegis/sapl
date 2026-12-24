@@ -19,7 +19,8 @@
 	{% crispy form %}
     </br>
     Atenção, a mudança de senha fará com que o usuário atual seja deslogado do sistema.</br>
-    Favor entrar novamente com a nova senha após a mudança com sucesso.
+    Favor entrar novamente com a nova senha após a mudança com sucesso.</br>
+    O token de API do usuário também será trocado: integrações que o utilizam precisam receber o novo.
 
 {% endblock detail_content %}
 {% block extra_js %}

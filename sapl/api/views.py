@@ -10,7 +10,6 @@ from django.http import (Http404, HttpResponse, HttpResponseNotModified,
 from django.utils.cache import (get_conditional_response, patch_cache_control,
                                 patch_vary_headers)
 from django.utils.http import http_date, parse_etags
-from rest_framework.authtoken.models import Token
 from rest_framework.authtoken.views import ObtainAuthToken
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import APIException
@@ -21,6 +20,7 @@ from rest_framework.views import APIView
 
 from drfautoapi.drfautoapi import ApiViewSetConstrutor
 
+from sapl.api.signals import renova_token
 from sapl.base.models import AuditLog
 
 logger = logging.getLogger(__name__)
@@ -38,8 +38,7 @@ class ObtemToken(ObtainAuthToken):
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def recria_token(request, pk):
-    Token.objects.filter(user_id=pk).delete()
-    token = Token.objects.create(user_id=pk)
+    token = renova_token(pk)
 
     return Response({"message": "Token recriado com sucesso!", "token": token.key})
 
