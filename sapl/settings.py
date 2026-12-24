@@ -482,6 +482,19 @@ RATE_LIMITER_INDEX_SHARDS = config('RATE_LIMITER_INDEX_SHARDS', default=3, cast=
 RATE_LIMIT_ERRORS = config('RATE_LIMIT_ERRORS', default='20/m')
 RATE_LIMIT_ERRORS_SUSTAINED = config('RATE_LIMIT_ERRORS_SUSTAINED', default='150/h')
 
+# Trap URLs: paths SAPL never serves and only scanners request. One request by
+# an anonymous client blocks its IP. Matched ignoring case; sapl.conf has a
+# location with this same regex, which must come before the one returning 444.
+# Left out on purpose: /.well-known/, /autodiscover/ (Outlook) and
+# /wp-content/ (crawlers following links of a former site on the same domain).
+RATE_LIMIT_TRAP_PATH = (
+    r'^/(?!media/|static/)(.*/)?(\.(env|git|svn|hg|aws|ssh|htpasswd)([./]|$)'
+    r'|(wp-login|wp-config|xmlrpc|adminer|phpinfo)\.php'
+    r'|(phpmyadmin|cgi-bin|vendor/phpunit|actuator)(/|$))'
+)
+# How long the IP stays blocked. 0 disables the traps.
+RATE_LIMIT_TRAP_BLOCK_SECONDS = config('RATE_LIMIT_TRAP_BLOCK_SECONDS', default=3600, cast=int)
+
 # Paths exempt from rate limiting at the Django layer.
 # Regex strings matched against request.path.
 # Keep in sync with the nginx locations that set $sapl_rl_bypass (sapl.conf).

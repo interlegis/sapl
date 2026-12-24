@@ -8,6 +8,7 @@ mock cache.
 """
 
 import time
+from pathlib import Path
 
 import pytest
 from unittest.mock import MagicMock, patch
@@ -15,6 +16,7 @@ from django.core.cache import caches
 from django.http import HttpResponse
 from django.test import RequestFactory
 
+from sapl import settings
 from sapl.middleware.ratelimit import (
     _NAMESPACE,
     _hincrby_with_ttl,
@@ -82,6 +84,7 @@ def _make_middleware(
     errors='20/m',
     errors_sustained='150/h',
     bypass_paths=(),
+    trap_block_seconds=3600,
 ):
     """
     Return (middleware, mock_cache).
@@ -105,6 +108,8 @@ def _make_middleware(
     mock_settings.RATE_LIMIT_ERRORS = errors
     mock_settings.RATE_LIMIT_ERRORS_SUSTAINED = errors_sustained
     mock_settings.RATE_LIMIT_BYPASS_PATHS = list(bypass_paths)
+    mock_settings.RATE_LIMIT_TRAP_PATH = settings.RATE_LIMIT_TRAP_PATH
+    mock_settings.RATE_LIMIT_TRAP_BLOCK_SECONDS = trap_block_seconds
     mock_settings.POD_NAMESPACE = _NAMESPACE  # keep module-level _NAMESPACE consistent
     mock_settings.API_QUOTA_DAILY = 999999
     mock_settings.API_QUOTA_WEEKLY = 999999
@@ -1084,3 +1089,80 @@ def test_empty_setting_disables_each_limit(clock):
     caches['ratelimit'].clear()
     mw = _error_middleware(errors='', errors_sustained='')
     assert _send(mw, _page, 200) == [404] * 200
+
+
+# ---------------------------------------------------------------------------
+# Trap URLs
+# ---------------------------------------------------------------------------
+
+def _trap(path='/.env', **kwargs):
+    return _anon_req(ip=_ERR_IP, path=path, **kwargs)
+
+
+@pytest.mark.parametrize('path', [
+    '/.env', '/.env.production', '/app/.env', '/.git/config', '/.GIT/HEAD',
+    '/.aws/credentials', '/.svn/entries', '/.htpasswd', '/api/.env',
+    '/x//wp-login.php', '/wp-login.php', '/wp-config.php.bak', '/xmlrpc.php',
+    '/phpmyadmin/', '/phpMyAdmin/index.php', '/adminer.php', '/phpinfo.php',
+    '/cgi-bin/luci', '/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php',
+    '/actuator/env',
+])
+def test_trap_url_blocks_ip_at_once(path):
+    mw = _error_middleware()
+    with patch('sapl.middleware.ratelimit._set_block') as mock_block:
+        assert mw(_trap(path)).status_code == 404
+    mock_block.assert_called_once_with(
+        _PAGE_BLOCK, _index_shard(_ERR_IP, RL_INDEX_BLOCKED_IPS), 3600)
+    mw.get_response.assert_not_called()
+
+
+def test_ip_caught_by_a_trap_is_blocked_everywhere():
+    mw = _error_middleware(200)
+    assert mw(_page()).status_code == 200
+    mw(_trap())
+    assert mw(_page()).status_code == 429
+    assert mw(_api()).status_code == 429
+
+
+@pytest.mark.parametrize('path', [
+    '/', '/.well-known/acme-challenge/x', '/.well-known/security.txt',
+    '/materia/1', '/materia/pesquisar-materia', '/admin/', '/sistema/',
+    '/norma/1/git', '/envio', '/api/materia/', '/robots.txt', '/favicon.ico',
+    '/consultas/materia/materia_mostrar_proc', '/autodiscover/autodiscover.xml',
+    '/media/sapl/public/x/.env', '/static/.git/x', '/vendor/', '/wp-content/a.png',
+])
+def test_other_paths_are_not_traps(path):
+    mw = _error_middleware(200)
+    assert _send(mw, lambda: _trap(path), 2) == [200, 200]
+
+
+def test_authenticated_user_is_not_trapped():
+    mw = _error_middleware()
+    request = _auth_req(ip=_ERR_IP, path='/.env')
+    assert mw(request).status_code == 404
+    mw.get_response.assert_called_once_with(request)
+    assert caches['ratelimit'].get(_PAGE_BLOCK) is None
+
+
+def test_browser_sent_by_another_site_is_not_trapped():
+    """<img src="https://sapl.../.env"> elsewhere must not block its visitors."""
+    mw = _error_middleware()
+    mw(_trap(extra_meta={'HTTP_SEC_FETCH_SITE': 'cross-site'}))
+    assert caches['ratelimit'].get(_PAGE_BLOCK) is None
+    mw(_trap(extra_meta={'HTTP_SEC_FETCH_SITE': 'none'}))
+    assert caches['ratelimit'].get(_PAGE_BLOCK)
+
+
+def test_zero_seconds_disables_traps():
+    mw = _error_middleware(trap_block_seconds=0)
+    assert _send(mw, _trap, 2) == [404, 404]
+    assert mw.get_response.call_count == 2
+
+
+def test_nginx_sends_the_same_trap_paths_to_django():
+    conf = Path(settings.PROJECT_DIR) / 'docker/config/nginx/sapl.conf'
+    text = conf.read_text()
+    trap = f'location ~* {settings.RATE_LIMIT_TRAP_PATH} {{'
+    assert trap in text
+    # The first regex location that matches wins.
+    assert text.index(trap) < text.index('return 444;')
