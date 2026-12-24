@@ -930,3 +930,36 @@ def test_leitura_v2_recusa_nominal_votada_e_item_de_outra_sessao(admin_client):
     assert not RegistroLeitura.objects.exists()
     nominal.refresh_from_db()
     assert nominal.resultado != 'Matéria lida'
+
+
+@pytest.mark.django_db(transaction=False)
+def test_abrir_votacao_avisa_o_telao_da_sessao_cuja_materia_fechou(
+        admin_client):
+    outra, materia_da_outra = _ordem_nominal_aberta()
+    sessao = _sessao_plenaria()
+    sessao.iniciada = True
+    sessao.finalizada = False
+    sessao.save()
+    _presente(sessao)
+    y = baker.make(OrdemDia, sessao_plenaria=sessao, materia=_materia(),
+                   tipo_votacao=NOMINAL, votacao_aberta=False)
+
+    with mock.patch('sapl.sessao.views.broadcast_dados_painel') as broadcast:
+        admin_client.get(_abrir_votacao_url(sessao, y))
+
+    materia_da_outra.refresh_from_db()
+    assert materia_da_outra.votacao_aberta is False
+    avisadas = {int(c.args[1]) for c in broadcast.call_args_list}
+    assert {outra.pk, sessao.pk} <= avisadas
+
+
+@pytest.mark.django_db(transaction=False)
+def test_retirar_leitura_avisa_o_telao(admin_client):
+    sessao, ordem = _ordem_nominal_aberta()
+    url = reverse('sapl.sessao:retirar_leitura',
+                  kwargs={'pk': sessao.pk, 'iso': 1, 'oid': ordem.pk})
+
+    with mock.patch('sapl.sessao.views.broadcast_dados_painel') as broadcast:
+        admin_client.get(url)
+
+    broadcast.assert_called_once_with(mock.ANY, sessao.pk)

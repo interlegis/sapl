@@ -169,6 +169,7 @@ def verifica_votacoes_abertas(request, mensagens):
         # save(update_fields=...) só grava estes dois campos, sem regravar
         # um resultado que um "Encerrar Votação" concorrente tenha acabado
         # de salvar, e ainda dispara os sinais que gravam o AuditLog.
+        sessoes = set()
         for model in (OrdemDia, ExpedienteMateria):
             for materia in model.objects.filter(votacao_aberta=True):
                 materia.votacao_aberta = False
@@ -176,6 +177,11 @@ def verifica_votacoes_abertas(request, mensagens):
                 materia._rodada_user = request.user
                 materia._rodada_canal = Canal.MESA_HTTP
                 materia.save(update_fields=['votacao_aberta', 'registro_aberto'])
+                sessoes.add(materia.sessao_plenaria_id)
+        # Os telões das outras sessões também mostravam a matéria fechada
+        # aqui como aberta até o próximo evento delas.
+        for sessao_id in sessoes:
+            broadcast_dados_painel(request, sessao_id)
 
     return True
 
@@ -5402,6 +5408,7 @@ def retirar_leitura(request, pk, iso, oid):
     ordem_expediente.resultado = ""
     ordem_expediente.votacao_aberta = False
     ordem_expediente.save()
+    broadcast_dados_painel(request, ordem_expediente.sessao_plenaria_id)
     return HttpResponseRedirect(succ_url)
 
 
