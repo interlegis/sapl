@@ -30,7 +30,11 @@ from sapl.sessao.models import (ExpedienteMateria, OradorExpediente,
                                 SessaoPlenariaPresenca, SessaoPresencasView,
                                 VotoParlamentar, RegistroLeitura)
 from sapl.utils import get_client_ip, sort_lista_chave
-from sapl.votacao.models import Canal
+from sapl.painel.voto import registrar_voto, voto_na_rodada
+from sapl.painel.voto import VALID_VOTE_VALUES, VOTOS_REAIS  # noqa: F401
+from sapl.sessao.rodada import registrar_evento, rodada_vigente
+from sapl.votacao.models import Canal, TipoEvento
+from sapl.votacao.servicos import Codigo, ErroVotacao
 from image_cropping.utils import get_backend
 
 from .models import Cronometro
@@ -124,6 +128,13 @@ def votacao(context, context_vars):
             expediente=context_vars['expediente'], parlamentar=parlamentar).first()
     else:
         voto = None
+
+    materia_aberta = context_vars['ordem_dia'] or context_vars['expediente']
+    rodada = rodada_vigente(materia_aberta) if materia_aberta else None
+    if rodada:
+        context['rodada_id'] = str(rodada.uuid)
+        context['rodada_numero'] = rodada.numero
+        context['recibo'] = voto_na_rodada(rodada, parlamentar)
 
     if voto:
         context.update({
@@ -253,81 +264,44 @@ def votante_status(request):
         # votação começar não tem sessão para conectar o WebSocket e
         # descobre por aqui quando uma votação abre.
         'sessao_id': context.get('sessao_id'),
+        # A rodada que o voto precisa informar, e o recibo do último voto
+        # gravado nela (confirmação depois de uma resposta perdida).
+        'rodada_id': context.get('rodada_id'),
+        'rodada_numero': context.get('rodada_numero'),
+        'recibo': context.get('recibo'),
     })
 
 
-def _trava_materia_para_voto(materia, parlamentar):
+def _save_voto_individual(request, context_vars, voto_valor=None, ip=None,
+                          rodada_id=None, request_id=None, seq=None,
+                          canal=Canal.TABLET_WEB):
     """
-    Trava a linha da matéria (select_for_update) e confere, sob o lock, que
-    ela ainda aceita voto deste parlamentar: presente, votação aberta, não
-    bloqueada pela Mesa, nominal e ainda sem RegistroVotacao. Deve ser
-    chamada dentro de transaction.atomic(). Devolve o filtro da matéria
-    para VotoParlamentar ({'ordem': ...} ou {'expediente': ...}).
-    """
-    if isinstance(materia, OrdemDia):
-        materia = OrdemDia.objects.select_for_update().get(pk=materia.pk)
-        fase_sessao = {'ordem': materia}
-        presenca_model = PresencaOrdemDia
-    else:
-        materia = ExpedienteMateria.objects.select_for_update().get(pk=materia.pk)
-        fase_sessao = {'expediente': materia}
-        presenca_model = SessaoPlenariaPresenca
-
-    esta_presente = presenca_model.objects.filter(
-        sessao_plenaria_id=materia.sessao_plenaria_id,
-        parlamentar=parlamentar).exists()
-    if not esta_presente:
-        raise VoteError(
-            "O parlamentar não está presente na sessão.", status=409)
-    if (not materia.votacao_aberta or materia.registro_aberto or
-            materia.tipo_votacao != VOTACAO_NOMINAL or
-            RegistroVotacao.objects.filter(**fase_sessao).exists()):
-        raise VoteError(
-            "A votação não está mais disponível para novos votos.", status=409)
-    return fase_sessao
-
-
-def _save_voto_individual(request, context_vars, voto_valor=None, ip=None):
-    """
-    Salva o voto do Votante autenticado — compartilhado por votante_view
-    (tela legada), votante_view_v2 (Vue, form HTTP) e
-    PainelConsumer.receive_json (type: "vote_self", WS — ver
-    _handle_vote_self). `voto_valor`/`ip` deixam o caminho WS passar o
-    voto/IP explicitamente em vez de ler de request.POST/request.META,
-    que uma conexão WebSocket não tem; o caminho HTTP não passa nada e
-    mantém o comportamento de sempre.
-
-    O voto do próprio parlamentar sempre prevalece sobre um valor lançado
-    pela Mesa. Levanta VoteError quando a votação não aceita mais votos.
+    Voto do Votante autenticado, pela página do tablet (form) ou pela API
+    (sapl.api.voto_individual). Grava por registrar_voto(): a rodada
+    informada precisa ser a aberta, e o voto do próprio parlamentar sempre
+    prevalece sobre um valor lançado pela Mesa. Devolve o recibo; levanta
+    VoteError (com codigo) na recusa.
     """
     logger = logging.getLogger(__name__)
-    username = request.user.username
+    parlamentar = context_vars['votante'].parlamentar
+    dados = request.POST
+    resultado = registrar_voto(
+        rodada_id=rodada_id if rodada_id is not None else dados.get('rodada_id'),
+        parlamentar=parlamentar,
+        voto=voto_valor if voto_valor is not None else dados.get('voto'),
+        user=request.user,
+        ip=ip if ip is not None else get_client_ip(request),
+        canal=canal, pelo_parlamentar=True,
+        request_id=request_id if request_id is not None
+        else dados.get('request_id'),
+        seq=seq if seq is not None else dados.get('seq'))
 
-    materia = context_vars.get('ordem_dia') or context_vars.get('expediente')
-    parlamentar = context_vars.get('parlamentar')
-    if not materia or not parlamentar:
-        raise VoteError("A votação não está mais disponível para novos votos.", status=409)
+    logger.info("user=%s. VotoParlamentar para parlamentar=%s salvo (rodada=%s).",
+                request.user.username, parlamentar, resultado['rodada_id'])
+    if not resultado['reenvio'] and context_vars.get('sessao'):
+        broadcast_dados_painel(request, context_vars['sessao'].id)
+    return resultado
 
-    voto_valor = voto_valor if voto_valor is not None else request.POST.get('voto')
-    if voto_valor not in VOTOS_REAIS:
-        raise VoteError('Voto inválido.')
-
-    with transaction.atomic():
-        fase_sessao = _trava_materia_para_voto(materia, parlamentar)
-        voto, _created = VotoParlamentar.objects.select_for_update().get_or_create(
-            parlamentar=parlamentar, **fase_sessao)
-        voto.voto = voto_valor
-        voto.ip = ip if ip is not None else get_client_ip(request)
-        voto.user = request.user
-        # Único caminho onde é o próprio parlamentar votando — vote_controller/
-        # _cast_vote (operador) sempre grava False.
-        voto.votado_pelo_parlamentar = True
-        voto.save()
-
-    logger.info("user=" + username + ". VotoParlamentar para parlamentar={} salvo com sucesso."
-                .format(parlamentar))
-    broadcast_dados_painel(request, context_vars['sessao'].id)
-    return voto_valor
 
 @never_cache
 @login_required
@@ -718,6 +692,14 @@ def get_votos(response, materia, mostrar_voto):
     return response
 
 
+def _item_aberto(item, etapa):
+    """O item em votação e a rodada dele, que a Mesa e o tablet devolvem."""
+    rodada = rodada_vigente(item)
+    return {'id': item.pk, 'etapa': etapa,
+            'rodada_id': str(rodada.uuid) if rodada else None,
+            'rodada_numero': rodada.numero if rodada else None}
+
+
 def build_dados_painel(request, pk, force_mostrar_voto=False):
     """
     Monta o dict completo consumido pelos broadcasts via WebSocket
@@ -782,14 +764,14 @@ def build_dados_painel(request, pk, force_mostrar_voto=False):
     # nominal.html já fazia lendo o context direto.
     if ordem_dia:
         response['registro_aberto'] = ordem_dia.registro_aberto
-        response['item_aberto'] = {'id': ordem_dia.pk, 'etapa': 'ordemdia'}
+        response['item_aberto'] = _item_aberto(ordem_dia, 'ordemdia')
         response['msg_painel'] = str(_('Votação aberta!'))
         return get_votos(
             get_presentes(pk, response, ordem_dia),
             ordem_dia, efetivo_mostrar_voto)
     elif expediente:
         response['registro_aberto'] = expediente.registro_aberto
-        response['item_aberto'] = {'id': expediente.pk, 'etapa': 'expediente'}
+        response['item_aberto'] = _item_aberto(expediente, 'expediente')
         response['msg_painel'] = str(_('Votação aberta!'))
         return get_votos(
             get_presentes(pk, response, expediente),
@@ -936,25 +918,11 @@ def painel_view(request, sessao_id):
     return render(request, "painel/painel_v2.html", context)
 
 
-VALID_VOTE_VALUES = ["Sim", "Não", "Abstenção", "Não Votou"]
-# Valores que contam como voto; "Não Votou" só é gravado no encerramento.
-VOTOS_REAIS = ("Sim", "Não", "Abstenção")
+# VoteError é o ErroVotacao comum (mensagem, status HTTP e código estável).
+VoteError = ErroVotacao
 
 
-class VoteError(Exception):
-    """
-    Erro de validação ao registrar um voto via _cast_vote() — mensagem já
-    pronta pra virar resposta pro chamador (HTTP ou WebSocket), com o
-    status HTTP equivalente em `status` (ignorado pelo caminho WS).
-    """
-
-    def __init__(self, message, status=400):
-        super().__init__(message)
-        self.message = message
-        self.status = status
-
-
-def _materia_aberta_da_tela(controller_id, item_id, item_etapa):
+def _materia_aberta_da_tela(controller_id, item_id, item_etapa, rodada_id):
     """
     A matéria aberta na sessão, conferida contra o item que a tela da Mesa
     mostra (item_aberto do snapshot). Sem isso, votar, encerrar ou
@@ -970,76 +938,54 @@ def _materia_aberta_da_tela(controller_id, item_id, item_etapa):
     etapa = 'ordemdia' if ordem_dia else 'expediente'
     if str(item_id) != str(materia_aberta.pk) or item_etapa != etapa:
         raise VoteError('A matéria aberta mudou. Recarregue a tela antes de '
-                        'continuar.', status=409)
+                        'continuar.', status=409,
+                        codigo=Codigo.RODADA_ENCERRADA)
+    # O item sozinho não distingue rodadas: anulada e reaberta, a matéria é
+    # a mesma, e a tela aberta antes não pode agir sobre a rodada nova.
+    rodada = rodada_vigente(materia_aberta)
+    if not rodada_id:
+        raise VoteError('Atualize a tela antes de continuar.', status=400,
+                        codigo=Codigo.PEDIDO_INVALIDO)
+    if rodada is None or str(rodada.uuid) != str(rodada_id):
+        raise VoteError('A votação desta matéria foi reaberta. Recarregue a '
+                        'tela antes de continuar.', status=409,
+                        codigo=Codigo.RODADA_ENCERRADA)
     return materia_aberta
 
 
 def _cast_vote(user, controller_id, parlamentar_id, voto, ip=None,
-               item_id=None, item_etapa=None):
+               item_id=None, item_etapa=None, rodada_id=None,
+               request_id=None, canal=Canal.MESA_HTTP):
     """
-    Valida e grava um voto nominal (OrdemDia ou ExpedienteMateria aberta).
-    Compartilhado por vote_controller (POST HTTP, mantido por
-    compatibilidade) e PainelConsumer.receive_json (type: "vote", o
-    caminho que o app votacao usa agora) — mesma validação, mesma escrita;
-    só quem chama broadcast_dados_painel()/group_send depois é diferente
-    (request síncrono vs. group_send assíncrono direto do consumer).
+    Voto lançado pela Mesa (vote_controller por HTTP, PainelConsumer pelo
+    WebSocket). Confere o item e a rodada que a tela mostra e grava por
+    registrar_voto().
     """
-    logger = logging.getLogger(__name__)
     try:
         parlamentar_id = int(parlamentar_id)
     except (ValueError, TypeError):
-        raise VoteError('Parlamentar inválido.')
-    if voto not in VALID_VOTE_VALUES:
-        raise VoteError('Voto inválido.')
+        raise VoteError('Parlamentar inválido.', codigo=Codigo.PEDIDO_INVALIDO)
     if not SessaoPlenaria.objects.filter(id=controller_id).exists():
         raise VoteError('Sessão plenária não encontrada.', status=404)
     if item_id is None:
-        ordem_dia = get_materia_aberta(controller_id)
-        materia_aberta = ordem_dia or get_materia_expediente_aberta(controller_id)
-        if not materia_aberta:
-            raise VoteError('Não há matéria aberta para votação nesta sessão.')
-    else:
-        materia_aberta = _materia_aberta_da_tela(
-            controller_id, item_id, item_etapa)
-    if materia_aberta.tipo_votacao != VOTACAO_NOMINAL:
-        raise VoteError('A matéria aberta não é de votação nominal.')
+        raise VoteError('Recarregue a tela antes de registrar o voto.',
+                        codigo=Codigo.PEDIDO_INVALIDO)
+    _materia_aberta_da_tela(controller_id, item_id, item_etapa, rodada_id)
     try:
         parlamentar = Parlamentar.objects.get(id=parlamentar_id)
     except Parlamentar.DoesNotExist:
         raise VoteError('Parlamentar não encontrado.', status=404)
 
-    with transaction.atomic():
-        fase_sessao = _trava_materia_para_voto(materia_aberta, parlamentar)
-        voto_obj = VotoParlamentar.objects.select_for_update().filter(
-            parlamentar=parlamentar, **fase_sessao).first()
-
-        # O voto registrado pelo próprio parlamentar (tablet) prevalece: a
-        # Mesa só lança ou corrige votos que ela mesma registrou.
-        if voto_obj and voto_obj.votado_pelo_parlamentar:
-            raise VoteError(
-                f"O voto de {parlamentar.nome_parlamentar} já foi registrado "
-                f"pelo próprio parlamentar e não pode ser alterado pela Mesa.",
-                status=409)
-
-        created = voto_obj is None
-        if voto == 'Não Votou':
-            # Desfaz o lançamento da Mesa; a linha 'Não Votou' só é
-            # gravada no encerramento, para os presentes sem voto.
-            if voto_obj:
-                voto_obj.delete()
-        else:
-            if created:
-                voto_obj = VotoParlamentar(parlamentar=parlamentar, **fase_sessao)
-            voto_obj.voto = voto
-            voto_obj.user = user
-            voto_obj.ip = ip
-            voto_obj.votado_pelo_parlamentar = False
-            voto_obj.save()
-
-    logger.info(
-        f"Vote {'created' if created else 'updated'}: "
-        f"parlamentar={parlamentar_id}, voto={voto}, sessao={controller_id}")
-    return {"parlamentar_id": parlamentar_id, "voto": voto, "created": created}
+    resultado = registrar_voto(
+        rodada_id=rodada_id, parlamentar=parlamentar, voto=voto, user=user,
+        ip=ip, canal=canal, pelo_parlamentar=False, request_id=request_id,
+        sessao_id=controller_id)
+    logging.getLogger(__name__).info(
+        "Voto da Mesa (%s): parlamentar=%s, voto=%s, sessao=%s",
+        resultado['tipo'], parlamentar_id, voto, controller_id)
+    return {"parlamentar_id": parlamentar_id, "voto": voto,
+            "created": resultado['tipo'] == TipoEvento.VOTO_ACEITO,
+            "recibo": resultado}
 
 
 @user_passes_test(check_permission_mesa)
@@ -1071,7 +1017,8 @@ def vote_controller(request, controller_id):
         result = _cast_vote(
             request.user, controller_id, body.get("parlamentar_id"),
             body.get("voto"), ip=get_client_ip(request),
-            item_id=body.get("item_id"), item_etapa=body.get("item_etapa"))
+            item_id=body.get("item_id"), item_etapa=body.get("item_etapa"),
+            rodada_id=body.get("rodada_id"), request_id=body.get("request_id"))
     except VoteError as e:
         return JsonResponse({"type": "error", "message": e.message}, status=e.status)
 
@@ -1103,6 +1050,11 @@ def _toggle_registro(user, controller_id, aberto):
     # resultado/votacao_aberta lidos antes de um encerramento concorrente.
     type(materia_aberta).objects.filter(pk=materia_aberta.pk).update(
         registro_aberto=aberto)
+    rodada = rodada_vigente(materia_aberta, user=user)
+    if rodada:
+        registrar_evento(
+            rodada, TipoEvento.REGISTRO_BLOQUEADO if aberto
+            else TipoEvento.REGISTRO_REABERTO, user=user, canal=Canal.MESA_WS)
     logging.getLogger(__name__).info(
         f"registro_aberto={aberto} para materia id={materia_aberta.pk} "
         f"(sessao={controller_id}, user={user.username})")
@@ -1161,7 +1113,8 @@ def cancel_voting(request, controller_id):
 
     try:
         materia_aberta = _materia_aberta_da_tela(
-            controller_id, body.get('item_id'), body.get('item_etapa'))
+            controller_id, body.get('item_id'), body.get('item_etapa'),
+            body.get('rodada_id'))
     except VoteError as e:
         return JsonResponse({"type": "error", "message": e.message}, status=e.status)
 
@@ -1238,7 +1191,8 @@ def close_voting(request, controller_id):
 
     try:
         materia_aberta = _materia_aberta_da_tela(
-            controller_id, body.get('item_id'), body.get('item_etapa'))
+            controller_id, body.get('item_id'), body.get('item_etapa'),
+            body.get('rodada_id'))
     except VoteError as e:
         return JsonResponse({"type": "error", "message": e.message}, status=e.status)
     ordem_dia = materia_aberta if isinstance(materia_aberta, OrdemDia) else None

@@ -43,6 +43,12 @@ def locmem_cache(settings):
     }
 
 
+def _rodada_id():
+    """uuid da rodada aberta (o tablet e a Mesa mandam com o voto)."""
+    from sapl.sessao.models import RodadaVotacao
+    return str(RodadaVotacao.objects.get(situacao='aberta').uuid)
+
+
 @sync_to_async
 def _setup_ordem_aberta():
     baker.make(ConfiguracoesAplicacao, mostrar_voto=True, mostrar_brasao_painel=False)
@@ -102,8 +108,10 @@ async def test_voto_do_tablet_dispara_broadcast_com_voto_atualizado():
 
         communicator = await _painel_communicator(sessao.pk, admin_user)
 
+        rodada_id = await sync_to_async(_rodada_id)()
         await sync_to_async(votante_client.post)(
-            reverse('sapl.painel:voto_individual'), {'voto': 'Sim'})
+            reverse('sapl.painel:voto_individual'),
+            {'voto': 'Sim', 'rodada_id': rodada_id})
 
         mensagem = await communicator.receive_json_from()
         assert mensagem['type'] == 'data'
@@ -135,17 +143,18 @@ async def test_encerrar_votacao_dispara_broadcast():
 
         communicator = await _painel_communicator(sessao.pk, admin_user)
 
+        item = {'item_id': ordem.pk, 'item_etapa': 'ordemdia',
+                'rodada_id': await sync_to_async(_rodada_id)()}
         await sync_to_async(admin_client.post)(
             reverse('sapl.painel:vote_controller', kwargs={'controller_id': sessao.pk}),
-            {'parlamentar_id': parlamentar.pk, 'voto': 'Sim'})
+            {'parlamentar_id': parlamentar.pk, 'voto': 'Sim', **item})
         # Descarta o refresh disparado pelo voto — este teste verifica o
         # broadcast do close_voting especificamente.
         await communicator.receive_json_from()
 
         await sync_to_async(admin_client.post)(
             reverse('sapl.painel:close_voting', kwargs={'controller_id': sessao.pk}),
-            {'resultado_id': tipo_resultado.pk, 'observacoes': '',
-             'item_id': ordem.pk, 'item_etapa': 'ordemdia'})
+            {'resultado_id': tipo_resultado.pk, 'observacoes': '', **item})
 
         mensagem = await communicator.receive_json_from()
         assert mensagem['type'] == 'data'

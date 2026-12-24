@@ -467,7 +467,9 @@ def test_api_nao_permite_abrir_votacao_via_patch(admin_client):
 
 def _item(sessao):
     ordem = OrdemDia.objects.get(sessao_plenaria=sessao, votacao_aberta=True)
-    return {'item_id': ordem.pk, 'item_etapa': 'ordemdia'}
+    from sapl.sessao.rodada import rodada_aberta
+    return {'item_id': ordem.pk, 'item_etapa': 'ordemdia',
+            'rodada_id': str(rodada_aberta(ordem).uuid)}
 
 
 def _close_voting(client, sessao, tipo_resultado, item=None):
@@ -560,7 +562,8 @@ def test_operador_nao_sobrescreve_voto_do_parlamentar():
     operador = baker.make(get_user_model())
 
     with pytest.raises(VoteError):
-        _cast_vote(operador, sessao.pk, parlamentar.pk, 'Não', ip='127.0.0.1')
+        _cast_vote(operador, sessao.pk, parlamentar.pk, 'Não', ip='127.0.0.1',
+               **_item(sessao))
 
     voto = VotoParlamentar.objects.get(ordem=ordem, parlamentar=parlamentar)
     assert voto.voto == 'Sim'
@@ -573,8 +576,10 @@ def test_operador_pode_corrigir_voto_que_ele_mesmo_registrou():
     parlamentar = _presente(sessao)
     operador = baker.make(get_user_model())
 
-    _cast_vote(operador, sessao.pk, parlamentar.pk, 'Sim', ip='127.0.0.1')
-    _cast_vote(operador, sessao.pk, parlamentar.pk, 'Não', ip='127.0.0.1')
+    _cast_vote(operador, sessao.pk, parlamentar.pk, 'Sim', ip='127.0.0.1',
+               **_item(sessao))
+    _cast_vote(operador, sessao.pk, parlamentar.pk, 'Não', ip='127.0.0.1',
+               **_item(sessao))
 
     voto = VotoParlamentar.objects.get(ordem=ordem, parlamentar=parlamentar)
     assert voto.voto == 'Não'
@@ -594,7 +599,8 @@ def test_operador_nao_registra_voto_invalido(cenario):
     operador = baker.make(get_user_model())
 
     with pytest.raises(VoteError):
-        _cast_vote(operador, sessao.pk, parlamentar.pk, 'Sim', ip='127.0.0.1')
+        _cast_vote(operador, sessao.pk, parlamentar.pk, 'Sim', ip='127.0.0.1',
+               **_item(sessao))
 
     assert not VotoParlamentar.objects.filter(ordem=ordem, parlamentar=parlamentar).exists()
 
@@ -609,11 +615,14 @@ def test_operador_nao_votou_desfaz_o_proprio_lancamento_sem_gravar_linha():
     parlamentar = _presente(sessao)
     operador = baker.make(get_user_model())
 
-    _cast_vote(operador, sessao.pk, parlamentar.pk, 'Não Votou', ip='127.0.0.1')
+    _cast_vote(operador, sessao.pk, parlamentar.pk, 'Não Votou', ip='127.0.0.1',
+               **_item(sessao))
     assert not VotoParlamentar.objects.filter(ordem=ordem, parlamentar=parlamentar).exists()
 
-    _cast_vote(operador, sessao.pk, parlamentar.pk, 'Sim', ip='127.0.0.1')
-    _cast_vote(operador, sessao.pk, parlamentar.pk, 'Não Votou', ip='127.0.0.1')
+    _cast_vote(operador, sessao.pk, parlamentar.pk, 'Sim', ip='127.0.0.1',
+               **_item(sessao))
+    _cast_vote(operador, sessao.pk, parlamentar.pk, 'Não Votou', ip='127.0.0.1',
+               **_item(sessao))
     assert not VotoParlamentar.objects.filter(ordem=ordem, parlamentar=parlamentar).exists()
 
 
@@ -626,7 +635,8 @@ def test_operador_nao_desfaz_voto_do_parlamentar():
     operador = baker.make(get_user_model())
 
     with pytest.raises(VoteError):
-        _cast_vote(operador, sessao.pk, parlamentar.pk, 'Não Votou', ip='127.0.0.1')
+        _cast_vote(operador, sessao.pk, parlamentar.pk, 'Não Votou', ip='127.0.0.1',
+               **_item(sessao))
 
     assert VotoParlamentar.objects.get(ordem=ordem, parlamentar=parlamentar).voto == 'Sim'
 

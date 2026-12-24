@@ -4,6 +4,7 @@ from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 
 from sapl.painel.apps import AppConfig as PainelAppConfig
+from sapl.votacao.models import Canal
 from sapl.sessao.models import SessaoPlenaria
 from sapl.utils import get_client_ip_from_scope
 
@@ -210,7 +211,10 @@ class PainelConsumer(AsyncJsonWebsocketConsumer):
                 content.get('parlamentar_id'), content.get('voto'),
                 ip=get_client_ip_from_scope(self.scope),
                 item_id=content.get('item_id'),
-                item_etapa=content.get('item_etapa'))
+                item_etapa=content.get('item_etapa'),
+                rodada_id=content.get('rodada_id'),
+                request_id=content.get('request_id'),
+                canal=Canal.MESA_WS)
         except VoteError as e:
             raise _AcaoRecusada(e.message) from None
 

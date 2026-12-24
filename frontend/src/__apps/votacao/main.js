@@ -159,12 +159,18 @@ const v = new Vue({ // eslint-disable-line
         this.itemDaTela = item
       } else if (item.id !== this.itemDaTela.id || item.etapa !== this.itemDaTela.etapa) {
         this.error_message = 'Outra matéria foi aberta para votação. Recarregue a tela.'
+      } else if (item.rodada_id !== this.itemDaTela.rodada_id) {
+        this.error_message = 'A votação desta matéria foi reaberta. Recarregue a tela.'
       }
     },
 
     itemDoPedido () {
       return this.itemDaTela
-        ? { item_id: this.itemDaTela.id, item_etapa: this.itemDaTela.etapa }
+        ? {
+            item_id: this.itemDaTela.id,
+            item_etapa: this.itemDaTela.etapa,
+            rodada_id: this.itemDaTela.rodada_id
+          }
         : {}
     },
 

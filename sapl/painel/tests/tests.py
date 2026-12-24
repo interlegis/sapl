@@ -21,6 +21,12 @@ from sapl.sessao.models import (ExpedienteMateria, OrdemDia, RegistroVotacao,
 NOMINAL = 2
 
 
+def _rodada_id():
+    """uuid da rodada aberta (o tablet e a Mesa mandam com o voto)."""
+    from sapl.sessao.models import RodadaVotacao
+    return str(RodadaVotacao.objects.get(situacao='aberta').uuid)
+
+
 def _sessao_plenaria(data_inicio=None):
     legislatura = baker.make(Legislatura)
     sessao_legislativa = baker.make(SessaoLegislativa)
@@ -156,7 +162,7 @@ def test_voto_do_vereador_prevalece_sobre_lote_do_operador(admin_client):
     # 2) O vereador vota pelo tablet — seu voto real prevalece sobre o
     #    valor provisório.
     response = votante_client.post(
-        reverse('sapl.painel:voto_individual'), {'voto': 'Sim'})
+        reverse('sapl.painel:voto_individual'), {'voto': 'Sim', 'rodada_id': _rodada_id()})
     assert response.status_code == 302
 
     voto = VotoParlamentar.objects.get(ordem=ordem, parlamentar=vereador)
@@ -190,7 +196,7 @@ def test_propria_tela_nao_mostra_voto_de_outra_materia(admin_client):
     # Ainda não votou na matéria atual — não pode herdar o 'Sim' da antiga.
     assert votante_client.get(status_url).json()['voto_parlamentar'] is None
 
-    votante_client.post(reverse('sapl.painel:voto_individual'), {'voto': 'Não'})
+    votante_client.post(reverse('sapl.painel:voto_individual'), {'voto': 'Não', 'rodada_id': _rodada_id()})
 
     assert votante_client.get(status_url).json()['voto_parlamentar'] == 'Não'
     assert VotoParlamentar.objects.get(
@@ -280,7 +286,7 @@ def test_votante_status_reflete_estado_e_nao_exige_permissao_do_painel():
     assert data['status_message'] == 'Aguardando seu voto.'
     assert data['voto_parlamentar'] is None
 
-    votante_client.post(reverse('sapl.painel:voto_individual'), {'voto': 'Não'})
+    votante_client.post(reverse('sapl.painel:voto_individual'), {'voto': 'Não', 'rodada_id': _rodada_id()})
 
     resposta2 = votante_client.get(status_url)
     data2 = resposta2.json()
@@ -320,13 +326,13 @@ def test_tablet_rejeita_voto_sem_erro_500(voto, registro_aberto):
     vereador, votante_client = _votante_com_client(sessao)
 
     response = votante_client.post(
-        reverse('sapl.painel:voto_individual'), {'voto': voto}, follow=True)
+        reverse('sapl.painel:voto_individual'), {'voto': voto, 'rodada_id': _rodada_id()}, follow=True)
 
     assert response.redirect_chain[-1][1] == 302
     assert not VotoParlamentar.objects.filter(
         ordem=ordem, parlamentar=vereador).exists()
     esperado = ('Voto inválido.' if voto == 'Não Votou' else
-                'A votação não está mais disponível para novos votos.')
+                'A Mesa encerrou o recebimento de novos votos')
     assert esperado in response.content.decode()
 
 
@@ -346,7 +352,8 @@ def test_tablet_revalida_presenca_no_momento_do_voto():
     PresencaOrdemDia.objects.filter(sessao_plenaria=sessao, parlamentar=vereador).delete()
 
     with pytest.raises(VoteError):
-        _save_voto_individual(request, context_vars, voto_valor='Sim', ip='127.0.0.1')
+        _save_voto_individual(request, context_vars, voto_valor='Sim',
+                              ip='127.0.0.1', rodada_id=_rodada_id())
 
     assert not VotoParlamentar.objects.filter(ordem=ordem, parlamentar=vereador).exists()
 

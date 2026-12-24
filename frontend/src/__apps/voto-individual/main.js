@@ -72,6 +72,7 @@ new Vue({
           comp.errorMessage = data.error_message || ''
           comp.statusMessage = data.status_message || ''
           comp.votoParlamentar = data.voto_parlamentar || ''
+          comp.rodadaId = data.rodada_id || ''
           this.trocarSessao(data.sessao_id ? String(data.sessao_id) : null)
         })
         .catch(() => { /* tenta de novo no próximo broadcast do WS */ })

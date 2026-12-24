@@ -168,7 +168,14 @@ export function normalizePainelData (raw) {
 
     registro_aberto: d.registro_aberto != null ? !!d.registro_aberto : DEFAULT_STATE.registro_aberto,
     item_aberto: d.item_aberto && d.item_aberto.id != null
-      ? { id: d.item_aberto.id, etapa: d.item_aberto.etapa }
+      ? {
+          id: d.item_aberto.id,
+          etapa: d.item_aberto.etapa,
+          // Cada abertura da votação do item é uma rodada: reaberta a
+          // mesma matéria, o rodada_id muda e a tela antiga é recusada.
+          rodada_id: d.item_aberto.rodada_id || null,
+          rodada_numero: d.item_aberto.rodada_numero || null
+        }
       : null,
 
     parlamentares,

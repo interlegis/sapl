@@ -17,6 +17,9 @@
 
             <form method="POST" :action="voteActionUrl">
                 <input type="hidden" name="csrfmiddlewaretoken" :value="csrfToken">
+                <!-- A rodada que esta tela mostra: reaberta a votação, o
+                     servidor recusa o voto da rodada anterior. -->
+                <input type="hidden" name="rodada_id" :value="rodadaId">
                 <div class="d-flex justify-content-center gap-3 flex-wrap">
                     <button type="submit" name="voto" value="Sim" class="btn btn-lg btn-success btn-voto">Sim</button>
                     <button type="submit" name="voto" value="Não" class="btn btn-lg btn-danger btn-voto">Não</button>
@@ -49,6 +52,7 @@ export default {
       errorMessage: '',
       statusMessage: '',
       votoParlamentar: '',
+      rodadaId: '',
       csrfToken: ''
     }
   },
