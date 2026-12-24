@@ -946,6 +946,13 @@ class LoginForm(AuthenticationForm):
             attrs={
                 'class': 'form-control', 'name': 'password'}))
 
+    def get_invalid_login_error(self):
+        if getattr(self.request, 'login_bloqueado', False):
+            return forms.ValidationError(
+                'Muitas tentativas de login. Aguarde alguns minutos.',
+                code='bloqueado')
+        return super().get_invalid_login_error()
+
 
 class ConfiguracoesAppForm(ModelForm):
     logger = logging.getLogger(__name__)

@@ -53,13 +53,15 @@ from sapl.protocoloadm.models import (Anexado, Protocolo)
 from sapl.relatorios.views import (relatorio_estatisticas_acesso_normas)
 from sapl.sessao.models import (
     Bancada, SessaoPlenaria, restringe_sessoes_visiveis)
-from sapl.settings import EMAIL_SEND_USER, RATE_LIMITER_RATE
+from sapl.api.authentication import token_expirado, validade_do_token
+from sapl.settings import EMAIL_SEND_USER, LOGIN_RATE, RATE_LIMITER_RATE
 from sapl.utils import (gerar_hash_arquivo, intervalos_tem_intersecao, mail_service_configured,
                         SEPARADOR_HASH_PROPOSICAO, show_results_filter_set, google_recaptcha_configured,
                         get_client_ip, sapn_is_enabled, is_weak_password, ratelimit_ip,
                         filter_url_sem_pagina, get_base_url,
                         EnderecoPublicoObrigatorioMixin)
 from .forms import (AlterarSenhaForm, CasaLegislativaForm, ConfiguracoesAppForm, EstatisticasAcessoNormasForm)
+from .limite_login import limpa_falhas
 from .models import AppConfig, CasaLegislativa
 
 
@@ -75,7 +77,7 @@ class IndexView(TemplateView):
 
 
 @method_decorator(ratelimit(key=ratelimit_ip,
-                            rate=RATE_LIMITER_RATE,
+                            rate=LOGIN_RATE,
                             method=ratelimit.UNSAFE,
                             block=True),
                   name='dispatch')
@@ -172,6 +174,11 @@ class RecuperarSenhaConfirmaView(PasswordResetConfirmView):
     success_url = reverse_lazy('sapl.base:recuperar_senha_completo')
     template_name = 'base/nova_senha_form.html'
     form_class = NovaSenhaForm
+
+    def form_valid(self, form):
+        limpa_falhas(self.request, self.user.get_username(),
+                     tipos=('usuario-ip', 'usuario'))
+        return super().form_valid(form)
 
 
 class RecuperarSenhaCompletoView(PasswordResetCompleteView):
@@ -1116,7 +1123,15 @@ class UserCrud(Crud):
             )
 
         def hook_auth_token(self, obj):
-            return 'Token', str(obj.auth_token) if hasattr(obj, 'auth_token') else '&nbsp;'
+            if not hasattr(obj, 'auth_token'):
+                return 'Token', '&nbsp;'
+            validade = validade_do_token(obj.auth_token)
+            if not validade:
+                return 'Token', str(obj.auth_token)
+            return 'Token', format_html(
+                '{}<br><small>{} {}</small>', obj.auth_token,
+                'Expirou em' if token_expirado(obj.auth_token) else 'Vale até',
+                timezone.localtime(validade).strftime('%d/%m/%Y %H:%M'))
 
         def hook_username(self, obj):
             return 'username', escape(obj.username)

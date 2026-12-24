@@ -1,7 +1,7 @@
 import pytest
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
-from django.core.cache import cache
+from django.core.cache import cache, caches
 from rest_framework.test import APIClient
 
 
@@ -39,9 +39,14 @@ def cache_isolado(settings):
         'default': {
             'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
             'LOCATION': 'sapl-api-tests',
-        }
+        },
+        'ratelimit': {
+            'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+            'LOCATION': 'sapl-api-tests-ratelimit',
+        },
     }
     cache.clear()
+    caches['ratelimit'].clear()
     yield
     cache.clear()
 

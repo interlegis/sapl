@@ -10,9 +10,10 @@ from django.http import (Http404, HttpResponse, HttpResponseNotModified,
 from django.utils.cache import (get_conditional_response, patch_cache_control,
                                 patch_vary_headers)
 from django.utils.http import http_date, parse_etags
+from rest_framework.authtoken.models import Token
 from rest_framework.authtoken.views import ObtainAuthToken
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.exceptions import APIException
+from rest_framework.exceptions import APIException, Throttled
 from rest_framework.permissions import IsAuthenticated, IsAdminUser
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
@@ -20,7 +21,9 @@ from rest_framework.views import APIView
 
 from drfautoapi.drfautoapi import ApiViewSetConstrutor
 
+from sapl.api.authentication import EnderecoPodeObterToken, token_expirado
 from sapl.api.signals import renova_token
+from sapl.base.limite_login import limpa_falhas
 from sapl.base.models import AuditLog
 
 logger = logging.getLogger(__name__)
@@ -33,6 +36,24 @@ class ObtemToken(ObtainAuthToken):
     """
     throttle_classes = (ScopedRateThrottle,)
     throttle_scope = 'auth_token'
+    permission_classes = (EnderecoPodeObterToken,)
+    # Quem renova pode mandar junto o token vencido, que seria recusado.
+    authentication_classes = ()
+
+    def post(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        if not serializer.is_valid() and \
+                getattr(request, 'login_bloqueado', False):
+            raise Throttled(detail='Muitas tentativas de login. Aguarde '
+                                   'alguns minutos.')
+        serializer.is_valid(raise_exception=True)
+        user = serializer.validated_data['user']
+        limpa_falhas(request, user.get_username())
+
+        token, _ = Token.objects.get_or_create(user=user)
+        if token_expirado(token):
+            token = renova_token(user.pk)
+        return Response({'token': token.key})
 
 
 @api_view(['POST'])

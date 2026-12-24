@@ -17,6 +17,23 @@ Troca de senha
 
 Quando a senha do usuário muda, por qualquer caminho, o token dele é trocado e o anterior deixa de valer. Atualize as integrações que o utilizam. O novo token aparece na tela do usuário.
 
+Obter o token pela API
+----------------------
+
+curl http://localhost:8000/api/auth/token -d '{"username": "...", "password": "..."}' -H 'Content-Type: application/json'
+
+Validade
+--------
+
+O token vale 30 dias (API_TOKEN_TTL_DAYS; vazio, não expira). Vencido, a API responde 401, e uma nova chamada a /api/auth/token devolve outro. Integrações devem pedir um novo token ao receber 401. Ao atualizar o SAPL, o prazo dos tokens que já existem começa a contar do zero.
+
+Limites
+-------
+
+- API_TOKEN_IPS: endereços ou redes que podem obter token, separados por vírgula. Vazio, qualquer um.
+- LOGIN_FALHAS_USUARIO_IP (10/15m), LOGIN_FALHAS_IP (30/15m) e LOGIN_FALHAS_USUARIO (100/h): falhas de login aceitas no período, somando /login/, /admin/login/ e /api/auth/token. Acima disso, a resposta é 429 até o período acabar. Vazio desativa.
+- LOGIN_RATE (35/m): requisições ao /login/ por endereço.
+
 Note: If you use TokenAuthentication in production you must ensure that your API is only available over https.
 
 References: https://www.django-rest-framework.org/api-guide/authentication/#tokenauthentication

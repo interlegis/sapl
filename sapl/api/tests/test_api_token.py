@@ -1,8 +1,14 @@
+from datetime import timedelta
+from importlib import import_module
+from ipaddress import ip_network
+
 import pytest
+from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.contrib.auth.tokens import default_token_generator
 from django.core.management import call_command
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
 from rest_framework.authtoken.models import Token
@@ -90,3 +96,73 @@ def test_nao_cria_token_para_quem_nao_tem(usuario):
     usuario.set_password(NOVA)
     usuario.save()
     assert not Token.objects.filter(user=usuario).exists()
+
+
+def _envelhece(usuario, dias):
+    Token.objects.filter(user=usuario).update(
+        created=timezone.now() - timedelta(days=dias))
+
+
+def _obtem(client, **extra):
+    return client.post('/api/auth/token', {
+        'username': 'operador', 'password': SENHA}, **extra)
+
+
+@pytest.mark.parametrize('dias, status', [(29, 200), (31, 401)])
+def test_token_vale_30_dias(client, usuario, dias, status):
+    _envelhece(usuario, dias)
+    response = client.get(
+        URL_API, HTTP_AUTHORIZATION=f'Token {_chave(usuario)}')
+    assert response.status_code == status
+
+
+def test_obter_token_substitui_so_o_vencido(client, usuario):
+    antiga = _chave(usuario)
+    assert _obtem(client).json() == {'token': antiga}
+
+    _envelhece(usuario, 31)
+    # mesmo mandando o vencido no cabeçalho
+    nova = _obtem(client, HTTP_AUTHORIZATION=f'Token {antiga}').json()['token']
+    assert nova != antiga
+    assert client.get(
+        URL_API, HTTP_AUTHORIZATION=f'Token {nova}').status_code == 200
+
+
+def test_sem_prazo_o_token_nao_expira(client, usuario, settings):
+    settings.API_TOKEN_TTL_DAYS = None
+    _envelhece(usuario, 4000)
+    assert client.get(
+        URL_API,
+        HTTP_AUTHORIZATION=f'Token {_chave(usuario)}').status_code == 200
+
+
+def test_migracao_reinicia_a_validade_dos_tokens_antigos(client, usuario):
+    _envelhece(usuario, 4000)
+    import_module('sapl.api.migrations.0002_reinicia_validade_dos_tokens'
+                  ).reinicia_validade(apps, None)
+    assert client.get(
+        URL_API,
+        HTTP_AUTHORIZATION=f'Token {_chave(usuario)}').status_code == 200
+
+
+def test_tela_do_usuario_mostra_a_validade(client, usuario):
+    client.force_login(usuario)
+    url = reverse('sapl.base:user_detail', kwargs={'pk': usuario.pk})
+    assert 'Vale até' in client.get(url).content.decode()
+    _envelhece(usuario, 31)
+    assert 'Expirou em' in client.get(url).content.decode()
+
+
+@pytest.mark.parametrize('ip, status', [
+    ('200.1.1.1', 200), ('200.2.0.77', 200), ('2001:db8::5', 200),
+    ('200.1.1.2', 403), ('200.1.1.1, 200.1.1.2', 403),
+    ('2001:db8::6', 403), ('lixo', 403)])
+def test_lista_de_enderecos_que_obtem_token(client, usuario, settings, ip,
+                                            status):
+    settings.API_TOKEN_IPS = [ip_network(r) for r in (
+        '200.1.1.1', '200.2.0.0/24', '2001:db8::5')]
+    assert _obtem(client, HTTP_X_FORWARDED_FOR=ip).status_code == status
+    # a lista não restringe o uso do token
+    assert client.get(
+        URL_API, HTTP_X_FORWARDED_FOR=ip,
+        HTTP_AUTHORIZATION=f'Token {_chave(usuario)}').status_code == 200
