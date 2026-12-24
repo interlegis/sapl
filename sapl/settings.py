@@ -370,7 +370,7 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024  # 10MB
 
 RATE_LIMITER_RATE = config('RATE_LIMITER_RATE', default='35/m')
 
-# Requisições ao /login/ por endereço, com ou sem sucesso.
+# Envios de /login/ e de /admin/login/ por endereço, com ou sem sucesso.
 LOGIN_RATE = config('LOGIN_RATE', default='35/m')
 
 

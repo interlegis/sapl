@@ -167,3 +167,16 @@ def test_contador_mantem_a_validade(client, monkeypatch):
     for _ in range(2):
         _login(client, 'errada')
     assert validades == {900, 3600}
+
+
+@pytest.mark.parametrize('url', ['/login/', '/admin/login/'])
+def test_limite_de_envios_por_endereco(client, settings, url):
+    settings.LOGIN_FALHAS_USUARIO_IP = settings.LOGIN_FALHAS_IP = None
+    settings.LOGIN_FALHAS_USUARIO = None
+
+    status = [_login(client, 'errada', url=url).status_code
+              for _ in range(36)]
+
+    assert status == [200] * 35 + [429]
+    assert client.get(url, HTTP_X_FORWARDED_FOR=IP).status_code == 200
+    assert _login(client, SENHA, ip=OUTRO_IP, url=url).status_code == 302

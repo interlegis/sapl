@@ -32,7 +32,7 @@ Limites
 
 - API_TOKEN_IPS: endereços ou redes que podem obter token, separados por vírgula. Vazio, qualquer um.
 - LOGIN_FALHAS_USUARIO_IP (10/15m), LOGIN_FALHAS_IP (30/15m) e LOGIN_FALHAS_USUARIO (100/h): falhas de login aceitas no período, somando /login/, /admin/login/ e /api/auth/token. Acima disso, a resposta é 429 até o período acabar. Vazio desativa.
-- LOGIN_RATE (35/m): requisições ao /login/ por endereço.
+- LOGIN_RATE (35/m): envios do formulário por endereço, contados à parte em /login/ e /admin/login/.
 
 Note: If you use TokenAuthentication in production you must ensure that your API is only available over https.
 
