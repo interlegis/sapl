@@ -2058,6 +2058,14 @@ class MateriaLegislativaPesquisaView(MultiFormatOutputMixin, FilterView):
         except AttributeError:
             return ''
 
+    def get(self, request, *args, **kwargs):
+        response = super().get(request, *args, **kwargs)
+        # O campo é oculto e preenchido pela própria tela: valor inválido vem
+        # de URL montada à mão, e o erro não apareceria no formulário.
+        if 'autoria__autor' in self.filterset.form.errors:
+            response.status_code = 400
+        return response
+
     def get_filterset_kwargs(self, filterset_class):
         super().get_filterset_kwargs(filterset_class)
 

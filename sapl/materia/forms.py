@@ -975,13 +975,19 @@ class AnexadaForm(ModelForm):
         fields = ['tipo', 'numero', 'ano', 'data_anexacao', 'data_desanexacao']
 
 
+class AutorIdFilter(django_filters.Filter):
+    field_class = forms.IntegerField
+
+
 class MateriaLegislativaFilterSet(django_filters.FilterSet):
 
     ano = django_filters.ChoiceFilter(required=False,
                                       label='Ano da Matéria',
                                       choices=choice_anos_com_materias)
 
-    autoria__autor = django_filters.CharFilter(widget=forms.HiddenInput())
+    # max_value: acima do inteiro do PostgreSQL a consulta falharia.
+    autoria__autor = AutorIdFilter(widget=forms.HiddenInput(),
+                                   min_value=1, max_value=2147483647)
 
     autoria__primeiro_autor = django_filters.BooleanFilter(
         required=False,
