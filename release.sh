@@ -36,6 +36,12 @@ NEXT_VERSION=$MAIN_REV'.'$NEXT_NUMBER
 
 FINAL_VERSION=
 
+# --yes (or RELEASE_ASSUME_YES=1) answers "yes" to every prompt, for non-interactive use (CI)
+ASSUME_YES=${RELEASE_ASSUME_YES:-}
+if [[ " $* " == *" --yes "* ]]; then
+    ASSUME_YES=1
+fi
+
 function change_files {
 
     # TODO: figure out better way of getting latest version
@@ -78,6 +84,9 @@ function set_rc_version {
 
 # Function to display Yes/No prompt with colored message
 prompt_yes_no() {
+    if [ -n "$ASSUME_YES" ]; then
+        return 0
+    fi
     while true; do
         echo -e "${green_color}$1 (y/n): ${reset_color}\c"
         read answer
@@ -113,8 +122,9 @@ function commit_and_push {
    if prompt_yes_no "${green_color}Do you want to publish SAPL $FINAL_VERSION release on Github?${reset_color}"; then
       echo -e "${green_color}Publishing $FINAL_VERSION on Github...${reset_color}"
       current_date=$(date +%Y-%m-%d)
-      git push origin 3.1.x
-      gh release create $FINAL_VERSION --repo interlegis/sapl --title "Release: $FINAL_VERSION" --notes "Release notes for $FINAL_VERSION in CHANGES.md file. Release date: $current_date"
+      git push origin 3.1.x || exit 1
+      git push origin $FINAL_VERSION || exit 1
+      gh release create $FINAL_VERSION --repo interlegis/sapl --title "Release: $FINAL_VERSION" --notes "Release notes for $FINAL_VERSION in CHANGES.md file. Release date: $current_date" || exit 1
       echo -e "${green_color}Done.${reset_color}"
    else
       echo -e "${red_color}Publishing aborted.${reset_color}"
