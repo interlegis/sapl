@@ -1,4 +1,5 @@
 import pytest
+from django.core.cache import caches
 from django_webtest import DjangoTestApp, WebTestMixin
 from rest_framework.throttling import AnonRateThrottle, ScopedRateThrottle
 
@@ -13,6 +14,35 @@ def sem_limite_de_requisicoes_da_api(monkeypatch):
     monkeypatch.setattr(AnonRateThrottle, 'THROTTLE_RATES', {'anon': None})
     monkeypatch.setattr(ScopedRateThrottle, 'THROTTLE_RATES',
                         {'auth_token': None})
+
+
+@pytest.fixture(autouse=True)
+def caches_em_memoria(settings):
+    """
+    O cache padrão é em arquivo e guarda páginas de anônimos e contadores do
+    limite de um teste (e de uma execução) para outro.
+    """
+    settings.CACHES = {
+        nome: {
+            'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+            'LOCATION': f'sapl-tests-{nome}',
+        } for nome in ('default', 'ratelimit')
+    }
+    for nome in settings.CACHES:
+        caches[nome].clear()
+
+
+@pytest.fixture(autouse=True)
+def sem_limite_de_requisicoes(settings):
+    """
+    O cliente de testes não manda cabeçalhos de navegador e usa sempre o
+    mesmo endereço: o RateLimitMiddleware responderia 429. Os testes do limite
+    redefinem esta fixture.
+    """
+    settings.RATELIMIT_ENABLE = False
+    settings.MIDDLEWARE = [
+        m for m in settings.MIDDLEWARE
+        if m != 'sapl.middleware.ratelimit.RateLimitMiddleware']
 
 
 class OurTestApp(DjangoTestApp):

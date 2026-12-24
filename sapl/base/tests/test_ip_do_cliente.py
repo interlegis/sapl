@@ -7,6 +7,11 @@ from sapl.settings import RATE_LIMITER_RATE
 
 
 @pytest.fixture
+def sem_limite_de_requisicoes():
+    """Aqui o limite fica ligado."""
+
+
+@pytest.fixture
 def num_proxies(settings):
     def define(valor):
         settings.REST_FRAMEWORK = dict(settings.REST_FRAMEWORK,
@@ -52,6 +57,10 @@ def test_x_forwarded_for_forjado_nao_renova_o_limite_do_login(client,
     caches['ratelimit'].clear()
     try:
         status = [client.post('/login/', {'username': 'x', 'password': 'y'},
+                              # sem estes, o middleware já recusa a primeira
+                              HTTP_USER_AGENT='Mozilla/5.0',
+                              HTTP_ACCEPT='text/html',
+                              HTTP_ACCEPT_LANGUAGE='pt-BR',
                               HTTP_X_FORWARDED_FOR=f'10.0.{i // 250}.'
                                                    f'{i % 250}, 200.1.1.1'
                               ).status_code
