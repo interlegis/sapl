@@ -20,6 +20,9 @@ Decision flow (per request):
     0g. Anon + API threshold exceeded? → SET rl:api:ip:<ip>:blocked, 429
         (never writes rl:ip:<ip>:blocked)
     0h. Auth: falls through to _evaluate (per-user counter)
+    0i. Response is 401/403/404 and caller not authenticated: too many of them?
+        → SET rl:api:ns:<ns>:ip:<ip>:blocked (this response is still sent).
+        Same-origin requests count too, for the same reason as 0b-0d.
   Non-/api/ paths:
   1. Known bot UA?          → 429  (Python list — substring match)
   1b. Redis UA deny list?   → 429  (runtime SET — token hash match, refreshed every 60 s)
@@ -32,6 +35,8 @@ Decision flow (per request):
        a. Suspicious hdrs?  → 429
        b. IP rate ≥ 120/min? → SET RL_IP_BLOCKED, 429
        c. NS/IP window hit? → SET RL_IP_BLOCKED, 429
+  5. Response is 401/403/404 and caller not authenticated: too many of them?
+                            → SET RL_IP_BLOCKED (this response is still sent)
 
 Degrades gracefully to non-atomic counting when Redis is unavailable.
 
@@ -70,7 +75,9 @@ _NAMESPACE = settings.POD_NAMESPACE
 
 RL_IP_REQUESTS = 'rl:ip:{ip}:reqs'
 RL_IP_BLOCKED = 'rl:ip:{ip}:blocked'
-RL_IP_404S = 'rl:ip:{ip}:404s'
+RL_IP_ERRORS = 'rl:ip:{ip}:errs:{bucket}'
+# Per tenant, so a crawler visiting many tenants does not add up to a block.
+RL_IP_ERRORS_SUSTAINED = 'rl:{ns}:ip:{ip}:errs:h:{bucket}'
 RL_USER_REQUESTS = 'rl:{ns}:user:{uid}:reqs'
 RL_USER_BLOCKED = 'rl:{ns}:user:{uid}:blocked'
 RL_NS_WINDOW = 'rl:{ns}:ip:{ip}:w:{bucket}'
@@ -88,7 +95,12 @@ RL_INDEX_BLOCKED_USERS = 'rl:index:blocked_users'
 # API-specific rate limit keys — scope limited to /api/, never written by non-/api/ paths.
 RL_API_IP_REQUESTS = 'rl:api:ns:{ns}:ip:{ip}:reqs'
 RL_API_IP_BLOCKED = 'rl:api:ns:{ns}:ip:{ip}:blocked'
+RL_API_IP_ERRORS = 'rl:api:ns:{ns}:ip:{ip}:errs:{bucket}'
+RL_API_IP_ERRORS_SUSTAINED = 'rl:api:ns:{ns}:ip:{ip}:errs:h:{bucket}'
 RL_INDEX_API_BLOCKED_IPS = 'rl:index:api_blocked_ips'
+
+# Responses counted as errors by _count_error.
+ERROR_STATUSES = frozenset((401, 403, 404))
 
 # ---------------------------------------------------------------------------
 # API quota keys — per-tenant HASH, one key per period.
@@ -372,7 +384,17 @@ class RateLimitMiddleware:
         self.anon_threshold, self.anon_window = _parse_rate(settings.RATE_LIMITER_RATE)
         self.auth_threshold, self.auth_window = _parse_rate(settings.RATE_LIMITER_RATE_AUTHENTICATED)
         self._rl_cache = caches['ratelimit']
-        self.not_found_threshold = settings.RATE_LIMIT_404_THRESHOLD
+        # (reason, page key, /api/ key, (count, seconds)) of each active limit
+        self._error_limits = [
+            (reason, page_key, api_key, _parse_rate(rate))
+            for reason, page_key, api_key, rate in (
+                ('error_burst', RL_IP_ERRORS, RL_API_IP_ERRORS,
+                 settings.RATE_LIMIT_ERRORS),
+                ('error_sustained', RL_IP_ERRORS_SUSTAINED,
+                 RL_API_IP_ERRORS_SUSTAINED,
+                 settings.RATE_LIMIT_ERRORS_SUSTAINED),
+            ) if rate
+        ]
         self._bypass_paths = [
             re.compile(p) for p in getattr(settings, 'RATE_LIMIT_BYPASS_PATHS', [])
         ]
@@ -447,8 +469,7 @@ class RateLimitMiddleware:
             _NAMESPACE,
         )
         response = self.get_response(request)
-        if response.status_code == 404:
-            self._handle_not_found(request, decision['ip'])
+        self._count_error(request, response, decision['ip'])
         return response
 
     # ------------------------------------------------------------------
@@ -513,7 +534,9 @@ class RateLimitMiddleware:
         #    accounting only (steps 6-7 below). Must come after the block
         #    checks above, never before them.
         if self.api_same_origin_bypass and _is_same_origin(request):
-            return self.get_response(request)
+            response = self.get_response(request)
+            self._count_error(request, response, ip, api=True)
+            return response
 
         # 6. Daily/weekly quota (existing logic, preserved)
         exceeded = self._check_api_quota(request)
@@ -544,7 +567,9 @@ class RateLimitMiddleware:
                 )
                 self._inc_block_metric('api_threshold_exceeded')
                 return self._api_block_response('api_threshold_exceeded')
-        return self.get_response(request)
+        response = self.get_response(request)
+        self._count_error(request, response, ip, api=True)
+        return response
 
     # ------------------------------------------------------------------
     # Evaluation
@@ -626,26 +651,49 @@ class RateLimitMiddleware:
     # Helpers — delegate to module-level so media.py can reuse them
     # ------------------------------------------------------------------
 
-    def _handle_not_found(self, request, ip):
+    def _count_error(self, request, response, ip, api=False):
         """
-        Block IPs that accumulate too many 404s in one window — catches scanner
-        probes that use paths without recognised extensions (e.g. /wp-login,
-        /.git/HEAD, /xmlrpc) and bypass check 2b entirely.
-        Only anonymous requests are counted; authenticated users have their own
-        per-user rate limit and may legitimately hit stale bookmarks.
+        Block IPs that collect too many 401, 403 or 404 responses — scanners
+        and token guessing that stay below the request limits.
+
+        Runs after the view because DRF only sets the token's user there.
+        Authenticated users are not counted: they have their own limit and may
+        legitimately hit stale bookmarks. Errors in /api/ never write the
+        global block: one integration with an expired token would cut off
+        everyone behind the same address, in every tenant.
+
+        The time bucket in the keys ends each window even in the non-Redis
+        fallback, which renews the TTL on every increment.
         """
+        if response.status_code not in ERROR_STATUSES:
+            return
         user = getattr(request, 'user', None)
         if user and user.is_authenticated:
             return
-        count = self._incr_with_ttl(RL_IP_404S.format(ip=ip), ttl=self.anon_window)
-        if count >= self.not_found_threshold:
-            _set_block(RL_IP_BLOCKED.format(ip=ip), _index_shard(ip, RL_INDEX_BLOCKED_IPS), self.BLOCK_TTL)
-            logger.warning(
-                'ratelimit_block layer=django reason=404_scan ip=%s path=%s namespace=%s',
-                ip, request.path, _NAMESPACE,
-                extra={'ua': request.META.get('HTTP_USER_AGENT', '')},
-            )
-            self._inc_block_metric('404_scan')
+        if api:
+            block_key = RL_API_IP_BLOCKED.format(ns=_NAMESPACE, ip=ip)
+            index, ttl = RL_INDEX_API_BLOCKED_IPS, self.api_block_seconds
+        else:
+            block_key = RL_IP_BLOCKED.format(ip=ip)
+            index, ttl = RL_INDEX_BLOCKED_IPS, self.BLOCK_TTL
+
+        exceeded = None
+        for reason, page_key, api_key, (limit, window) in self._error_limits:
+            key = (api_key if api else page_key).format(
+                ns=_NAMESPACE, ip=ip, bucket=int(time.time() // window))
+            if self._incr_with_ttl(key, ttl=window) >= limit:
+                exceeded = exceeded or reason
+        if not exceeded:
+            return
+
+        reason = f'api_{exceeded}' if api else exceeded
+        _set_block(block_key, _index_shard(ip, index), ttl)
+        logger.warning(
+            'ratelimit_block layer=django reason=%s ip=%s path=%s namespace=%s',
+            reason, ip, request.path, _NAMESPACE,
+            extra={'ua': request.META.get('HTTP_USER_AGENT', '')},
+        )
+        self._inc_block_metric(reason)
 
     def _check_api_quota(self, request):
         """
