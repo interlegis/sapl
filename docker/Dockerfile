@@ -98,6 +98,8 @@ RUN if [ "$WITH_NGINX" = "1" ]; then \
       cp docker/config/nginx/sapl.conf     /etc/nginx/conf.d/sapl.conf.template; \
       cp docker/config/nginx/nginx.conf    /etc/nginx/nginx.conf; \
       cp docker/config/nginx/blocklist.lua /etc/nginx/blocklist.lua; \
+      cp -r docker/config/nginx/anubis /etc/nginx/anubis-templates; \
+      mkdir -p /etc/nginx/anubis; \
       mkdir -p /usr/lib/lua/resty; \
       cp docker/config/nginx/resty_redis.lua /usr/lib/lua/resty/redis.lua; \
       cp docker/config/nginx/sapl_redis.lua  /usr/lib/lua/sapl_redis.lua; \
