@@ -253,6 +253,9 @@ class _LinkParser(HTMLParser):
             link_rel=None, strip_comments=True)
 
     def handle_starttag(self, tag, attrs):
+        # O nh3 pode manter links aninhados quando há uma célula de tabela
+        # entre eles. Nesse caso, o segundo link encerra o primeiro.
+        self.handle_endtag(tag)
         self._attrs, self._text = attrs, ''
 
     def handle_data(self, data):
@@ -262,8 +265,9 @@ class _LinkParser(HTMLParser):
             self._text += data
 
     def handle_endtag(self, tag):
-        self.parts.append(Link.parse(self._attrs, self._text))
-        self._attrs = None
+        if self._attrs is not None:
+            self.parts.append(Link.parse(self._attrs, self._text))
+            self._attrs = None
 
 
 class TextWithLinks:

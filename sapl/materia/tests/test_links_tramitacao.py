@@ -138,6 +138,22 @@ def test_marcacao_codificada_permanece_texto_ao_regravar():
             '<a href="https://example.org/doc">Anexo</a>']
 
 
+def test_link_em_celula_de_tabela_encerra_o_link_anterior():
+    texto = TextWithLinks(
+        '<a href="https://example.org/1">Ofício <table><tr><td>'
+        '<a href="https://example.org/2">Anexo</a></td></tr></table> fim</a>')
+    rel = 'nofollow ugc noopener noreferrer'
+    esperado = (f'<a href="https://example.org/1" rel="{rel}">Ofício </a>'
+                f'<a href="https://example.org/2" rel="{rel}">Anexo</a> fim')
+    assert texto.as_html() == esperado
+    assert texto.for_storage() == esperado
+    assert TextWithLinks(esperado).for_storage() == esperado
+    assert texto.as_parts() == [
+        {'texto': 'Ofício ', 'href': 'https://example.org/1', 'rel': rel},
+        {'texto': 'Anexo', 'href': 'https://example.org/2', 'rel': rel},
+        ' fim']
+
+
 def test_link_dentro_de_textarea_continua_sendo_texto():
     exemplo = '<a href="https://example.org/doc">Anexo</a>'
     texto = TextWithLinks(f'<textarea>{exemplo}</textarea>')
