@@ -216,12 +216,28 @@ class Link:
             return cls(text)
         return cls(text, tuple(aceitos.items()))
 
-    def as_html(self):
+    @property
+    def href(self):
+        return dict(self.attrs).get('href', '')
+
+    def as_text_with_url(self):
+        """Insere o destino antes dos espaços finais do rótulo."""
+        label = self.text.rstrip()
+        if not self.valid or label.lstrip() == self.href:
+            return self.text
+        if not label:
+            return self.href
+        return f'{label} ({self.href}){self.text[len(label):]}'
+
+    def as_html(self, *, use_href_if_empty=False):
         if not self.valid:
             return _escapar(self.text)
+        label = self.text
+        if use_href_if_empty and not label.strip():
+            label = self.href
         attrs = ' '.join(f'{nome}="{valor.translate(_ESCAPE_ATRIBUTO)}"'
                          for nome, valor in self.attrs)
-        return f'<a {attrs} rel="{_REL_LINK}">{_escapar(self.text)}</a>'
+        return f'<a {attrs} rel="{_REL_LINK}">{_escapar(label)}</a>'
 
     def as_dict(self):
         return dict(self.attrs, texto=self.text, rel=_REL_LINK)
@@ -286,9 +302,10 @@ class TextWithLinks:
         """Separa uma vez, somente quando a saída precisa dos links."""
         return _LinkParser.parse(self.value)
 
-    def as_html(self):
+    def as_html(self, *, use_href_if_empty=False):
         """HTML restrito a links, inclusive para registros antigos."""
-        return ''.join(p.as_html() if isinstance(p, Link) else _escapar(p)
+        return ''.join(p.as_html(use_href_if_empty=use_href_if_empty)
+                       if isinstance(p, Link) else _escapar(p)
                        for p in self.parts)
 
     def as_parts(self):
@@ -309,6 +326,31 @@ class TextWithLinks:
         já foi decodificada e apareceria como texto.
         """
         return sanitize_html(self.value)
+
+    def as_text_with_urls(self):
+        """Acrescenta os destinos aceitos ao texto simples da notificação."""
+        texto = self.as_text()
+        rotulos = ''.join(p.text if isinstance(p, Link) else p
+                          for p in self.parts)
+        # A decodificação de entidades pode revelar marcação. Nesse caso,
+        # preservar o texto limpo do original e listar os destinos à parte.
+        if rotulos != texto:
+            urls = [p.href for p in self.parts
+                    if isinstance(p, Link) and p.valid]
+            return '\n'.join(([texto] if texto else []) + urls)
+
+        saida = []
+        separar = False
+        for p in self.parts:
+            trecho = p.as_text_with_url() if isinstance(p, Link) else p
+            if not trecho:
+                continue
+            link = isinstance(p, Link) and p.valid
+            if separar and link and not trecho[0].isspace():
+                saida.append(' ')
+            saida.append(trecho)
+            separar = link and not trecho[-1].isspace()
+        return ''.join(saida)
 
     def for_storage(self):
         """Mantém texto puro no banco e na API sempre que possível."""

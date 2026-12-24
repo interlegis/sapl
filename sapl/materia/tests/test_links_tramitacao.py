@@ -254,14 +254,58 @@ def test_acao_nos_relatorios(nome, client):
 
 
 @pytest.mark.django_db
-def test_notificacao_mantem_rotulos_sem_repassar_html():
+def test_notificacao_inclui_destinos_nos_dois_formatos():
     acao = baker.make(Tramitacao, texto=ACAO)
-    mensagens = criar_email_tramitacao(
+    texto, html = criar_email_tramitacao(
         'https://example.org', baker.make(CasaLegislativa), 'materia',
         acao.materia, acao.status, acao.unidade_tramitacao_destino)
-    for mensagem in mensagens:
-        assert 'Ver Ofício e publicação.' in mensagem
-        assert 'oficio.pdf' not in mensagem
+    assert f'Ver Ofício ({OFICIO}) e publicação ({DIARIO}).' in texto
+    assert '<a ' not in texto
+    verificar_links(html)
+
+
+@pytest.mark.django_db
+def test_notificacao_de_acao_antiga_so_inclui_destinos_permitidos():
+    acao = baker.make(Tramitacao)
+    original = ('A &amp; B <a href="/relativo">Ata</a> '
+                f'<a href="{DIARIO}" class="antigo">Diário</a>')
+    Tramitacao.objects.filter(pk=acao.pk).update(texto=original)
+    texto, html = criar_email_tramitacao(
+        'https://example.org', baker.make(CasaLegislativa), 'materia',
+        acao.materia, acao.status, acao.unidade_tramitacao_destino)
+    assert f'A & B Ata Diário ({DIARIO})' in texto
+    assert f'A &amp; B Ata <a href="{DIARIO}"' in html
+    assert 'class="antigo"' not in html
+    assert '/relativo' not in texto and '/relativo' not in html
+    acao.refresh_from_db()
+    assert acao.texto == original
+
+
+@pytest.mark.parametrize('original, esperado', [
+    ('A &amp; B, prazo &lt; 10', 'A & B, prazo < 10'),
+    (f'<a href="{DIARIO}">{DIARIO}</a>', DIARIO),
+    (f'<a href="{OFICIO}"></a>', OFICIO),
+    (f'Ver<a href="{DIARIO}"> Ata </a>hoje', f'Ver Ata ({DIARIO}) hoje'),
+    (f'<a href="{DIARIO}">Ata </a><a href="{OFICIO}">Ofício</a>',
+     f'Ata ({DIARIO}) Ofício ({OFICIO})'),
+    (f'<a href="{DIARIO}">Ata</a><a href="{OFICIO}">Ata</a>',
+     f'Ata ({DIARIO}) Ata ({OFICIO})'),
+    (f'&lt;b&gt;Ver&lt;/b&gt; <a href="{DIARIO}">Ata</a>',
+     f'Ver Ata\n{DIARIO}'),
+])
+def test_texto_da_notificacao_com_enderecos(original, esperado):
+    assert TextWithLinks(original).as_text_with_urls() == esperado
+
+
+@pytest.mark.django_db
+def test_link_sem_rotulo_mostra_endereco_apenas_na_notificacao():
+    acao = baker.make(Tramitacao, texto=f'<a href="{DIARIO}"></a>')
+    texto, html = criar_email_tramitacao(
+        'https://example.org', baker.make(CasaLegislativa), 'materia',
+        acao.materia, acao.status, acao.unidade_tramitacao_destino)
+    assert f'Texto da ação: {DIARIO}' in texto
+    assert f'>{DIARIO}</a>' in html
+    assert f'>{DIARIO}</a>' not in acao.texto
 
 
 @pytest.mark.django_db
