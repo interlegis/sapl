@@ -1,8 +1,12 @@
 # /var/interlegis/sapl/gunicorn.conf.py
 
+import logging
 import os
 import pathlib
 import multiprocessing
+import re
+
+from gunicorn.glogging import Logger
 
 # ---- SAPL app configuration ----
 NAME = "SAPL"
@@ -41,6 +45,31 @@ accesslog = "/var/log/sapl/access.log"
 errorlog = "/var/log/sapl/error.log"
 # errorlog = "-"          # send to stderr (so you see it in docker logs or terminal)
 # accesslog = "-"         # send to stdout
+
+
+class OcultaTokenDeSenha(logging.Filter):
+    """O token dos links de recuperação de senha e de confirmação de e-mail
+    (é o mesmo) dá acesso à conta enquanto vale: não vai para o log. O
+    nginx.conf faz o mesmo."""
+    link = re.compile(r'(/(?:recuperar-senha|email/validate)/+[^/\s]+/+)'
+                      r'(?!set-password/)[^/\s?"]+', re.I)
+
+    def filter(self, record):
+        texto = record.getMessage()
+        oculto = self.link.sub(r'\1***', texto)
+        if oculto != texto:
+            record.msg, record.args = oculto, None
+        return True
+
+
+class LoggerSemToken(Logger):
+    def setup(self, cfg):
+        super().setup(cfg)
+        for log in (self.access_log, self.error_log):
+            log.addFilter(OcultaTokenDeSenha())
+
+
+logger_class = LoggerSemToken
 capture_output = True   # capture print/tracebacks from app
 
 # Worker/process lifecycle
