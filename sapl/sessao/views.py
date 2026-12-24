@@ -40,6 +40,8 @@ from sapl.materia.models import (Autoria, TipoMateriaLegislativa,
                                  Tramitacao, MateriaEmTramitacao)
 from sapl.materia.views import MateriaLegislativaPesquisaView
 from sapl.painel.views import broadcast_dados_painel
+from sapl.sessao.rodada import anular_ou_cancelar
+from sapl.votacao.models import Canal
 from sapl.parlamentares.models import (Filiacao, Legislatura, Mandato,
                                        Parlamentar, SessaoLegislativa)
 from sapl.protocoloadm.models import DocumentoAdministrativo, \
@@ -171,6 +173,8 @@ def verifica_votacoes_abertas(request, mensagens):
             for materia in model.objects.filter(votacao_aberta=True):
                 materia.votacao_aberta = False
                 materia.registro_aberto = False
+                materia._rodada_user = request.user
+                materia._rodada_canal = Canal.MESA_HTTP
                 materia.save(update_fields=['votacao_aberta', 'registro_aberto'])
 
     return True
@@ -248,6 +252,8 @@ def abrir_votacao(request, pk, spk):
                 sessao = SessaoPlenaria.objects.get(id=spk)
                 sessao.painel_aberto = True
                 sessao.save()
+                materia_votacao._rodada_user = request.user
+                materia_votacao._rodada_canal = Canal.MESA_HTTP
                 materia_votacao.save()
                 opened = True
         for msg in mensagens:
@@ -3239,7 +3245,13 @@ class VotacaoView(SessaoPermissionMixin):
                        kwargs={'pk': pk}) + page + "#id{}".format(self.kwargs['mid'])
 
 
-def fechar_votacao_materia(materia):
+def fechar_votacao_materia(materia, user=None, canal=Canal.MESA_HTTP):
+    """
+    Cancela a votação em curso ou anula a já registrada: a rodada fica
+    cancelada/anulada (com a trilha de eventos) e os votos e o registro do
+    item são apagados.
+    """
+    anular_ou_cancelar(materia, user=user, canal=canal)
     if type(materia) == OrdemDia:
         RegistroVotacao.objects.filter(ordem=materia).delete()
         VotoParlamentar.objects.filter(ordem=materia).delete()
@@ -3362,7 +3374,7 @@ class VotacaoNominalEditAbstract(SessaoPermissionMixin):
                 raise Http404()
 
         if (int(request.POST['anular_votacao']) == 1):
-            fechar_votacao_materia(materia_votacao)
+            fechar_votacao_materia(materia_votacao, user=request.user)
 
         return self.form_valid(form)
 
@@ -4903,7 +4915,7 @@ class VotacaoEmBlocoNominalView(PermissionRequiredForAppCrudMixin, TemplateView)
             if request.POST['origem'] == 'ordem':
                 for ordem_id in request.POST.getlist('ordens'):
                     ordem = OrdemDia.objects.get(id=ordem_id)
-                    fechar_votacao_materia(ordem)
+                    fechar_votacao_materia(ordem, user=request.user)
                 broadcast_dados_painel(request, self.kwargs['pk'])
                 return HttpResponseRedirect(reverse(
                     'sapl.sessao:ordemdia_list', kwargs={'pk': self.kwargs['pk']}))
@@ -4911,7 +4923,7 @@ class VotacaoEmBlocoNominalView(PermissionRequiredForAppCrudMixin, TemplateView)
                 for expediente_id in request.POST.getlist('expedientes'):
                     expediente = ExpedienteMateria.objects.get(
                         id=expediente_id)
-                    fechar_votacao_materia(expediente)
+                    fechar_votacao_materia(expediente, user=request.user)
                 broadcast_dados_painel(request, self.kwargs['pk'])
                 return HttpResponseRedirect(reverse(
                     'sapl.sessao:expedientemateria_list',

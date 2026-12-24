@@ -1,5 +1,6 @@
 
-from sapl.rules import SAPL_GROUP_SESSAO, __perms_publicas__, __base__
+from sapl.rules import (RP_DETAIL, RP_LIST, SAPL_GROUP_SESSAO, __base__,
+                        __perms_publicas__)
 from sapl.sessao import models as sessao
 
 rules_group_sessao = {
@@ -22,6 +23,10 @@ rules_group_sessao = {
         (sessao.RetiradaPauta, __base__, __perms_publicas__),
         (sessao.RegistroLeitura, __base__, __perms_publicas__),
         (sessao.ConsideracoesFinais, __base__, __perms_publicas__),
-        (sessao.Correspondencia, __base__, __perms_publicas__)
+        (sessao.Correspondencia, __base__, __perms_publicas__),
+        # Só mudam pelo fluxo de votação. A trilha de eventos tem o voto e o
+        # IP de cada parlamentar: não é pública.
+        (sessao.RodadaVotacao, [RP_LIST, RP_DETAIL], __perms_publicas__),
+        (sessao.EventoVotacao, [RP_LIST, RP_DETAIL], set()),
     ]
 }

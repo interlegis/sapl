@@ -1,6 +1,7 @@
 from django.contrib import admin
 
-from sapl.sessao.models import ExpedienteMateria, OrdemDia
+from sapl.sessao.models import (EventoVotacao, ExpedienteMateria, OrdemDia,
+                                RodadaVotacao)
 from sapl.utils import register_all_models_in_admin
 
 
@@ -29,6 +30,38 @@ class NoAdminAccessModelAdmin(admin.ModelAdmin):
 
 admin.site.register(OrdemDia, NoAdminAccessModelAdmin)
 admin.site.register(ExpedienteMateria, NoAdminAccessModelAdmin)
+
+
+class SomenteLeituraModelAdmin(admin.ModelAdmin):
+    """
+    Rodadas e eventos só mudam pelo fluxo de votação: no admin, só consulta
+    (auditoria).
+    """
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(RodadaVotacao)
+class RodadaVotacaoAdmin(SomenteLeituraModelAdmin):
+    list_display = ('uuid', 'sessao_plenaria', 'materia', 'etapa', 'numero',
+                    'situacao', 'aberta_em', 'encerrada_em')
+    list_filter = ('situacao', 'etapa')
+    search_fields = ('uuid',)
+
+
+@admin.register(EventoVotacao)
+class EventoVotacaoAdmin(SomenteLeituraModelAdmin):
+    list_display = ('data_hora', 'rodada', 'tipo', 'canal', 'parlamentar',
+                    'voto', 'user', 'ip', 'request_id', 'seq', 'codigo')
+    list_filter = ('tipo', 'canal', 'codigo')
+    search_fields = ('rodada__uuid', 'request_id')
 
 # register_all_models_in_admin já pula modelos já registrados acima
 register_all_models_in_admin(__name__)

@@ -7,6 +7,8 @@ from django.core.exceptions import ValidationError
 from django.contrib.postgres.fields.jsonb import JSONField
 from django.db import models
 from django.db.models import Q, F
+from django.db.models.signals import post_delete, pre_delete
+from django.dispatch import receiver
 from django.utils import timezone, formats
 from django.utils.translation import ugettext_lazy as _
 from model_utils import Choices
@@ -17,6 +19,8 @@ from sapl.materia.models import Tramitacao
 from sapl.parlamentares.models import (CargoMesa, Legislatura, Parlamentar,
                                        Partido, SessaoLegislativa)
 from sapl.protocoloadm.models import DocumentoAdministrativo
+from sapl.votacao.models import (AbstractEventoVotacao, AbstractRodadaBase,
+                                 TipoEvento)
 from sapl.utils import (YES_NO_CHOICES, SaplGenericRelation,
                         get_settings_auth_user_model,
                         restringe_tipos_de_arquivo_txt, texto_upload_path,
@@ -446,6 +450,18 @@ class AbstractOrdemDia(models.Model):
     class Meta:
         abstract = True
 
+    def save(self, *args, **kwargs):
+        """
+        A rodada acompanha votacao_aberta (sapl.sessao.rodada). Quem abre ou
+        fecha pode informar o autor e o canal em _rodada_user/_rodada_canal.
+        """
+        from sapl.sessao.rodada import sincronizar_rodada
+        from sapl.votacao.models import Canal
+        super().save(*args, **kwargs)
+        sincronizar_rodada(
+            self, user=getattr(self, '_rodada_user', None),
+            canal=getattr(self, '_rodada_canal', Canal.SISTEMA))
+
     @property
     def ementa(self):
         return self.materia.ementa
@@ -670,6 +686,97 @@ class TipoResultadoVotacao(models.Model):
         return self.nome
 
 
+class RodadaVotacao(AbstractRodadaBase):
+    """
+    Cada abertura da votação de uma OrdemDia ou ExpedienteMateria. Anular e
+    reabrir a mesma matéria cria outra rodada: é o uuid dela, e não o id do
+    item, que o tablet manda com o voto.
+
+    A rodada não é apagada junto com o item ou a sessão (SET_NULL): sessão,
+    matéria e etapa ficam copiadas aqui, e a trilha (EventoVotacao) continua
+    legível.
+    """
+    ETAPA_CHOICES = (('ordemdia', _('Ordem do Dia')),
+                     ('expediente', _('Expediente')))
+
+    ordem = models.ForeignKey(OrdemDia, null=True, blank=True,
+                              on_delete=models.SET_NULL,
+                              related_name='rodadas')
+    expediente = models.ForeignKey(ExpedienteMateria, null=True, blank=True,
+                                   on_delete=models.SET_NULL,
+                                   related_name='rodadas')
+    etapa = models.CharField(max_length=10, choices=ETAPA_CHOICES,
+                             verbose_name=_('Etapa'))
+    sessao_plenaria = models.ForeignKey(SessaoPlenaria, null=True,
+                                        blank=True, on_delete=models.SET_NULL,
+                                        related_name='rodadas')
+    materia = models.ForeignKey(MateriaLegislativa, null=True, blank=True,
+                                on_delete=models.SET_NULL,
+                                related_name='rodadas_votacao')
+    tipo_votacao = models.PositiveIntegerField(
+        choices=AbstractOrdemDia.TIPO_VOTACAO_CHOICES,
+        verbose_name=_('Tipo de votação'))
+
+    class Meta:
+        verbose_name = _('Rodada de Votação')
+        verbose_name_plural = _('Rodadas de Votação')
+        ordering = ('id',)
+        constraints = [
+            models.CheckConstraint(
+                check=~(Q(ordem__isnull=False) & Q(expediente__isnull=False)),
+                name='sessao_rodadavotacao_um_item'),
+            models.UniqueConstraint(
+                fields=['ordem'],
+                condition=Q(situacao='aberta', ordem__isnull=False),
+                name='sessao_rodadavotacao_uma_aberta_ordem'),
+            models.UniqueConstraint(
+                fields=['expediente'],
+                condition=Q(situacao='aberta', expediente__isnull=False),
+                name='sessao_rodadavotacao_uma_aberta_expediente'),
+            models.UniqueConstraint(
+                fields=['ordem', 'numero'],
+                condition=Q(ordem__isnull=False),
+                name='sessao_rodadavotacao_numero_ordem'),
+            models.UniqueConstraint(
+                fields=['expediente', 'numero'],
+                condition=Q(expediente__isnull=False),
+                name='sessao_rodadavotacao_numero_expediente'),
+        ]
+
+    def __str__(self):
+        return _('Rodada %(numero)s - %(materia)s (%(situacao)s)') % {
+            'numero': self.numero, 'materia': self.materia,
+            'situacao': self.get_situacao_display()}
+
+    @property
+    def item(self):
+        return self.ordem or self.expediente
+
+
+class EventoVotacao(AbstractEventoVotacao):
+    rodada = models.ForeignKey(RodadaVotacao, null=True, blank=True,
+                               on_delete=models.PROTECT,
+                               related_name='eventos',
+                               verbose_name=_('Rodada'))
+
+    class Meta(AbstractEventoVotacao.Meta):
+        verbose_name = _('Evento de Votação')
+        verbose_name_plural = _('Eventos de Votação')
+        constraints = [
+            # Reenvio do mesmo pedido não grava outro voto. Só os votos
+            # gravados entram: um pedido recusado pode ser reenviado.
+            models.UniqueConstraint(
+                fields=['rodada', 'parlamentar', 'request_id'],
+                condition=Q(request_id__isnull=False,
+                            tipo__in=TipoEvento.VOTO_GRAVADO),
+                name='sessao_eventovotacao_pedido_unico'),
+        ]
+
+    def __str__(self):
+        return '%s - %s - %s' % (self.data_hora, self.get_tipo_display(),
+                                 self.parlamentar or '')
+
+
 class RegistroVotacao(models.Model):
     tipo_resultado_votacao = models.ForeignKey(
         TipoResultadoVotacao,
@@ -684,6 +791,10 @@ class RegistroVotacao(models.Model):
                                    blank=True,
                                    null=True,
                                    on_delete=models.CASCADE)
+    rodada = models.ForeignKey(RodadaVotacao, blank=True, null=True,
+                               on_delete=models.SET_NULL,
+                               related_name='registros',
+                               verbose_name=_('Rodada'))
     numero_votos_sim = models.PositiveIntegerField(verbose_name=_('Sim'))
     numero_votos_nao = models.PositiveIntegerField(verbose_name=_('Não'))
     numero_abstencoes = models.PositiveIntegerField(
@@ -718,6 +829,11 @@ class RegistroVotacao(models.Model):
             return _('Expediente: %(expediente)s - Votação: %(votacao)s') % {
                          'expediente': self.expediente,
                          'votacao': self.tipo_resultado_votacao}
+
+    def save(self, *args, **kwargs):
+        from sapl.sessao.rodada import vincular_a_rodada
+        vincular_a_rodada(self)
+        return super().save(*args, **kwargs)
 
     def clean(self):
         """Exatamente um dos campos ordem ou expediente deve estar preenchido.
@@ -770,6 +886,10 @@ class VotoParlamentar(models.Model):  # RegistroVotacaoParlamentar
     expediente = models.ForeignKey(ExpedienteMateria,
                                    blank=True,
                                    null=True, on_delete=models.CASCADE)
+    rodada = models.ForeignKey(RodadaVotacao, blank=True, null=True,
+                               on_delete=models.SET_NULL,
+                               related_name='votos',
+                               verbose_name=_('Rodada'))
 
     class Meta:
         verbose_name = _('Registro de Votação de Parlamentar')
@@ -793,6 +913,11 @@ class VotoParlamentar(models.Model):  # RegistroVotacaoParlamentar
     def __str__(self):
         return _('Votação: %(votacao)s - Parlamentar: %(parlamentar)s') % {
             'votacao': self.votacao, 'parlamentar': self.parlamentar}
+
+    def save(self, *args, **kwargs):
+        from sapl.sessao.rodada import vincular_a_rodada
+        vincular_a_rodada(self)
+        return super().save(*args, **kwargs)
 
 
 class SessaoPlenariaPresenca(models.Model):
@@ -1194,3 +1319,31 @@ class SessaoMateriasVotacoesView(models.Model):
     class Meta:
         managed = False
         db_table = 'sessao_materias_votacoes_view'
+
+
+@receiver(pre_delete, sender=OrdemDia)
+@receiver(pre_delete, sender=ExpedienteMateria)
+def cancela_rodada_do_item_apagado(sender, instance, **kwargs):
+    from sapl.sessao.rodada import encerrar_rodada, rodada_aberta
+    from sapl.votacao.models import SituacaoRodada
+    aberta = rodada_aberta(instance)
+    if aberta:
+        encerrar_rodada(aberta, SituacaoRodada.CANCELADA,
+                        motivo='Item da pauta apagado.')
+
+
+@receiver(post_delete, sender=RegistroVotacao)
+def anula_rodada_do_registro_apagado(sender, instance, **kwargs):
+    """
+    Apagar o resultado registrado (retirar votação, telas de edição, lote)
+    anula a rodada dele. fechar_votacao_materia já anula antes de apagar.
+    """
+    from sapl.sessao.rodada import encerrar_rodada
+    from sapl.votacao.models import SituacaoRodada
+    if instance.rodada_id is None:
+        return
+    rodada = RodadaVotacao.objects.filter(
+        pk=instance.rodada_id, situacao=SituacaoRodada.REGISTRADA).first()
+    if rodada:
+        encerrar_rodada(rodada, SituacaoRodada.ANULADA,
+                        motivo='Resultado da votação apagado.')

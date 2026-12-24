@@ -30,6 +30,7 @@ from sapl.sessao.models import (ExpedienteMateria, OradorExpediente,
                                 SessaoPlenariaPresenca, SessaoPresencasView,
                                 VotoParlamentar, RegistroLeitura)
 from sapl.utils import get_client_ip, sort_lista_chave
+from sapl.votacao.models import Canal
 from image_cropping.utils import get_backend
 
 from .models import Cronometro
@@ -1174,7 +1175,7 @@ def cancel_voting(request, controller_id):
                 "type": "error",
                 "message": "A votação já foi encerrada por outra operação."
             }, status=409)
-        fechar_votacao_materia(materia)
+        fechar_votacao_materia(materia, user=request.user)
 
     materia_id = materia.materia_id
     if isinstance(materia, OrdemDia):
@@ -1315,6 +1316,8 @@ def close_voting(request, controller_id):
         materia.resultado = tipo_resultado.nome
         materia.votacao_aberta = False
         materia.registro_aberto = False
+        materia._rodada_user = request.user
+        materia._rodada_canal = Canal.MESA_HTTP
         materia.save()
 
         VotoParlamentar.objects.filter(
