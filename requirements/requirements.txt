@@ -21,7 +21,7 @@ pyyaml==6.0.1
 pytz==2019.3
 python-magic==0.4.15
 unipath==1.1
-Pillow==10.3.0
+Pillow==13.0.0
 reportlab==3.6.13
 WeasyPrint==66
 trml2pdf==0.6
