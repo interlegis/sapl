@@ -1026,7 +1026,8 @@ def vote_controller(request, controller_id):
     return JsonResponse({"ok": True, **result})
 
 
-def _toggle_registro(user, controller_id, aberto):
+def _toggle_registro(user, controller_id, aberto, item_id=None,
+                     item_etapa=None, rodada_id=None):
     """
     Bloqueia/reabre o registro de novos votos numa votação nominal aberta
     — equivalente a bloquear-registro-votacao/reabrir-votacao de
@@ -1037,26 +1038,40 @@ def _toggle_registro(user, controller_id, aberto):
     semântica de lá: aberto=True bloqueia (nome contraintuitivo herdado do
     campo `registro_aberto`, mantido igual para não confundir quem já
     conhece o comportamento legado).
+
+    Confere o item e a rodada que a tela mostra, e trava o item como o voto
+    e o encerramento (N-2, N-3): sob o lock, a votação ainda está aberta e
+    sem resultado registrado.
     """
-    ordem_dia = get_materia_aberta(controller_id)
-    expediente = get_materia_expediente_aberta(controller_id)
-    materia_aberta = ordem_dia or expediente
-    if not materia_aberta:
-        raise VoteError('Não há matéria aberta para votação nesta sessão.')
+    if item_id is None:
+        raise VoteError('Recarregue a tela antes de continuar.',
+                        codigo=Codigo.PEDIDO_INVALIDO)
+    materia_aberta = _materia_aberta_da_tela(
+        controller_id, item_id, item_etapa, rodada_id)
     if materia_aberta.tipo_votacao != VOTACAO_NOMINAL:
         raise VoteError('A matéria aberta não é de votação nominal.')
 
-    # update() só toca registro_aberto: um save() completo regravaria
-    # resultado/votacao_aberta lidos antes de um encerramento concorrente.
-    type(materia_aberta).objects.filter(pk=materia_aberta.pk).update(
-        registro_aberto=aberto)
-    rodada = rodada_vigente(materia_aberta, user=user)
-    if rodada:
-        registrar_evento(
-            rodada, TipoEvento.REGISTRO_BLOQUEADO if aberto
-            else TipoEvento.REGISTRO_REABERTO, user=user, canal=Canal.MESA_WS)
+    with transaction.atomic():
+        materia = type(materia_aberta).objects.select_for_update().get(
+            pk=materia_aberta.pk)
+        if not materia.votacao_aberta:
+            raise VoteError('A votação já foi encerrada por outra operação.',
+                            status=409, codigo=Codigo.RODADA_ENCERRADA)
+        if materia.registrovotacao_set.exists():
+            raise VoteError('O resultado desta votação já foi registrado.',
+                            status=409, codigo=Codigo.RODADA_ENCERRADA)
+        materia.registro_aberto = aberto
+        # update_fields: sob o lock, só registro_aberto é gravado, e os
+        # sinais gravam o AuditLog com o usuário.
+        materia.save(update_fields=['registro_aberto'])
+        rodada = rodada_vigente(materia, user=user)
+        if rodada:
+            registrar_evento(
+                rodada, TipoEvento.REGISTRO_BLOQUEADO if aberto
+                else TipoEvento.REGISTRO_REABERTO, user=user,
+                canal=Canal.MESA_WS)
     logging.getLogger(__name__).info(
-        f"registro_aberto={aberto} para materia id={materia_aberta.pk} "
+        f"registro_aberto={aberto} para materia id={materia.pk} "
         f"(sessao={controller_id}, user={user.username})")
     return {"registro_aberto": aberto}
 

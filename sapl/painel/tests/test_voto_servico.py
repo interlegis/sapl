@@ -183,8 +183,10 @@ def test_encerrar_pela_tela_antiga_e_recusado(aberta, admin_client):
 @pytest.mark.django_db
 def test_bloquear_e_reabrir_registro_viram_evento(aberta, admin_user):
     item, rodada, _ = aberta
-    _toggle_registro(admin_user, item.sessao_plenaria_id, True)
-    _toggle_registro(admin_user, item.sessao_plenaria_id, False)
+    tela = {'item_id': item.pk, 'item_etapa': 'ordemdia',
+            'rodada_id': str(rodada.uuid)}
+    _toggle_registro(admin_user, item.sessao_plenaria_id, True, **tela)
+    _toggle_registro(admin_user, item.sessao_plenaria_id, False, **tela)
     tipos = list(rodada.eventos.values_list('tipo', flat=True))
     assert tipos[-2:] == [TipoEvento.REGISTRO_BLOQUEADO,
                           TipoEvento.REGISTRO_REABERTO]

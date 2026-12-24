@@ -147,7 +147,7 @@ const v = new Vue({ // eslint-disable-line
         this.error_message = 'Sem conexão em tempo real. Aguarde reconectar e tente de novo.'
         return
       }
-      this.ws.send(JSON.stringify({ type: 'registro_toggle', aberto }))
+      this.ws.send(JSON.stringify({ type: 'registro_toggle', aberto, ...this.itemDoPedido() }))
     },
 
     // Se outra matéria abrir (outra aba, outro operador), esta tela não

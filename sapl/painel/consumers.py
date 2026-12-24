@@ -173,7 +173,7 @@ class PainelConsumer(AsyncJsonWebsocketConsumer):
 
         aberto = bool(content.get('aberto'))
         try:
-            result = await self._toggle_registro(aberto)
+            result = await self._toggle_registro(aberto, content)
         except _AcaoRecusada as e:
             await self.send_json({'type': 'registro_toggle_error', 'message': str(e)})
             return
@@ -193,11 +193,15 @@ class PainelConsumer(AsyncJsonWebsocketConsumer):
         broadcast_dados_painel(None, self.sessao_id)
 
     @database_sync_to_async
-    def _toggle_registro(self, aberto):
+    def _toggle_registro(self, aberto, content):
         # import local — mesmo motivo do import em _build_dados_painel.
         from sapl.painel.views import VoteError, _toggle_registro
         try:
-            return _toggle_registro(self.scope['user'], self.sessao_id, aberto)
+            return _toggle_registro(
+                self.scope['user'], self.sessao_id, aberto,
+                item_id=content.get('item_id'),
+                item_etapa=content.get('item_etapa'),
+                rodada_id=content.get('rodada_id'))
         except VoteError as e:
             raise _AcaoRecusada(e.message) from None
 

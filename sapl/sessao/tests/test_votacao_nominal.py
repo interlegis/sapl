@@ -11,9 +11,11 @@ from sapl.materia.models import MateriaLegislativa, TipoMateriaLegislativa
 from sapl.painel.views import VoteError, _cast_vote, _toggle_registro
 from sapl.parlamentares.models import (Legislatura, Parlamentar,
                                        SessaoLegislativa)
-from sapl.sessao.models import (OrdemDia, PresencaOrdemDia, RegistroVotacao,
-                                SessaoPlenaria, TipoResultadoVotacao,
+from sapl.sessao.models import (EventoVotacao, OrdemDia, PresencaOrdemDia,
+                                RegistroVotacao, SessaoPlenaria,
+                                TipoResultadoVotacao,
                                 TipoSessaoPlenaria, VotoParlamentar)
+from sapl.votacao.models import TipoEvento
 
 NOMINAL = 2
 
@@ -76,12 +78,12 @@ def test_toggle_registro_bloqueia_e_reabre_sem_mexer_em_votos():
     baker.make(VotoParlamentar, ordem=ordem, parlamentar=votante, voto='Sim')
     user = baker.make(get_user_model())
 
-    result = _toggle_registro(user, sessao.pk, True)
+    result = _toggle_registro(user, sessao.pk, True, **_item(sessao))
     ordem.refresh_from_db()
     assert ordem.registro_aberto is True
     assert result == {"registro_aberto": True}
 
-    result2 = _toggle_registro(user, sessao.pk, False)
+    result2 = _toggle_registro(user, sessao.pk, False, **_item(sessao))
     ordem.refresh_from_db()
     assert ordem.registro_aberto is False
     assert result2 == {"registro_aberto": False}
@@ -96,6 +98,47 @@ def test_toggle_registro_falha_sem_materia_nominal_aberta():
     user = baker.make(get_user_model())
     with pytest.raises(VoteError):
         _toggle_registro(user, sessao.pk, True)
+
+
+@pytest.mark.django_db(transaction=False)
+def test_toggle_registro_exige_o_item_da_tela():
+    sessao, _ordem = _ordem_nominal_aberta()
+    user = baker.make(get_user_model())
+    with pytest.raises(VoteError):
+        _toggle_registro(user, sessao.pk, True)
+    item = _item(sessao)
+    item['rodada_id'] = '00000000-0000-0000-0000-000000000000'
+    with pytest.raises(VoteError) as exc:
+        _toggle_registro(user, sessao.pk, True, **item)
+    assert exc.value.status == 409
+
+
+@pytest.mark.django_db(transaction=False)
+def test_toggle_registro_recusa_votacao_ja_registrada():
+    sessao, ordem = _ordem_nominal_aberta()
+    user = baker.make(get_user_model())
+    item = _item(sessao)
+    baker.make(RegistroVotacao, ordem=ordem, materia=ordem.materia,
+               tipo_resultado_votacao=baker.make(TipoResultadoVotacao))
+    OrdemDia.objects.filter(pk=ordem.pk).update(votacao_aberta=True)
+    with pytest.raises(VoteError) as exc:
+        _toggle_registro(user, sessao.pk, True, **item)
+    assert exc.value.status == 409
+    ordem.refresh_from_db()
+    assert ordem.registro_aberto is False
+
+
+@pytest.mark.django_db(transaction=False)
+def test_toggle_registro_grava_auditlog_e_evento_com_o_usuario():
+    sessao, ordem = _ordem_nominal_aberta()
+    user = baker.make(get_user_model())
+    antes = AuditLog.objects.filter(model_name='OrdemDia',
+                                    object_id=ordem.pk).count()
+    _toggle_registro(user, sessao.pk, True, **_item(sessao))
+    logs = AuditLog.objects.filter(model_name='OrdemDia', object_id=ordem.pk)
+    assert logs.count() == antes + 1
+    evento = EventoVotacao.objects.get(tipo=TipoEvento.REGISTRO_BLOQUEADO)
+    assert evento.user == user
 
 
 @pytest.mark.django_db(transaction=False)
@@ -653,9 +696,10 @@ def test_toggle_registro_nao_regrava_outros_campos():
         OrdemDia.objects.filter(pk=materia.pk).update(resultado='Aprovada')
         return materia
 
+    item = _item(sessao)
     with mock.patch.dict(_toggle_registro.__globals__,
                          {'get_materia_aberta': get_materia_aberta_obsoleta}):
-        _toggle_registro(user, sessao.pk, True)
+        _toggle_registro(user, sessao.pk, True, **item)
 
     ordem.refresh_from_db()
     assert ordem.registro_aberto is True
