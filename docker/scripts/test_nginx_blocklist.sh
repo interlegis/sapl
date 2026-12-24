@@ -99,6 +99,9 @@ expect "bypass path /voto-individual/"        502 203.0.113.9   /voto-individual
 expect "bypass path /painel/<pk>/dados"       502 192.0.2.44    /painel/7/dados
 expect "bypass path /sessao/<pk>/matordemdia" 502 203.0.113.9   /sessao/7/matordemdia/votnom/1/2
 expect "public /sessao/<pk>/resumo"           429 203.0.113.9   /sessao/7/resumo
+expect "trap URL reaches Django"              502 198.51.100.8  /wp-login.php
+expect "trap URL ending in .env"              502 198.51.100.8  /app/.env
+expect "trap URL, blocked IP"                 429 203.0.113.9   /.git/config
 expect "/static/ skips the blocklist"         404 203.0.113.9   /static/x.css
 
 echo "Pool: 2000 requests, 50 concurrent, pool size 4..."

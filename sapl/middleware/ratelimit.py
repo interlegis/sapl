@@ -2,6 +2,8 @@
 RateLimitMiddleware — cross-pod rate limiting backed by shared Redis.
 
 Decision flow (per request):
+  Trap URL (RATE_LIMIT_TRAP_PATH: /.env, /.git/, /wp-login.php...) requested by
+  an anonymous client → SET rl:ip:<ip>:blocked, 404. Checked before all below.
   Both /api/ and non-/api/ paths — checked first, before all else:
     -1. IP in rl:ip_prefix:blocked (prefix match)? → 403  (Forbidden — not a rate
         limit; an operator-curated permanent deny list, no Retry-After)
@@ -398,6 +400,8 @@ class RateLimitMiddleware:
         self._bypass_paths = [
             re.compile(p) for p in getattr(settings, 'RATE_LIMIT_BYPASS_PATHS', [])
         ]
+        self._trap_path = re.compile(settings.RATE_LIMIT_TRAP_PATH, re.IGNORECASE)
+        self.trap_block_seconds = settings.RATE_LIMIT_TRAP_BLOCK_SECONDS
         self.api_quota_daily = settings.API_QUOTA_DAILY
         self.api_quota_weekly = settings.API_QUOTA_WEEKLY
         self.api_rate_limit_enabled = getattr(settings, 'API_RATE_LIMIT_ENABLED', True)
@@ -426,6 +430,9 @@ class RateLimitMiddleware:
     def __call__(self, request):
         if any(p.match(request.path) for p in self._bypass_paths):
             return self.get_response(request)
+
+        if self._is_trap(request):
+            return self._spring_trap(request)
 
         # Reject parameter pollution: the `page` param must appear at most once.
         # Duplicate page= values (e.g. ?page=3&page=2&page=3) are a bot
@@ -471,6 +478,31 @@ class RateLimitMiddleware:
         response = self.get_response(request)
         self._count_error(request, response, decision['ip'])
         return response
+
+    # ------------------------------------------------------------------
+    # Trap URLs
+    # ------------------------------------------------------------------
+
+    def _is_trap(self, request):
+        if not self.trap_block_seconds or not self._trap_path.match(request.path):
+            return False
+        user = getattr(request, 'user', None)
+        if user and user.is_authenticated:
+            return False
+        # Any site can make its visitors' browsers request a trap here (<img>,
+        # link) to get them blocked; browsers identify those requests.
+        return request.META.get('HTTP_SEC_FETCH_SITE') != 'cross-site'
+
+    def _spring_trap(self, request):
+        ip = get_client_ip(request)
+        _set_block(RL_IP_BLOCKED.format(ip=ip), _index_shard(ip, RL_INDEX_BLOCKED_IPS), self.trap_block_seconds)
+        logger.warning(
+            'ratelimit_block layer=django reason=trap_url ip=%s path=%s namespace=%s',
+            ip, request.path, _NAMESPACE,
+            extra={'ua': request.META.get('HTTP_USER_AGENT', '')},
+        )
+        self._inc_block_metric('trap_url')
+        return HttpResponse(status=404)
 
     # ------------------------------------------------------------------
     # /api/ handling

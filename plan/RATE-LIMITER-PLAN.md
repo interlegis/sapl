@@ -788,6 +788,7 @@ Roll out to canary pods first; promote check-by-check in order of false-positive
 | Order | Check | Reason | Risk | Condition to promote |
 |-------|-------|--------|------|---------------------|
 | nginx | scanner extensions | `return 444` in `sapl.conf` for `.php`/`.asp`/etc. | Zero | Gunicorn never sees these requests |
+| 0th | `trap_url` | One anonymous request for a path only scanners use (`RATE_LIMIT_TRAP_PATH`) | Low | Blocks for `RATE_LIMIT_TRAP_BLOCK_SECONDS` (3600; 0 disables); requests sent by another site (`Sec-Fetch-Site: cross-site`) do not count |
 | 0th | `quota_daily` / `quota_weekly` | Per-consumer daily/weekly cap on `/api/` paths | Low | Limits set well above per-minute rate (500/day anon, 5 000/day auth) |
 | 1st | `known_ua` | Substring in hardcoded `BOT_UA_FRAGMENTS` list | Zero | UA strings are deterministic |
 | 2nd | `redis_ua` | Token hash in `rl:bot:ua:blocked` SET | Zero | Keys only set manually by operators |
@@ -1243,7 +1244,7 @@ Redis PDF caching would solve "high request volume reaching the file layer" — 
 | 1 | IP error counter, pages, hourly | `rl:{ns}:ip:{ip}:errs:h:{bucket}` | 1 h | 150 (`RATE_LIMIT_ERRORS_SUSTAINED`) | `RL_IP_ERRORS_SUSTAINED` |
 | 1 | IP error counter, `/api/` | `rl:api:ns:{ns}:ip:{ip}:errs:{bucket}` | 60 s | 20 (`RATE_LIMIT_ERRORS`) | `RL_API_IP_ERRORS` |
 | 1 | IP error counter, `/api/`, hourly | `rl:api:ns:{ns}:ip:{ip}:errs:h:{bucket}` | 1 h | 150 (`RATE_LIMIT_ERRORS_SUSTAINED`) | `RL_API_IP_ERRORS_SUSTAINED` |
-| 1 | IP blocked marker | `rl:ip:{ip}:blocked` | 300 s | — | `RL_IP_BLOCKED` |
+| 1 | IP blocked marker | `rl:ip:{ip}:blocked` | 300 s; 3600 s for trap URLs (`RATE_LIMIT_TRAP_BLOCK_SECONDS`) | — | `RL_IP_BLOCKED` |
 | 1 | Blocked-IP ZSET index | `rl:index:blocked_ips:{0..N-1}` | self-pruning ZSET, score=expiry ts, N=`RATE_LIMITER_INDEX_SHARDS` (default 3) | — | `RL_INDEX_BLOCKED_IPS` |
 | 1 | User rate-limit counter | `rl:{ns}:user:{uid}:reqs` | 60 s | 240 (`RATE_LIMITER_RATE_AUTHENTICATED`) | `RL_USER_REQUESTS` |
 | 1 | User blocked marker | `rl:{ns}:user:{uid}:blocked` | 300 s | — *(not written on rate breach; window resets naturally)* | `RL_USER_BLOCKED` |
