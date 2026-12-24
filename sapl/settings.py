@@ -13,6 +13,7 @@ Quick-start development settings - unsuitable for production
 See https://docs.djangoproject.com/en/1.8/howto/deployment/checklist/
 
 """
+import ipaddress
 import logging
 import socket
 import sys
@@ -192,7 +193,7 @@ REST_FRAMEWORK = {
         "sapl.api.permissions.SaplModelPermissions",
     ),
     "DEFAULT_AUTHENTICATION_CLASSES": (
-        'rest_framework.authentication.TokenAuthentication',
+        'sapl.api.authentication.TokenComValidadeAuthentication',
         "rest_framework.authentication.SessionAuthentication",
     ),
 
@@ -250,7 +251,14 @@ CACHES = {
         'BACKEND': 'django.core.cache.backends.filebased.FileBasedCache',
         'LOCATION': '/var/tmp/django_cache',
         'OPTIONS': {"MAX_ENTRIES": 10000},
-    }
+    },
+    # Contadores de falhas de login (sapl.base.limite_login), separados para
+    # não serem descartados quando o cache padrão enche.
+    'ratelimit': {
+        'BACKEND': 'django.core.cache.backends.filebased.FileBasedCache',
+        'LOCATION': '/var/tmp/django_ratelimit_cache',
+        'OPTIONS': {"MAX_ENTRIES": 5000},
+    },
 }
 
 ROOT_URLCONF = 'sapl.urls'
@@ -361,6 +369,48 @@ MAX_IMAGE_UPLOAD_SIZE = 2 * 1024 * 1024  # 2MB
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024  # 10MB
 
 RATE_LIMITER_RATE = config('RATE_LIMITER_RATE', default='35/m')
+
+# Envios de /login/ e de /admin/login/ por endereço, com ou sem sucesso.
+LOGIN_RATE = config('LOGIN_RATE', default='35/m')
+
+
+def _limite_de_falhas(valor):
+    """'10/15m' -> (10, 900); vazio desativa o limite."""
+    valor = str(valor).strip()
+    if not valor:
+        return None
+    maximo, periodo = valor.split('/')
+    segundos = {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}[periodo[-1]]
+    return int(maximo), int(periodo[:-1] or 1) * segundos
+
+
+# Falhas de login aceitas antes de recusar novas tentativas até o fim do
+# período (sapl.base.limite_login). O limite por usuário, somando todos os
+# endereços, é mais alto porque permite a terceiros bloquear um nome conhecido.
+LOGIN_FALHAS_USUARIO_IP = config('LOGIN_FALHAS_USUARIO_IP', default='10/15m',
+                                 cast=_limite_de_falhas)
+LOGIN_FALHAS_IP = config('LOGIN_FALHAS_IP', default='30/15m',
+                         cast=_limite_de_falhas)
+LOGIN_FALHAS_USUARIO = config('LOGIN_FALHAS_USUARIO', default='100/h',
+                              cast=_limite_de_falhas)
+
+AUTHENTICATION_BACKENDS = [
+    'sapl.base.limite_login.LimiteDeFalhasBackend',
+    'django.contrib.auth.backends.ModelBackend',
+]
+
+# Validade do token de API, em dias. Vazio: não expira.
+API_TOKEN_TTL_DAYS = config(
+    'API_TOKEN_TTL_DAYS', default='30',
+    cast=lambda v: int(v) if str(v).strip() else None)
+
+# Endereços ou redes que podem obter token em /api/auth/token, separados por
+# vírgula (ex.: 200.1.1.1,200.2.0.0/24). Vazio: qualquer um. Atrás de um proxy
+# público, como o Cloudflare, o endereço visto é o do proxy.
+API_TOKEN_IPS = config(
+    'API_TOKEN_IPS', default='',
+    cast=lambda v: [ipaddress.ip_network(ip.strip(), strict=False)
+                    for ip in str(v).split(',') if ip.strip()])
 
 # Internationalization
 # https://docs.djangoproject.com/en/1.8/topics/i18n/

@@ -1,4 +1,5 @@
 import pytest
+from django.core.cache import caches
 from django_webtest import DjangoTestApp, WebTestMixin
 from rest_framework.throttling import AnonRateThrottle, ScopedRateThrottle
 
@@ -13,6 +14,12 @@ def sem_limite_de_requisicoes_da_api(monkeypatch):
     monkeypatch.setattr(AnonRateThrottle, 'THROTTLE_RATES', {'anon': None})
     monkeypatch.setattr(ScopedRateThrottle, 'THROTTLE_RATES',
                         {'auth_token': None})
+
+
+@pytest.fixture(autouse=True)
+def sem_falhas_de_login_acumuladas():
+    """Os contadores de falhas também ficam no cache entre os testes."""
+    caches['ratelimit'].clear()
 
 
 class OurTestApp(DjangoTestApp):
