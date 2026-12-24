@@ -137,7 +137,7 @@ SOLR_COLLECTION = config('SOLR_COLLECTION', cast=str, default='sapl')
 
 if USE_SOLR:
     HAYSTACK_SIGNAL_PROCESSOR = 'haystack.signals.RealtimeSignalProcessor'  # enable auto-index
-    SEARCH_BACKEND = 'haystack.backends.solr_backend.SolrEngine'
+    SEARCH_BACKEND = 'sapl.base.solr_backend.SaplSolrEngine'
     SEARCH_URL = ('URL', '{}/solr/{}'.format(SOLR_URL, SOLR_COLLECTION))
 
 #  BATCH_SIZE: default is 1000 if omitted, avoid Too Large Entity Body errors
@@ -163,6 +163,7 @@ MIDDLEWARE = [
     'sapl.middleware.endpoint_restriction.EndpointRestrictionMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'sapl.middleware.log_usuario.LogUsuarioMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'django.middleware.security.SecurityMiddleware',

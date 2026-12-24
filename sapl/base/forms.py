@@ -69,7 +69,8 @@ class UserAdminForm(ModelForm):
         strip=False,
         required=False,
         widget=forms.PasswordInput(),
-        help_text='Deixe os campos em branco para não fazer alteração de senha')
+        help_text='Deixe os campos em branco para não fazer alteração de senha. '
+                  'Trocar a senha também troca o token de API.')
 
     new_password2 = forms.CharField(
         label='Confirmar senha',
