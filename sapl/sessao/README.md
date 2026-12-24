@@ -117,6 +117,38 @@ the `Orador*Crud` create/update/delete views (via
 alongside the polling removal — before that, polling was quietly masking
 the gap (500ms–3s of staleness, not "never updates").
 
+## Rodadas de votação and the audit trail
+
+Each opening of a vote on an `OrdemDia`/`ExpedienteMateria` is a
+`RodadaVotacao` (public `uuid`, `numero` 1, 2, 3... per item, `situacao`
+aberta → registrada | cancelada | anulada). The lifecycle lives on the
+models, not in the views: `AbstractOrdemDia.save()` calls
+`sapl.sessao.rodada.sincronizar_rodada()`, so every path that flips
+`votacao_aberta` (legacy screens, bloco, leitura, the v2 Mesa, an API
+PATCH, the #3866 lote) opens or closes the rodada. `fechar_votacao_materia`
+cancels the open rodada or annuls the registered one before deleting votes.
+`VotoParlamentar`/`RegistroVotacao` link themselves to the open rodada on
+`save()`.
+
+Every vote for a matéria goes through `sapl.painel.voto.registrar_voto()`,
+whatever the client (tablet page or API, Mesa over WS or HTTP). Under
+`select_for_update` of the item, it checks the request's `rodada_id`
+against the open rodada, deduplicates by `request_id`, rejects a stale
+`seq` and checks eligibility. A late request from an annulled rodada gets
+409 `rodada_encerrada` instead of landing in the reopened one.
+`EventoVotacao` is append-only: abertura, votes accepted, changed or
+refused, registro blocked or reopened, encerramento, cancelamento and
+anulação, with user, IP, canal and request_id. The trail survives the
+deletion of the votes.
+
+The shared base (`AbstractRodadaBase`, `AbstractEventoVotacao`, error codes
+and receipts) is in `sapl/votacao/`, a non-app package so that the eleição
+da Mesa (#3899) can reuse it. Third-party tablet contract:
+`docs/api-voto-individual.md`. Rehearsal data:
+`manage.py rodadas_votacao --sessao <id> [--marcar-ensaio ...]`.
+Diagrams: `docs/diagrams/votacao-parlamentar.svg`,
+`docs/diagrams/votacao-operador.svg`.
+
 ## Running it (for humans)
 
 ```
