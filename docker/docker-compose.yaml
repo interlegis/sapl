@@ -32,6 +32,13 @@ services:
       - "8983:8983"
     networks:
       - sapl-net
+  saplredis:
+    image: redis:7-alpine
+    restart: always
+    container_name: redis
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    networks:
+      - sapl-net
   sapl:
     image: interlegis/sapl:3.1.165
 #    build:
@@ -56,6 +63,7 @@ services:
       SOLR_URL: http://solr:solr@saplsolr:8983
       IS_ZK_EMBEDDED: 'True'
       ENABLE_SAPN: 'False'
+      REDIS_URL: 'redis://saplredis:6379/0'
       # Endereço público (só esquema e host) usado nos links enviados por
       # e-mail. Sem ele, e com ALLOWED_HOSTS aberto, a recuperação de senha
       # fica desativada.
@@ -70,6 +78,7 @@ services:
     depends_on:
       - sapldb
       - saplsolr
+      - saplredis
     ports:
       - "80:80"
     networks:

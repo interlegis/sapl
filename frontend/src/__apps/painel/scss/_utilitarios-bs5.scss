@@ -1,0 +1,31 @@
+// Utilitários do Bootstrap 5 usados pelo telão e pelo tablet. O resto do
+// SAPL usa o Bootstrap 4 do bundle global; antes estes vinham do Bootstrap 5
+// inteiro, carregado de uma CDN (o telão sem internet perdia o layout).
+// Valores iguais aos do Bootstrap 5.3.
+
+.fs-1 { font-size: calc(1.375rem + 1.5vw) !important; }
+.fs-2 { font-size: calc(1.325rem + 0.9vw) !important; }
+.fs-3 { font-size: calc(1.3rem + 0.6vw) !important; }
+.fs-4 { font-size: calc(1.275rem + 0.3vw) !important; }
+.fs-6 { font-size: 1rem !important; }
+
+@media (min-width: 1200px) {
+  .fs-1 { font-size: 2.5rem !important; }
+  .fs-2 { font-size: 2rem !important; }
+  .fs-3 { font-size: 1.75rem !important; }
+  .fs-4 { font-size: 1.5rem !important; }
+}
+
+.font-monospace { font-family: SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace !important; }
+.fst-italic { font-style: italic !important; }
+.fw-bold { font-weight: 700 !important; }
+.opacity-75 { opacity: 0.75 !important; }
+
+.gap-3 { gap: 1rem !important; }
+.row.g-3 { row-gap: 1rem; }
+
+.me-2 { margin-right: 0.5rem !important; }
+.pe-4 { padding-right: 1.5rem !important; }
+.text-end { text-align: right !important; }
+.bottom-0 { bottom: 0 !important; }
+.min-vh-100 { min-height: 100vh !important; }

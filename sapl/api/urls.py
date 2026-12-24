@@ -6,6 +6,7 @@ from sapl.api.deprecated import SessaoPlenariaViewSet
 from sapl.api.views import ObtemToken, recria_token, SaplApiViewSetConstrutor
 
 from .apps import AppConfig
+from .voto_individual import EstadoVotanteView, VotoVotanteView
 from .views_health import HealthzView, ReadyzView
 
 app_name = AppConfig.name
@@ -31,7 +32,15 @@ urlpatterns_api_doc = [
     url('^schema/', SpectacularAPIView.as_view(), name='schema_api'),
 ]
 
+urlpatterns_voto_individual = [
+    url(r'^sessao/votante/estado/$', EstadoVotanteView.as_view(),
+        name='votante_estado'),
+    url(r'^sessao/votante/voto/$', VotoVotanteView.as_view(),
+        name='votante_voto'),
+]
+
 urlpatterns = [
+    url(r'^api/', include(urlpatterns_voto_individual)),
     url(r'^api/', include(urlpatterns_api_doc)),
     url(r'^api/', include(urlpatterns_router)),
 

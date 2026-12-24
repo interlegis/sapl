@@ -12,7 +12,8 @@ def sem_limite_de_requisicoes_da_api(monkeypatch):
     """
     monkeypatch.setattr(AnonRateThrottle, 'THROTTLE_RATES', {'anon': None})
     monkeypatch.setattr(ScopedRateThrottle, 'THROTTLE_RATES',
-                        {'auth_token': None})
+                        {'auth_token': None, 'voto_individual': None,
+                         'voto_individual_estado': None})
 
 
 class OurTestApp(DjangoTestApp):

@@ -1,0 +1,40 @@
+sequenceDiagram
+    autonumber
+    actor P as Parlamentar
+    participant T as "Tablet (SAPL v2 ou terceiro)"
+    participant A as "api/voto_individual.py"
+    participant S as "painel/voto.py registrar_voto()"
+    participant DB as Banco
+    participant WS as "WS /ws/painel/sessao_id/"
+
+    T->>A: GET /api/sessao/votante/estado/ (Token ou sessão)
+    A-->>T: rodada_id R2, item, opcoes, pode_votar, recibo
+    T->>WS: conecta, recebe snapshot (item_aberto.rodada_id)
+    P->>T: toca Sim
+    T->>T: request_id novo, seq+1
+    T->>A: "POST votante/voto/ {rodada_id: R2, voto, request_id, seq}"
+    Note over A: ScopedRateThrottle 30/min por conta (429 + Retry-After)
+    A->>S: "registrar_voto(parlamentar da conta, canal=tablet_api)"
+    S->>DB: RodadaVotacao por uuid
+    S->>DB: select_for_update do item, relê a rodada
+    S->>DB: request_id já gravado nesta rodada?
+    alt reenvio
+        S-->>A: recibo original (reenvio=true), 200
+    else pedido novo
+        S->>S: rodada aberta e votacao_aberta? seq maior que o último? ativo, presente, nominal, registro livre, sem RegistroVotacao
+        S->>DB: VotoParlamentar(rodada=R2) + EventoVotacao voto_aceito ou voto_alterado
+        S-->>A: recibo {evento_id, rodada_id, voto, seq, registrado_em}, 201
+    end
+    A-->>T: recibo
+    A->>WS: on_commit: snapshot público (Voto Informado) e da Mesa (voto real)
+    opt resposta perdida (8 s sem resposta)
+        T->>A: "GET votante/voto/?rodada_id=R2&request_id=..."
+        A-->>T: recibo, ou 404 sem_voto e reenvia o mesmo request_id
+    end
+    opt pedido atrasado da rodada R1 (anulada e reaberta)
+        T->>A: "POST {rodada_id: R1, ...}"
+        A->>S: registrar_voto
+        S-->>A: 409 rodada_encerrada
+        Note over S,DB: rollback, depois EventoVotacao voto_recusado (rodada R1, codigo) em transação própria
+        A-->>T: 409, tablet lê o estado de novo
+    end

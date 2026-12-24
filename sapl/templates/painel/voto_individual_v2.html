@@ -1,0 +1,41 @@
+{% load i18n %}
+{% load common_tags %}
+{% load render_bundle from webpack_loader %}
+{% load webpack_static from webpack_loader %}
+
+<!DOCTYPE HTML>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>{% block head_title %}{% trans 'SAPL - Sistema de Apoio ao Processo Legislativo' %}{% endblock %}</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    {% render_chunk_vendors 'css' %}
+    {% render_bundle 'global' 'css' %}
+    {% render_bundle 'voto-individual' 'css' %}
+</head>
+<body>
+<style>[v-cloak]{display:none}</style>
+<input type="hidden" id="csrf-token" value="{{ csrf_token }}">
+
+{% for message in messages %}
+<div class="alert alert-danger m-2" role="alert">{{ message }}</div>
+{% endfor %}
+
+<div id="voto-individual-app" v-cloak data-sessao-id="{{ sessao_id }}">
+    <ws-status-banner :status="wsStatus" :message="wsErrorMessage"></ws-status-banner>
+    <voto-individual ref="votoIndividual" @votou="fetchStatus"></voto-individual>
+</div>
+
+{# Antes do bundle: o app lê estas URLs no mounted(). #}
+<script type="text/javascript">
+    window.VOTO_INDIVIDUAL_URL = "{% url 'sapl.painel:voto_individual' %}";
+    window.VOTO_INDIVIDUAL_STATUS_URL = "{% url 'sapl.painel:voto_individual_status' %}";
+    window.VOTO_INDIVIDUAL_API_URL = "{% url 'sapl.api:votante_voto' %}";
+</script>
+
+{% render_chunk_vendors 'js' %}
+{% render_bundle 'global' 'js' %}
+{% render_bundle 'voto-individual' 'js' %}
+</body>
+</html>
