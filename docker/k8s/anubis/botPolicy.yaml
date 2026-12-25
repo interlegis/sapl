@@ -17,10 +17,24 @@ bots:
       algorithm: fast
       difficulty: 2
 
-# O nginx entende 200 como liberado: DENY precisa ser 403.
+# O nginx entende 200 como liberado: DENY precisa ser 403. A página do desafio
+# também sai com 403, para um script não gravá-la como se fosse o documento; o
+# navegador a executa do mesmo jeito.
 status_codes:
-  CHALLENGE: 200
+  CHALLENGE: 403
   DENY: 403
+
+# Rodapé da página do desafio. CONTATO: e-mail ou telefone de quem libera acessos.
+impressum:
+  footer: >-
+    Seu sistema baixa documentos automaticamente? Peça a liberação do
+    endereço IP dele: CONTATO
+  page:
+    title: Acesso automatizado aos documentos
+    body: >-
+      <p>O download de documentos exige um navegador com JavaScript. Para
+      liberar um sistema, informe o endereço IP de origem, o responsável e a
+      finalidade: CONTATO</p>
 
 # Um sidecar por pod e uma réplica: basta a memória. Com mais réplicas, use
 # backend valkey, para o desafio emitido por um pod valer em outro.
