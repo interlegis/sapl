@@ -360,6 +360,16 @@ start_services() {
   envsubst '${NGINX_BURST_GENERAL} ${NGINX_BURST_MEDIA} ${NGINX_BURST_API} ${NGINX_BURST_HEAVY}' \
     < /etc/nginx/conf.d/sapl.conf.template \
     > /etc/nginx/conf.d/sapl.conf
+  # Anubis (docker/k8s/anubis): sem ANUBIS_URL os arquivos não existem e o
+  # sapl.conf não inclui nada.
+  rm -f /etc/nginx/anubis/*.conf
+  if [[ -n "${ANUBIS_URL:-}" ]]; then
+    export ANUBIS_URL="${ANUBIS_URL%/}"
+    envsubst '${ANUBIS_URL} ${NGINX_BURST_GENERAL}' \
+      < /etc/nginx/anubis-templates/server.conf > /etc/nginx/anubis/server.conf
+    cp /etc/nginx/anubis-templates/check.conf /etc/nginx/anubis/check.conf
+    log "Anubis enabled for public documents: $ANUBIS_URL"
+  fi
   # sapl_redis.lua connects through nginx sockets, which resolve REDIS_URL's
   # host only with a resolver directive, not via /etc/resolv.conf. Its search
   # domains are not applied either: use a name the nameserver resolves as is.

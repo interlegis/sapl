@@ -1,0 +1,62 @@
+# Guarda os desafios em andamento (30 min). Nada aqui precisa sobreviver a um
+# reinício: os cookies já emitidos são conferidos com a chave, não com o Valkey.
+# Basta uma réplica: sem o Valkey, o Anubis sai do Service e o nginx das casas
+# entrega os documentos sem desafio.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: valkey
+  namespace: sapl-anubis
+  labels: {app: valkey}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: valkey}}
+  template:
+    metadata: {labels: {app: valkey}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: valkey
+          image: valkey/valkey:8.1.13-alpine
+          args:
+            - valkey-server
+            - --save
+            - ""
+            - --appendonly
+            - "no"
+            - --maxmemory
+            - 512mb
+            - --maxmemory-policy
+            - volatile-ttl
+          ports: [{name: valkey, containerPort: 6379}]
+          readinessProbe:
+            exec: {command: [valkey-cli, ping]}
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            exec: {command: [valkey-cli, ping]}
+            periodSeconds: 15
+            timeoutSeconds: 3
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "1", memory: 768Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: valkey
+  namespace: sapl-anubis
+  labels: {app: valkey}
+spec:
+  selector: {app: valkey}
+  ports: [{name: valkey, port: 6379, targetPort: valkey}]
