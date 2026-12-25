@@ -80,9 +80,11 @@ docker exec "$NGX" sh -c '
     < /src/sapl.conf > /etc/nginx/conf.d/sapl.conf'
 
 PUB=/media/sapl/public
+ANEXOS=/materia/docacessorio
 start_nginx ""
 expect "off: PDF"                         "200 application/pdf"  "$PDF" "$CHROME_UA" 198.51.100.8
 expect "off: session document -> Django"  502 $PUB/sessaoplenaria/1/ata/a.pdf "$CHROME_UA" 198.51.100.8
+expect "off: attachment bundle -> Django" 502 $ANEXOS/pdf/1 "$CHROME_UA" 198.51.100.8
 expect "off: no challenge page"           502 /.within.website/ "$CHROME_UA" 198.51.100.8
 
 start_nginx http://127.0.0.1:8923
@@ -95,11 +97,15 @@ expect "no User-Agent"                    307 "$PDF" "" 198.51.100.9
 expect "forged cookie"                    307 "$PDF" "$CHROME_UA" 198.51.100.8 -b 'anubis-cookie-auth=x'
 expect "range request"                    307 "$PDF" "$CHROME_UA" 198.51.100.8 -r 0-3
 expect "upper case extension"             307 "${PDF%pdf}PDF" "$CHROME_UA" 198.51.100.8
-expect "challenge page"                   "200 text/html" "/.within.website/?redir=http%3A%2F%2Fsapl.teste$PDF" "$CHROME_UA" 198.51.100.8
+expect "challenge page"                   "403 text/html" "/.within.website/?redir=http%3A%2F%2Fsapl.teste$PDF" "$CHROME_UA" 198.51.100.8
 expect "Googlebot from a Google address"  "200 application/pdf" "$PDF" "$GOOGLE_UA" 66.249.66.1
 expect "fake Googlebot"                   307 "$PDF" "$GOOGLE_UA" 198.51.100.8
 expect "image is not checked"             "200 image/jpeg" "${PDF%texto.pdf}foto.jpg" "$CHROME_UA" 198.51.100.8
 expect "session document"                 307 $PUB/sessaoplenaria/1/ata/a.pdf "$CHROME_UA" 198.51.100.8
+expect "attachment bundle, PDF"           "307*redir=http%3A%2F%2Fsapl.teste%2Fmateria%2Fdocacessorio%2Fpdf%2F1" $ANEXOS/pdf/1 "$CHROME_UA" 198.51.100.8
+expect "attachment bundle, ZIP"           307 $ANEXOS/zip/1 "$CHROME_UA" 198.51.100.8
+expect "attachment bundle, Googlebot"     502 $ANEXOS/pdf/1 "$GOOGLE_UA" 66.249.66.1
+expect "attachment list is not checked"   502 /materia/1/documentoacessorio "$CHROME_UA" 198.51.100.8
 expect "restricted document -> Django"    502 $PUB/documentoadministrativo/1/a.pdf "$CHROME_UA" 198.51.100.8
 expect "private/ -> Django"               502 /media/sapl/private/proposicao/1/a.pdf "$CHROME_UA" 198.51.100.8
 expect "API is not checked"               502 /api/materia/ "$CHROME_UA" 198.51.100.8
