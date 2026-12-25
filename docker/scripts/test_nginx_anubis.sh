@@ -49,14 +49,21 @@ expect() {        # name, expected prefix or *pattern*, then req args
   else printf 'FAIL  %s: expected %s, got %s\n' "$name" "$want" "$got"; FAILS=$((FAILS + 1)); fi
 }
 
+# The Compose policy (used here) and the Kubernetes one differ only in what comes
+# after the rules, status codes and footer.
+rules() { sed -n '/^bots:/,/^store:/p' "$1" | grep -vE '^ *(#|$)'; }
+if [[ "$(rules "$ROOT/docker/anubis/botPolicy.yaml")" == "$(rules "$ROOT/docker/k8s/anubis/botPolicy.yaml")" ]]
+then echo "ok    Compose and Kubernetes policies have the same rules"
+else echo "FAIL  Compose and Kubernetes policies have different rules"; FAILS=$((FAILS + 1)); fi
+
 docker rm -f "$ANB" "$NGX" >/dev/null 2>&1 || true
 docker run -d --name "$NGX" -p 127.0.0.1:18081:80 debian:bookworm-slim sleep infinity >/dev/null
-# Shares the network namespace with nginx, as a sidecar does in a pod.
+# Shares the network namespace with nginx, so no Docker network is needed.
 docker run -d --name "$ANB" --network "container:$NGX" -e BIND=:8923 -e TARGET=" " \
   -e POLICY_FNAME=/data/cfg/botPolicy.yaml -e COOKIE_SAME_SITE=Lax \
   -e REDIRECT_DOMAINS=sapl.teste,localhost:18081 \
   -e ED25519_PRIVATE_KEY_HEX="$(openssl rand -hex 32)" \
-  -v "$ROOT/docker/k8s/anubis:/data/cfg:ro" "$IMG" >/dev/null
+  -v "$ROOT/docker/anubis:/data/cfg:ro" "$IMG" >/dev/null
 
 echo "Installing nginx packages..."
 docker exec "$NGX" sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends \

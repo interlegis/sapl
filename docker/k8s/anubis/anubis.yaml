@@ -1,0 +1,117 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: anubis
+  namespace: sapl-anubis
+  labels: {app: anubis}
+spec:
+  # Por disponibilidade, não por carga: uma réplica cobre o pico.
+  replicas: 3
+  strategy:
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector: {matchLabels: {app: anubis}}
+  template:
+    metadata: {labels: {app: anubis}}
+    spec:
+      automountServiceAccountToken: false
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: {matchLabels: {app: anubis}}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: anubis
+          image: ghcr.io/techarohq/anubis:v1.29.1
+          env:
+            - {name: BIND, value: ":8923"}
+            # Um espaço: só responde ao auth_request, sem proxy.
+            - {name: TARGET, value: " "}
+            - {name: POLICY_FNAME, value: /data/cfg/botPolicy.yaml}
+            # Endereços para onde o visitante pode voltar depois do desafio. Fora
+            # desta lista ele recebe um erro: inclua o domínio antes de ligar a casa.
+            - {name: REDIRECT_DOMAINS, value: "*.leg.br,sapl.parlamento.gw,sapl.parlamentomercosur.org"}
+            - {name: COOKIE_SAME_SITE, value: Lax}
+            # A mesma chave em todas as réplicas. Veja no README.md como criá-la.
+            - name: ED25519_PRIVATE_KEY_HEX
+              valueFrom:
+                secretKeyRef: {name: anubis-key, key: ED25519_PRIVATE_KEY_HEX}
+          ports:
+            - {name: http, containerPort: 8923}
+            - {name: metrics, containerPort: 9090}
+          # Só diz que o Anubis está no ar; o container "ready" confere os desafios.
+          readinessProbe:
+            httpGet: {path: /healthz, port: metrics}
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: {path: /healthz, port: metrics}
+            periodSeconds: 15
+            timeoutSeconds: 3
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: "1", memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: policy, mountPath: /data/cfg, readOnly: true}
+        # Tira o pod do Service quando o Anubis não consegue emitir desafios (sem o
+        # Valkey, por exemplo): o visitante receberia 500, enquanto sem nenhum pod
+        # pronto o nginx das casas entrega os documentos sem desafio. O cookie só é
+        # enviado depois que o desafio foi gravado. Um httpGet no próprio Anubis
+        # não serve: ele rejeita o 403 da página do desafio.
+        - name: ready
+          image: valkey/valkey:8.1.13-alpine
+          command: [sh, -c, "trap 'exit 0' TERM; sleep infinity & wait"]
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                # nc, e não wget: o do BusyBox esconde os cabeçalhos de um 403. O
+                # sleep mantém a conexão aberta; sem ele, o Anubis entende que o
+                # cliente saiu e descarta o desafio.
+                - >-
+                  { printf 'GET /.within.website/ HTTP/1.0\r\nX-Real-IP: 192.0.2.1\r\nUser-Agent: Mozilla/5.0 readiness-probe\r\nAccept-Encoding: gzip\r\n\r\n'; sleep 1; }
+                  | nc -w 2 127.0.0.1 8923
+                  | grep -qa 'cookie-verification[^=]*=[^;]'
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 2
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 100m, memory: 32Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+      volumes:
+        - name: policy
+          configMap: {name: anubis-policy}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: anubis
+  namespace: sapl-anubis
+  labels: {app: anubis}
+spec:
+  selector: {app: anubis}
+  ports:
+    - {name: http, port: 8923, targetPort: http}
+    - {name: metrics, port: 9090, targetPort: metrics}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: anubis
+  namespace: sapl-anubis
+spec:
+  maxUnavailable: 1
+  selector: {matchLabels: {app: anubis}}
