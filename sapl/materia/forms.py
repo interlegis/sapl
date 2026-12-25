@@ -1657,7 +1657,7 @@ class TipoProposicaoSelect(Select):
         option = super().create_option(name, value, label, selected,
                                        index, subindex=subindex, attrs=attrs)
         if value:
-            tipo = TipoProposicao.objects.get(id=value)
+            tipo = TipoProposicao.objects.get(id=str(value))
             option['attrs']['data-has-perfil'] = str(tipo.perfis.exists())
 
         return option

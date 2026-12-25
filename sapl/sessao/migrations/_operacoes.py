@@ -1,6 +1,21 @@
 from django.db import migrations
 
 
+def _normaliza_predicado(sql):
+    """
+    O Django 2.2 gera '"votacao_aberta" = true'; a partir do 3.1, só
+    '"votacao_aberta"'. Os dois índices são equivalentes.
+    """
+    if not sql:
+        return None
+    sql = sql.replace('"', '').strip()
+    if sql.startswith('(') and sql.endswith(')'):
+        sql = sql[1:-1]
+    if sql.endswith(' = true'):
+        sql = sql[:-len(' = true')]
+    return sql
+
+
 class AddConstraintSeAusente(migrations.AddConstraint):
     """
     AddConstraint que aproveita um índice já existente com o mesmo nome, desde
@@ -46,7 +61,8 @@ class AddConstraintSeAusente(migrations.AddConstraint):
             predicado = '({})'.format(condicao.replace('"', ''))
         if not (existente['unique'] and existente['valid'] and
                 existente['columns'] == colunas and
-                existente['predicado'] == predicado):
+                _normaliza_predicado(existente['predicado']) ==
+                _normaliza_predicado(predicado)):
             esperado = '({}){}'.format(
                 ', '.join(colunas), ' WHERE ' + predicado if predicado else '')
             raise ValueError(

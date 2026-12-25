@@ -2,5 +2,5 @@
 {% load i18n crispy_forms_tags %}
 
 {% block base_content %}
-  {% crispy form %}
+  {% if form %}{% crispy form %}{% endif %}
 {% endblock base_content %}
