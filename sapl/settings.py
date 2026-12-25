@@ -274,12 +274,20 @@ TEMPLATES = [
                 'sapl.context_processors.google_recaptcha_configured',
                 'sapl.context_processors.enable_sapn',
             ],
-            'debug': DEBUG
+            'debug': DEBUG,
+            # django_admin_bootstrapped ainda usa {% load admin_static %},
+            # removida no Django 3.0.
+            'libraries': {'admin_static': 'django.templatetags.static'},
         },
     },
 ]
 
 WSGI_APPLICATION = 'sapl.wsgi.application'
+
+DEFAULT_AUTO_FIELD = 'django.db.models.AutoField'
+# Mantém sessões e links de senha válidos se for preciso voltar ao Django 2.2.
+# Remover na release seguinte à da atualização.
+DEFAULT_HASHING_ALGORITHM = 'sha1'
 
 # Database
 # https://docs.djangoproject.com/en/1.8/ref/settings/#databases
@@ -376,29 +384,6 @@ if not TIME_ZONE:
 USE_I18N = True
 USE_L10N = True
 USE_TZ = True
-
-
-##
-## Monkey patch of the Django 2.2 because latest version of psycopg2 returns DB time zone as UTC,
-## but Django 2.2 requires an int! This should be removed once we are able to upgrade to Django >= 4
-##
-import importlib
-from django.utils.timezone import utc
-
-pg_utils = importlib.import_module("django.db.backends.postgresql.utils")
-
-
-def _compat_utc_tzinfo_factory(offset):
-    try:
-        minutes = int(offset.total_seconds() // 60) if hasattr(offset, "total_seconds") else int(offset)
-    except Exception:
-        raise AssertionError("database connection isn't set to UTC")
-    if minutes != 0:
-        raise AssertionError("database connection isn't set to UTC")
-    return utc
-
-
-pg_utils.utc_tzinfo_factory = _compat_utc_tzinfo_factory
 
 # DATE_FORMAT = 'N j, Y'
 DATE_FORMAT = 'd/m/Y'
