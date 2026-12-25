@@ -95,6 +95,12 @@ services:
       TZ: America/Sao_Paulo
       REDIS_URL: redis://saplredis:6379
       CACHE_BACKEND: redis
+      # Desafio do Anubis para baixar documentos públicos. Vazio = desligado.
+      # Para ligar, no ambiente ou em docker/.env:
+      #   ANUBIS_URL=http://saplanubis:8923
+      # Requer uma imagem com docker/config/nginx/anubis/; as anteriores ignoram
+      # a variável.
+      ANUBIS_URL: ${ANUBIS_URL:-}
     volumes:
       - sapl_data:/var/interlegis/sapl/data
       - sapl_media:/var/interlegis/sapl/media
@@ -104,6 +110,31 @@ services:
       - saplredis
     ports:
       - "80:80"
+    networks:
+      - sapl-net
+
+  # Só é consultado se ANUBIS_URL estiver definido no serviço sapl. Não publique a
+  # porta: o Anubis confia no X-Real-IP que recebe do nginx.
+  saplanubis:
+    image: ghcr.io/techarohq/anubis:v1.29.1
+    restart: always
+    container_name: anubis
+    labels:
+      NAME: "anubis"
+    environment:
+      BIND: ":8923"
+      TARGET: " "   # um espaço: só responde ao auth_request
+      POLICY_FNAME: /data/cfg/botPolicy.yaml
+      # Endereços públicos do SAPL, separados por vírgula (com a porta, se não for
+      # a padrão). Fora desta lista, o visitante recebe um erro após o desafio.
+      REDIRECT_DOMAINS: ${ANUBIS_REDIRECT_DOMAINS:-localhost,*.leg.br}
+      COOKIE_SAME_SITE: Lax
+      # Este compose serve HTTP, em que o navegador recusa cookies Secure e o
+      # desafio se repetiria sem fim. Atrás de HTTPS, use "true" nos dois.
+      COOKIE_SECURE: "false"
+      COOKIE_PARTITIONED: "false"
+    volumes:
+      - ./anubis:/data/cfg:ro
     networks:
       - sapl-net
 

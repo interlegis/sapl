@@ -24,20 +24,30 @@ status_codes:
   CHALLENGE: 403
   DENY: 403
 
-# Rodapé da página do desafio. CONTATO: e-mail ou telefone de quem libera acessos.
-impressum:
-  footer: >-
-    Seu sistema baixa documentos automaticamente? Peça a liberação do
-    endereço IP dele: CONTATO
-  page:
-    title: Acesso automatizado aos documentos
-    body: >-
-      <p>O download de documentos exige um navegador com JavaScript. Para
-      liberar um sistema, informe o endereço IP de origem, o responsável e a
-      finalidade: CONTATO</p>
+# Rodapé da página do desafio. Troque CONTATO (e-mail ou telefone de quem libera
+# acessos) e descomente.
+# impressum:
+#   footer: >-
+#     Seu sistema baixa documentos automaticamente? Peça a liberação do
+#     endereço IP dele: CONTATO
+#   page:
+#     title: Acesso automatizado aos documentos
+#     body: >-
+#       <p>O download de documentos exige um navegador com JavaScript. Para
+#       liberar um sistema, informe o endereço IP de origem, o responsável e a
+#       finalidade: CONTATO</p>
 
-# Um sidecar por pod e uma réplica: basta a memória. Com mais réplicas, use
-# backend valkey, para o desafio emitido por um pod valer em outro.
+# Compartilhado, para o desafio emitido por uma réplica valer em outra.
 store:
-  backend: memory
-  parameters: {}
+  backend: valkey
+  parameters:
+    url: "redis://valkey.sapl-anubis.svc.cluster.local:6379/0"
+
+metrics:
+  bind: ":9090"
+  network: tcp
+
+# INFO grava ~500 bytes por desafio; as métricas já os contam.
+logging:
+  sink: stdio
+  level: WARN

@@ -1,0 +1,46 @@
+# Usada pelo docker-compose.yaml e por test_nginx_anubis.sh. As regras são as
+# mesmas de docker/k8s/anubis/botPolicy.yaml (o teste confere); muda o store.
+#
+# Política do Anubis para o download de documentos públicos do SAPL. O nginx só
+# consulta o Anubis nesses downloads, por isso não há regras por caminho: no
+# modo de subrequisição, o Anubis não recebe a URL do documento.
+bots:
+  # Google, Bing, DuckDuckGo, Internet Archive etc.
+  - import: (data)/crawlers/_allow-good.yaml
+
+  # Integrações conhecidas. Libere pelo IP: o User-Agent é fácil de imitar.
+  # - name: portal-da-transparencia
+  #   action: ALLOW
+  #   remote_addresses: ["203.0.113.10/32"]
+
+  - name: demais-clientes
+    user_agent_regex: .*
+    action: CHALLENGE
+    challenge:
+      algorithm: fast
+      difficulty: 2
+
+# O nginx entende 200 como liberado: DENY precisa ser 403. A página do desafio
+# também sai com 403, para um script não gravá-la como se fosse o documento; o
+# navegador a executa do mesmo jeito.
+status_codes:
+  CHALLENGE: 403
+  DENY: 403
+
+# Rodapé da página do desafio. Troque CONTATO (e-mail ou telefone de quem libera
+# acessos) e descomente.
+# impressum:
+#   footer: >-
+#     Seu sistema baixa documentos automaticamente? Peça a liberação do
+#     endereço IP dele: CONTATO
+#   page:
+#     title: Acesso automatizado aos documentos
+#     body: >-
+#       <p>O download de documentos exige um navegador com JavaScript. Para
+#       liberar um sistema, informe o endereço IP de origem, o responsável e a
+#       finalidade: CONTATO</p>
+
+# Uma só instância: basta a memória.
+store:
+  backend: memory
+  parameters: {}
