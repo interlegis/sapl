@@ -18,7 +18,7 @@ class ListaUrls():
         urls = []
         for item in _urls:
             if isinstance(item, URLResolver) and \
-                    item.app_name.startswith('sapl'):
+                    (item.app_name or '').startswith('sapl'):
 
                 for key, value in item.reverse_dict.items():
                     if not isinstance(key, str):

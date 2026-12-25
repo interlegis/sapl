@@ -16,7 +16,7 @@
       {{ form.tipo_unidade_tramitacao_destino.value }}.
     </div>
   {% else %}
-    {% crispy form %}
+    {% if form %}{% crispy form %}{% endif %}
   {% endif %}
 {% endblock %}
 

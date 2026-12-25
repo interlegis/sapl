@@ -36,7 +36,7 @@ from django.forms import BaseForm
 from django.forms.widgets import SplitDateTimeWidget, ClearableFileInput
 from django.shortcuts import redirect
 from django.http.response import JsonResponse, HttpResponse
-from django.utils import six, timezone
+from django.utils import timezone
 from django.utils.safestring import mark_safe
 from django.utils.translation import ugettext_lazy as _
 import django_filters
@@ -1061,7 +1061,7 @@ def qs_override_django_filter(self):
 
         # start with all the results and filter from there
         qs = self.queryset.all()
-        for name, filter_ in six.iteritems(self.filters):
+        for name, filter_ in self.filters.items():
             value = None
             if valid:
                 value = self.form.cleaned_data[name]
