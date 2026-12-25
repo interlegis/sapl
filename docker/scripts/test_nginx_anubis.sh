@@ -112,5 +112,9 @@ docker unpause "$ANB" >/dev/null
 [[ "${KEEP:-0}" == 1 ]] || { docker stop -t 1 "$ANB" >/dev/null
 expect "Anubis down: document is served"  "200 application/pdf" "$PDF" "$CHROME_UA" 198.51.100.8; }
 
+# A central Anubis is reached by Service name; nginx must start without it.
+start_nginx http://anubis.invalid:8923
+expect "unresolvable Anubis: document is served" "200 application/pdf" "$PDF" "$CHROME_UA" 198.51.100.8
+
 if (( FAILS )); then echo "$FAILS check(s) failed"; exit 1; fi
 echo "All checks passed."
