@@ -37,6 +37,7 @@ import weasyprint
 
 from ratelimit.decorators import ratelimit
 from django.utils.decorators import method_decorator
+from django.views.decorators.http import condition
 
 import sapl
 from sapl.base.email_utils import do_envia_email_confirmacao
@@ -58,14 +59,16 @@ from sapl.protocoloadm.models import (Protocolo,
                                       restringe_documentos_adm_visiveis)
 from sapl.sessao.models import (RegistroVotacao,
                                 restringe_registros_de_sessoes_visiveis)
-from sapl.settings import MEDIA_ROOT, RATE_LIMITER_RATE
+from sapl.settings import MEDIA_ROOT
 from sapl.utils import (EnderecoPublicoObrigatorioMixin, autor_label, autor_modal, gerar_hash_arquivo, get_base_url, pdf_url_fetcher,
-                        get_client_ip, get_mime_type_from_file_extension, lista_anexados,
+                        get_mime_type_from_file_extension, lista_anexados,
                         mail_service_configured, montar_row_autor, SEPARADOR_HASH_PROPOSICAO,
                         show_results_filter_set, get_tempfile_dir,
                         restringe_tipos_de_arquivo_txt, validar_arquivo,
-                        google_recaptcha_configured, MultiFormatOutputMixin, ratelimit_ip,
+                        google_recaptcha_configured, MultiFormatOutputMixin,
                         filter_url_sem_pagina)
+from sapl.middleware.ratelimit import get_client_ip, smart_key, smart_rate
+from sapl.middleware.page_cache import AnonCachePageMixin
 
 from .forms import (AcessorioEmLoteFilterSet, AcompanhamentoMateriaForm,
                     AnexadaEmLoteFilterSet, AdicionarVariasAutoriasFilterSet,
@@ -139,8 +142,8 @@ def proposicao_texto(request, pk):
     raise Http404
 
 
-@method_decorator(ratelimit(key=ratelimit_ip,
-                            rate=RATE_LIMITER_RATE,
+@method_decorator(ratelimit(key=smart_key,
+                            rate=smart_rate,
                             block=True),
                   name='dispatch')
 class AdicionarVariasAutorias(PermissionRequiredForAppCrudMixin, FilterView):
@@ -365,11 +368,11 @@ class StatusTramitacaoCrud(CrudAux):
             return reverse('sapl.materia:pesquisar_statustramitacao')
 
 
-@method_decorator(ratelimit(key=ratelimit_ip,
-                            rate=RATE_LIMITER_RATE,
+@method_decorator(ratelimit(key=smart_key,
+                            rate=smart_rate,
                             block=True),
                   name='dispatch')
-class PesquisarStatusTramitacaoView(FilterView):
+class PesquisarStatusTramitacaoView(AnonCachePageMixin, FilterView):
     model = StatusTramitacao
     filterset_class = StatusTramitacaoFilterSet
     paginate_by = 20
@@ -1800,6 +1803,17 @@ class MateriaAssuntoCrud(MasterDetailCrud):
             return initial
 
 
+def _materia_last_modified(request, *args, **kwargs):
+    return MateriaLegislativa.objects.filter(
+        pk=kwargs['pk']
+    ).values_list('data_ultima_atualizacao', flat=True).first()
+
+
+def _materia_etag(request, *args, **kwargs):
+    ts = _materia_last_modified(request, *args, **kwargs)
+    return f'{kwargs["pk"]}-{ts.timestamp()}' if ts else None
+
+
 class MateriaLegislativaCrud(Crud):
     model = MateriaLegislativa
     help_topic = 'materia_legislativa'
@@ -1885,7 +1899,12 @@ class MateriaLegislativaCrud(Crud):
         def get_success_url(self):
             return self.search_url
 
-    class DetailView(Crud.DetailView):
+    @method_decorator(condition(etag_func=_materia_etag, last_modified_func=_materia_last_modified), name='get')
+    class DetailView(AnonCachePageMixin, Crud.DetailView):
+        # Materia detail pages are public, read-only, and change infrequently
+        # once published.  Cache anonymous responses for 5 minutes to absorb
+        # bot and search-engine traffic without hitting PostgreSQL.
+        anon_cache_ttl = 300  # PAGE_CACHE_TTL_DETAIL
 
         layout_key = 'MateriaLegislativaDetail'
         template_name = "materia/materialegislativa_detail.html"
@@ -2026,11 +2045,11 @@ class AcompanhamentoExcluirView(TemplateView):
         return HttpResponseRedirect(self.get_success_url())
 
 
-@method_decorator(ratelimit(key=ratelimit_ip,
-                            rate=RATE_LIMITER_RATE,
+@method_decorator(ratelimit(key=smart_key,
+                            rate=smart_rate,
                             block=True),
                   name='dispatch')
-class MateriaLegislativaPesquisaView(MultiFormatOutputMixin, FilterView):
+class MateriaLegislativaPesquisaView(AnonCachePageMixin, MultiFormatOutputMixin, FilterView):
     model = MateriaLegislativa
     filterset_class = MateriaLegislativaFilterSet
     paginate_by = 50
@@ -2297,8 +2316,8 @@ class AcompanhamentoMateriaView(EnderecoPublicoObrigatorioMixin, CreateView):
                        kwargs={'pk': self.kwargs['pk']})
 
 
-@method_decorator(ratelimit(key=ratelimit_ip,
-                            rate=RATE_LIMITER_RATE,
+@method_decorator(ratelimit(key=smart_key,
+                            rate=smart_rate,
                             block=True),
                   name='dispatch')
 class DocumentoAcessorioEmLoteView(PermissionRequiredMixin, FilterView):
@@ -2424,8 +2443,8 @@ class DocumentoAcessorioEmLoteView(PermissionRequiredMixin, FilterView):
         return self.get(request, self.kwargs)
 
 
-@method_decorator(ratelimit(key=ratelimit_ip,
-                            rate=RATE_LIMITER_RATE,
+@method_decorator(ratelimit(key=smart_key,
+                            rate=smart_rate,
                             block=True),
                   name='dispatch')
 class MateriaAnexadaEmLoteView(PermissionRequiredMixin, FilterView):
@@ -2552,8 +2571,8 @@ class MateriaAnexadaEmLoteView(PermissionRequiredMixin, FilterView):
         return HttpResponseRedirect(success_url)
 
 
-@method_decorator(ratelimit(key=ratelimit_ip,
-                            rate=RATE_LIMITER_RATE,
+@method_decorator(ratelimit(key=smart_key,
+                            rate=smart_rate,
                             block=True),
                   name='dispatch')
 class PrimeiraTramitacaoEmLoteView(PermissionRequiredMixin, FilterView):

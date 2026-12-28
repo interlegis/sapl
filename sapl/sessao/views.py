@@ -12,7 +12,7 @@ from django.core.exceptions import ObjectDoesNotExist
 from django.db import IntegrityError, transaction
 from django.db.models import Max, Prefetch, Q
 from django.http import JsonResponse
-from django.http.response import Http404, HttpResponseRedirect
+from django.http.response import Http404, HttpResponseBadRequest, HttpResponseRedirect
 from django.urls import reverse
 from django.urls.base import reverse_lazy
 from django.utils import timezone
@@ -48,10 +48,12 @@ from sapl.sessao.apps import AppConfig
 from sapl.sessao.forms import ExpedienteMateriaForm, OrdemDiaForm, OrdemExpedienteLeituraForm, \
     CorrespondenciaForm, CorrespondenciaEmLoteFilterSet
 from sapl.sessao.models import Correspondencia
-from sapl.settings import TIME_ZONE, RATE_LIMITER_RATE
-from sapl.utils import show_results_filter_set, remover_acentos, get_client_ip, \
+from sapl.settings import TIME_ZONE
+from sapl.middleware.ratelimit import get_client_ip, smart_key, smart_rate
+from sapl.middleware.page_cache import AnonCachePageMixin
+from sapl.utils import show_results_filter_set, remover_acentos, \
     filter_url_sem_pagina, \
-    MultiFormatOutputMixin, PautaMultiFormatOutputMixin, ratelimit_ip, \
+    MultiFormatOutputMixin, PautaMultiFormatOutputMixin, \
     filiacao_data
 
 from .forms import (AdicionarVariasMateriasFilterSet, AdicionarVariasMateriasForm, BancadaForm,
@@ -179,7 +181,7 @@ def verifica_sessao_iniciada(request, spk, is_leitura=False):
         aux_text = 'leitura' if is_leitura else 'votação'
         logger.info('user=' + username + '. Não é possível abrir matérias para {}. '
                                          'Esta SessaoPlenaria (id={}) não foi iniciada ou está finalizada.'.format(
-                                             aux_text, spk))
+            aux_text, spk))
         msg = _('Não é possível abrir matérias para {}. '
                 'Esta Sessão Plenária não foi iniciada ou está finalizada.'
                 ' Vá em "Abertura"->"Dados Básicos" e altere os valores dos campos necessários.'.format(aux_text))
@@ -555,11 +557,11 @@ def customize_link_materia(context, pk, has_permission, is_expediente):
                                           'mid': obj.materia_id})
 
                 resultado = (
-                    '<a href="%s?page=%s">%s<br/><br/>%s</a>' % (
-                        url,
-                        context.get('page', 1),
-                        resultado_descricao,
-                        resultado_observacao))
+                        '<a href="%s?page=%s">%s<br/><br/>%s</a>' % (
+                    url,
+                    context.get('page', 1),
+                    resultado_descricao,
+                    resultado_observacao))
             else:
 
                 if obj.tipo_votacao == NOMINAL:
@@ -570,7 +572,7 @@ def customize_link_materia(context, pk, has_permission, is_expediente):
                                 'pk': obj.sessao_plenaria_id,
                                 'oid': obj.pk,
                                 'mid': obj.materia_id}) + \
-                            '?&materia=expediente'
+                              '?&materia=expediente'
                     else:
                         url = reverse(
                             'sapl.sessao:votacao_nominal_transparencia',
@@ -578,7 +580,7 @@ def customize_link_materia(context, pk, has_permission, is_expediente):
                                 'pk': obj.sessao_plenaria_id,
                                 'oid': obj.pk,
                                 'mid': obj.materia_id}) + \
-                            '?&materia=ordem'
+                              '?&materia=ordem'
 
                     resultado = ('<a href="%s">%s<br/>%s</a>' %
                                  (url,
@@ -593,7 +595,7 @@ def customize_link_materia(context, pk, has_permission, is_expediente):
                                 'pk': obj.sessao_plenaria_id,
                                 'oid': obj.pk,
                                 'mid': obj.materia_id}) + \
-                            '?&materia=expediente'
+                              '?&materia=expediente'
                     else:
                         url = reverse(
                             'sapl.sessao:votacao_simbolica_transparencia',
@@ -601,7 +603,7 @@ def customize_link_materia(context, pk, has_permission, is_expediente):
                                 'pk': obj.sessao_plenaria_id,
                                 'oid': obj.pk,
                                 'mid': obj.materia_id}) + \
-                            '?&materia=ordem'
+                              '?&materia=ordem'
 
                     resultado = ('<a href="%s">%s<br/>%s</a>' %
                                  (url,
@@ -867,7 +869,7 @@ class MateriaOrdemDiaCrud(MasterDetailCrud):
                 sessao_plenaria=self.kwargs['pk']).aggregate(
                 Max('numero_ordem'))['numero_ordem__max']
             self.initial['numero_ordem'] = (
-                max_numero_ordem if max_numero_ordem else 0) + 1
+                                               max_numero_ordem if max_numero_ordem else 0) + 1
             return self.initial
 
         def get_success_url(self):
@@ -1011,7 +1013,7 @@ class ExpedienteMateriaCrud(MasterDetailCrud):
                 sessao_plenaria=self.kwargs['pk']).aggregate(
                 Max('numero_ordem'))['numero_ordem__max']
             initial['numero_ordem'] = (
-                max_numero_ordem if max_numero_ordem else 0) + 1
+                                          max_numero_ordem if max_numero_ordem else 0) + 1
             return initial
 
         def get_success_url(self):
@@ -1045,7 +1047,6 @@ class ExpedienteMateriaCrud(MasterDetailCrud):
             return initial
 
     class DetailView(MasterDetailCrud.DetailView):
-
         layout_key = 'ExpedienteMateriaDetail'
 
 
@@ -1418,7 +1419,12 @@ class SessaoCrud(Crud):
                     {'subnav_template_name': 'sessao/subnav-solene.yaml'})
             return context
 
-    class DetailView(Crud.DetailView):
+    class DetailView(AnonCachePageMixin, Crud.DetailView):
+        # Session plenary detail pages are public and read-only during the
+        # session.  Cache anonymous responses for 2 minutes — short enough
+        # that real-time voting tallies visible in the detail page stay
+        # reasonably fresh for public observers.
+        anon_cache_ttl = 120  # PAGE_CACHE_TTL_LIST
 
         def get(self, request, *args, **kwargs):
             if not restringe_sessoes_visiveis(
@@ -1777,7 +1783,7 @@ def insere_parlamentar_composicao(request):
     username = request.user.username
     if request.user.has_perm(
             '%s.add_%s' % (
-                AppConfig.label, IntegranteMesa._meta.model_name)):
+                    AppConfig.label, IntegranteMesa._meta.model_name)):
 
         composicao = IntegranteMesa()
 
@@ -1841,7 +1847,7 @@ def remove_parlamentar_composicao(request):
     username = request.user.username
     if request.POST and request.user.has_perm(
             '%s.delete_%s' % (
-                AppConfig.label, IntegranteMesa._meta.model_name)):
+                    AppConfig.label, IntegranteMesa._meta.model_name)):
 
         if 'composicao_mesa' in request.POST:
             try:
@@ -3017,7 +3023,7 @@ class VotacaoView(SessaoPermissionMixin):
                     username = request.user.username
                     self.logger.error('user=' + username + '. Problemas ao salvar RegistroVotacao da materia de id={} '
                                                            'e da ordem de id={}. '.format(materia_id, ordem_id) + str(
-                                                               e))
+                        e))
                     return self.form_invalid(form)
                 else:
                     ordem = OrdemDia.objects.get(id=ordem_id)
@@ -3981,8 +3987,8 @@ class SessaoListView(ListView):
         return context
 
 
-@method_decorator(ratelimit(key=ratelimit_ip,
-                            rate=RATE_LIMITER_RATE,
+@method_decorator(ratelimit(key=smart_key,
+                            rate=smart_rate,
                             block=True),
                   name='dispatch')
 class PautaSessaoView(TemplateView):
@@ -4000,8 +4006,8 @@ class PautaSessaoView(TemplateView):
             reverse('sapl.sessao:pauta_sessao_detail', kwargs={'pk': sessao.pk}))
 
 
-@method_decorator(ratelimit(key=ratelimit_ip,
-                            rate=RATE_LIMITER_RATE,
+@method_decorator(ratelimit(key=smart_key,
+                            rate=smart_rate,
                             block=True),
                   name='dispatch')
 class PautaSessaoDetailView(PautaMultiFormatOutputMixin, DetailView):
@@ -4174,7 +4180,8 @@ class PautaSessaoDetailView(PautaMultiFormatOutputMixin, DetailView):
                 'resultado_observacao': resultado_observacao,
                 'situacao': ultima_tramitacao.status if ultima_tramitacao else _("Não informada"),
                 'processo': f'{str(numeracao.numero_materia)}/{str(numeracao.ano_materia)}' if numeracao else '-',
-                'autor': [str(x.autor) for x in Autoria.objects.select_related("autor").filter(materia_id=o.materia_id)],
+                'autor': [str(x.autor) for x in
+                          Autoria.objects.select_related("autor").filter(materia_id=o.materia_id)],
                 'turno': get_turno(ultima_tramitacao.turno) if ultima_tramitacao else '',
                 'periodo': 'ordem dia',
             })
@@ -4191,11 +4198,11 @@ class PautaSessaoDetailView(PautaMultiFormatOutputMixin, DetailView):
             return self.render_to_response(context)
 
 
-@method_decorator(ratelimit(key=ratelimit_ip,
-                            rate=RATE_LIMITER_RATE,
+@method_decorator(ratelimit(key=smart_key,
+                            rate=smart_rate,
                             block=True),
                   name='dispatch')
-class PesquisarSessaoPlenariaView(MultiFormatOutputMixin, FilterView):
+class PesquisarSessaoPlenariaView(AnonCachePageMixin, MultiFormatOutputMixin, FilterView):
     model = SessaoPlenaria
     filterset_class = SessaoPlenariaFilterSet
     paginate_by = 10
@@ -4262,6 +4269,8 @@ class PesquisarSessaoPlenariaView(MultiFormatOutputMixin, FilterView):
         return context
 
     def get(self, request, *args, **kwargs):
+        if len(request.GET.getlist('page')) > 1:
+            return HttpResponseBadRequest()
 
         r = super().get(request)
 
@@ -4277,7 +4286,6 @@ class PesquisarSessaoPlenariaView(MultiFormatOutputMixin, FilterView):
         self.logger.debug('user=' + username + '. Pesquisa de SessaoPlenaria.')
 
         return r
-
 
 
 class PesquisarPautaSessaoView(PesquisarSessaoPlenariaView):
@@ -5521,7 +5529,7 @@ class CorrespondenciaCrud(MasterDetailCrud):
                 sessao_plenaria=self.kwargs['pk']).aggregate(
                 Max('numero_ordem'))['numero_ordem__max']
             initial['numero_ordem'] = (
-                max_numero_ordem if max_numero_ordem else 0) + 1
+                                          max_numero_ordem if max_numero_ordem else 0) + 1
 
             return initial
 
@@ -5583,8 +5591,8 @@ class CorrespondenciaCrud(MasterDetailCrud):
             return obj
 
 
-@method_decorator(ratelimit(key=ratelimit_ip,
-                            rate=RATE_LIMITER_RATE,
+@method_decorator(ratelimit(key=smart_key,
+                            rate=smart_rate,
                             block=True),
                   name='dispatch')
 class CorrespondenciaEmLoteView(PermissionRequiredMixin, FilterView):
