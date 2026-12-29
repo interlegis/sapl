@@ -40,7 +40,7 @@ from sapl.materia.models import (Autoria, TipoMateriaLegislativa,
                                  Tramitacao, MateriaEmTramitacao)
 from sapl.materia.views import MateriaLegislativaPesquisaView
 from sapl.painel.views import broadcast_dados_painel
-from sapl.sessao.rodada import anular_ou_cancelar
+from sapl.sessao.rodada import anular_ou_cancelar, rodada_aberta
 from sapl.votacao.models import Canal
 from sapl.parlamentares.models import (Filiacao, Legislatura, Mandato,
                                        Parlamentar, SessaoLegislativa)
@@ -3056,6 +3056,17 @@ def votacao_simbolica_v2_view(request, pk, oid, mid, fase='ordem'):
     total_votantes = Parlamentar.objects.filter(
         id__in=presentes_id, ativo=True).count()
 
+    # A contagem já enviada ao telão volta para o formulário: recarregar a
+    # tela não pode zerar o que o telão mostra na próxima tecla.
+    item_model = OrdemDia if fase == 'ordem' else ExpedienteMateria
+    item = item_model.objects.filter(pk=oid, sessao_plenaria_id=pk).first()
+    rodada = rodada_aberta(item) if item else None
+    parcial = {
+        'votos_sim': (rodada and rodada.parcial_sim) or 0,
+        'votos_nao': (rodada and rodada.parcial_nao) or 0,
+        'abstencoes': (rodada and rodada.parcial_abstencoes) or 0,
+    }
+
     context = {
         'pk': pk,
         'oid': oid,
@@ -3063,6 +3074,7 @@ def votacao_simbolica_v2_view(request, pk, oid, mid, fase='ordem'):
         'fase': fase,
         'total_presentes': total_presentes,
         'total_votantes': total_votantes,
+        'parcial': parcial,
         'tipos_resultado': list(TipoResultadoVotacao.objects.all().values('id', 'nome')),
     }
     return render(request, 'sessao/votacao/votacao_simbolica_v2.html', context)

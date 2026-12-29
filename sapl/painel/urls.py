@@ -5,7 +5,8 @@ from django.views.generic import RedirectView
 from .apps import AppConfig
 from .views import (cronometro_painel, painel_view,
                     switch_painel, verifica_painel, votante_status, votante_view,
-                    vote_controller, cancel_voting, close_voting, votos_status)
+                    vote_controller, cancel_voting, close_voting, votos_status,
+                    parcial_simbolica)
 
 app_name = AppConfig.name
 
@@ -26,6 +27,8 @@ urlpatterns = [
          cancel_voting, name='cancel_voting'),
     path("painel/controller/<int:controller_id>/close",
          close_voting, name='close_voting'),
+    path("painel/controller/<int:controller_id>/parcial",
+         parcial_simbolica, name='parcial_simbolica'),
     path("painel/controller/<int:controller_id>/votos-status",
          votos_status, name='votos_status'),
 

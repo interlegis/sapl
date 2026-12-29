@@ -162,14 +162,14 @@ No snapshot do WebSocket (`type: "data"`):
 | `registro`                  | `true` depois que o resultado foi registrado        |
 | `mostrar_voto`              | a Casa mostra o voto individual antes do resultado  |
 | `presentes[].voto`          | o voto, `"Voto Informado"` (mascarado) ou vazio     |
-| `numero_votos_*`            | totais, só depois do registro                       |
+| `numero_votos_*`            | totais depois do registro; na simbólica, também a contagem que a Mesa digita |
 
 ## O que cada tipo de votação mostra
 
 | tipo      | antes do resultado                                      | depois       |
 |-----------|---------------------------------------------------------|--------------|
 | nominal   | `Voto Informado`; o voto só se `mostrar_voto`             | votos e totais |
-| simbólica | nada individual                                         | totais       |
+| simbólica | nada individual; a contagem parcial da Mesa             | totais       |
 | secreta   | nada individual                                         | totais       |
 | leitura   | nada                                                    | "Matéria lida." |
 

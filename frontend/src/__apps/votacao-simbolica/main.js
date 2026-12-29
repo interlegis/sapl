@@ -26,6 +26,10 @@ new Vue({ // eslint-disable-line
   data () {
     return {
       enviando: false,
+      parcialInicial: null,
+      parcialPendente: null,
+      parcialTimer: null,
+      parcialEnviando: false,
       sessaoId: null,
       oid: null,
       mid: null,
@@ -55,6 +59,15 @@ new Vue({ // eslint-disable-line
         this.painelStore().tipos_resultado = JSON.parse(tiposResultadoEl.textContent)
       } catch (e) {
         console.error('Erro ao ler tipos-resultado:', e)
+      }
+    }
+
+    const parcialEl = document.getElementById('parcial-simbolica')
+    if (parcialEl) {
+      try {
+        this.parcialInicial = JSON.parse(parcialEl.textContent)
+      } catch (e) {
+        console.error('Erro ao ler parcial-simbolica:', e)
       }
     }
 
@@ -110,10 +123,54 @@ new Vue({ // eslint-disable-line
         this.reconnectDelay = nextBackoffDelay(this.reconnectDelay)
       })
     },
+    itemDaTela () {
+      // O item é o da URL desta tela; a rodada vem do snapshot só se o
+      // item aberto for este. Uma aba antiga, com outra matéria aberta,
+      // recebe 409 em vez de gravar a contagem na matéria errada.
+      const etapa = this.fase === 'expediente' ? 'expediente' : 'ordemdia'
+      const aberto = this.painelStore().item_aberto
+      const confere = aberto && String(aberto.id) === String(this.oid) && aberto.etapa === etapa
+      return { item_id: this.oid, item_etapa: etapa, rodada_id: confere ? aberto.rodada_id : null }
+    },
+    onParcial (contagem) {
+      // Envia ao telão o que a Mesa digita: 300 ms depois da última tecla,
+      // um pedido por vez, sempre com a contagem mais recente.
+      this.parcialPendente = contagem
+      if (this.parcialTimer) clearTimeout(this.parcialTimer)
+      this.parcialTimer = setTimeout(() => {
+        this.parcialTimer = null
+        this.enviarParcial()
+      }, 300)
+    },
+    enviarParcial () {
+      if (this.parcialEnviando || !this.parcialPendente || this.enviando) return
+      const contagem = this.parcialPendente
+      this.parcialPendente = null
+      this.parcialEnviando = true
+      axios.post(`/painel/controller/${this.sessaoId}/parcial`,
+        { ...contagem, ...this.itemDaTela() },
+        { headers: { 'Content-Type': 'application/json' } })
+        .then(() => {
+          this.error_message = ''
+        })
+        .catch(error => {
+          const data = error.response && error.response.data
+          this.error_message = (data && data.message) || 'Não foi possível atualizar o painel.'
+        })
+        .finally(() => {
+          this.parcialEnviando = false
+          if (this.parcialPendente && !this.parcialTimer) this.enviarParcial()
+        })
+    },
     postAction (payload) {
       // Um duplo clique no Salvar gravava dois registros (V-Q1): o
       // segundo pedido só sai depois que o primeiro falhar.
       if (this.enviando) return
+      if (this.parcialTimer) {
+        clearTimeout(this.parcialTimer)
+        this.parcialTimer = null
+      }
+      this.parcialPendente = null
       this.enviando = true
       axios.post(this.actionUrl(), payload, {
         headers: { 'Content-Type': 'application/json' }
@@ -138,6 +195,7 @@ new Vue({ // eslint-disable-line
       this.postAction(data)
     },
     beforeDestroy () {
+      if (this.parcialTimer) clearTimeout(this.parcialTimer)
       if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
       if (this.ws) this.ws.close()
     }

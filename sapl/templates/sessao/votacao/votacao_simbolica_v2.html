@@ -8,6 +8,7 @@
 {% block vue_content %}
 <style>[v-cloak]{display:none}</style>
 {{ tipos_resultado|json_script:"tipos-resultado" }}
+{{ parcial|json_script:"parcial-simbolica" }}
 <div id="votacao-simbolica" v-cloak
      data-sessao-id="{{ pk }}"
      data-oid="{{ oid }}"
@@ -22,6 +23,8 @@
         :total-votantes="totalVotantes"
         :enviando="enviando"
         @cancelar="onCancelar"
+        :parcial-inicial="parcialInicial"
+        @parcial="onParcial"
         @salvar="onSalvar"
         ref="votacaoSimbolica">
     </votacao-simbolica>

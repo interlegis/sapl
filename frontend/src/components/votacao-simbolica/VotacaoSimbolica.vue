@@ -19,13 +19,13 @@
 
         <div class="row">
             <div class="col-md-4">Sim*:
-                <input type="number" min="0" v-model.number="votosSim" class="form-control" />
+                <input type="number" min="0" v-model.number="votosSim" class="form-control" @input="emitirParcial" />
             </div>
             <div class="col-md-4">Não*:
-                <input type="number" min="0" v-model.number="votosNao" class="form-control" />
+                <input type="number" min="0" v-model.number="votosNao" class="form-control" @input="emitirParcial" />
             </div>
             <div class="col-md-4">Abstenções*:
-                <input type="number" min="0" v-model.number="abstencoes" class="form-control" />
+                <input type="number" min="0" v-model.number="abstencoes" class="form-control" @input="emitirParcial" />
             </div>
         </div>
 
@@ -89,6 +89,10 @@ export default {
     enviando: {
       type: Boolean,
       default: false
+    },
+    parcialInicial: {
+      type: Object,
+      default: null
     }
   },
   data () {
@@ -108,7 +112,25 @@ export default {
       return this.errorMessage
     }
   },
+  watch: {
+    parcialInicial: {
+      immediate: true,
+      handler (p) {
+        if (!p) return
+        this.votosSim = p.votos_sim || 0
+        this.votosNao = p.votos_nao || 0
+        this.abstencoes = p.abstencoes || 0
+      }
+    }
+  },
   methods: {
+    emitirParcial () {
+      this.$emit('parcial', {
+        votos_sim: this.votosSim,
+        votos_nao: this.votosNao,
+        abstencoes: this.abstencoes
+      })
+    },
     onSalvar () {
       if (!this.resultadoSelected) {
         this.localError = 'Selecione o resultado da votação antes de salvar.'
@@ -124,9 +146,6 @@ export default {
         observacao: this.observacao
       })
     }
-  },
-  mounted () {
-    console.log('VotacaoSimbolica mounted')
   }
 }
 </script>

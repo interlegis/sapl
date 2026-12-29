@@ -716,6 +716,14 @@ class RodadaVotacao(AbstractRodadaBase):
     tipo_votacao = models.PositiveIntegerField(
         choices=AbstractOrdemDia.TIPO_VOTACAO_CHOICES,
         verbose_name=_('Tipo de votação'))
+    # Contagem da simbólica enquanto a Mesa digita, antes do Salvar: é o
+    # que o telão mostra até existir o RegistroVotacao.
+    parcial_sim = models.PositiveIntegerField(
+        null=True, blank=True, verbose_name=_('Sim (parcial)'))
+    parcial_nao = models.PositiveIntegerField(
+        null=True, blank=True, verbose_name=_('Não (parcial)'))
+    parcial_abstencoes = models.PositiveIntegerField(
+        null=True, blank=True, verbose_name=_('Abstenções (parcial)'))
 
     class Meta:
         verbose_name = _('Rodada de Votação')

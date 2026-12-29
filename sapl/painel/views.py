@@ -33,7 +33,8 @@ from sapl.sessao.models import (ExpedienteMateria, OradorExpediente,
 from sapl.utils import get_client_ip, sort_lista_chave
 from sapl.painel.voto import registrar_voto, voto_na_rodada
 from sapl.painel.voto import VALID_VOTE_VALUES, VOTOS_REAIS  # noqa: F401
-from sapl.sessao.rodada import registrar_evento, rodada_vigente
+from sapl.sessao.rodada import (registrar_evento, rodada_aberta,
+                                rodada_vigente)
 from sapl.votacao.models import Canal, SituacaoRodada, TipoEvento
 from sapl.votacao.servicos import Codigo, ErroVotacao
 from image_cropping.utils import get_backend
@@ -655,11 +656,16 @@ def get_votos(response, materia, mostrar_voto):
         if materia.tipo_votacao == 2:
             votos_parlamentares = (view_row.votos_parlamentares if view_row else None) or {}
         # Durante a votação: registro_aberto=True é o "Bloquear votos" da
-        # Mesa. Simbólica e secreta não têm voto individual até o registro.
+        # Mesa. A secreta não tem voto nem total até o registro; a
+        # simbólica mostra a contagem que a Mesa está digitando.
+        parcial = _parcial_simbolica(materia)
+        if parcial:
+            response.update(parcial)
         if materia.votacao_aberta and materia.registro_aberto:
             response['tipo_resultado'] = SITUACAO_PAUSADA
-        elif materia.votacao_aberta and any(
-                (v or {}).get('voto') for v in votos_parlamentares.values()):
+        elif materia.votacao_aberta and (
+                response['total_votos'] or any(
+                    (v or {}).get('voto') for v in votos_parlamentares.values())):
             response['tipo_resultado'] = SITUACAO_EM_VOTACAO
 
         if materia.tipo_votacao == 2:
@@ -709,6 +715,24 @@ def get_votos(response, materia, mostrar_voto):
         })
 
     return response
+
+
+def _parcial_simbolica(materia):
+    """
+    Totais que a Mesa digitou na simbólica aberta, antes do Salvar. Só da
+    rodada aberta: cancelada ou reaberta, a contagem volta a zero.
+    """
+    if materia.tipo_votacao != 1 or not materia.votacao_aberta:
+        return None
+    rodada = rodada_aberta(materia)
+    if rodada is None:
+        return None
+    sim = rodada.parcial_sim or 0
+    nao = rodada.parcial_nao or 0
+    abstencoes = rodada.parcial_abstencoes or 0
+    return {'numero_votos_sim': sim, 'numero_votos_nao': nao,
+            'numero_abstencoes': abstencoes,
+            'total_votos': sim + nao + abstencoes}
 
 
 def _item_aberto(item, etapa):
@@ -1193,6 +1217,81 @@ def cancel_voting(request, controller_id):
     broadcast_dados_painel(request, controller_id)
 
     return JsonResponse({"ok": True, "message": "Votação cancelada com sucesso.", "redirect_url": redirect_url})
+
+
+PARCIAL_MAXIMO = 10000
+
+
+def _contagem(valor):
+    """Inteiro >= 0 de um campo da simbólica; vazio conta como 0."""
+    if valor in (None, ''):
+        return 0
+    try:
+        n = int(valor)
+    except (TypeError, ValueError):
+        raise VoteError('Informe números inteiros.',
+                        codigo=Codigo.PEDIDO_INVALIDO)
+    if n < 0 or n > PARCIAL_MAXIMO:
+        raise VoteError('Número de votos inválido.',
+                        codigo=Codigo.PEDIDO_INVALIDO)
+    return n
+
+
+@user_passes_test(check_permission_mesa)
+def parcial_simbolica(request, controller_id):
+    """
+    Contagem da simbólica enquanto a Mesa digita, para o telão.
+    POST /painel/controller/<sessao_id>/parcial
+    Body: item_id, item_etapa, rodada_id (ver _materia_aberta_da_tela),
+    votos_sim, votos_nao, abstencoes.
+
+    Grava na rodada aberta por update(), sem AuditLog nem EventoVotacao a
+    cada tecla: o que vale é o RegistroVotacao do Salvar.
+    """
+    if request.method != 'POST':
+        return JsonResponse({"type": "error", "message": "Only POST allowed"}, status=405)
+
+    body = _corpo_do_pedido(request)
+    if body is None:
+        return JsonResponse({"type": "error", "message": "JSON inválido."}, status=400)
+
+    try:
+        contagem = {
+            'parcial_sim': _contagem(body.get('votos_sim')),
+            'parcial_nao': _contagem(body.get('votos_nao')),
+            'parcial_abstencoes': _contagem(body.get('abstencoes')),
+        }
+        materia_aberta = _materia_aberta_da_tela(
+            controller_id, body.get('item_id'), body.get('item_etapa'),
+            body.get('rodada_id'))
+    except VoteError as e:
+        return JsonResponse({"type": "error", "message": e.message}, status=e.status)
+
+    if materia_aberta.tipo_votacao != 1:
+        return JsonResponse({
+            "type": "error",
+            "message": "A matéria aberta não está em votação simbólica."
+        }, status=400)
+
+    with transaction.atomic():
+        materia = type(materia_aberta).objects.select_for_update().get(
+            pk=materia_aberta.pk)
+        if not materia.votacao_aberta or materia.registrovotacao_set.exists():
+            return JsonResponse({
+                "type": "error",
+                "message": "A votação já foi encerrada por outra operação."
+            }, status=409)
+        rodada = rodada_aberta(materia)
+        if rodada is None or str(rodada.uuid) != str(body.get('rodada_id')):
+            return JsonResponse({
+                "type": "error",
+                "message": "A votação desta matéria foi reaberta. Recarregue "
+                           "a tela antes de continuar."
+            }, status=409)
+        type(rodada).objects.filter(pk=rodada.pk).update(**contagem)
+
+    broadcast_dados_painel(request, controller_id)
+    return JsonResponse({"ok": True})
 
 
 def _corpo_do_pedido(request):
