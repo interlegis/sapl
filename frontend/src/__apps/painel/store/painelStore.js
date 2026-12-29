@@ -107,6 +107,8 @@ export const usePainelStore = defineStore('painel', {
 
       // flags simples
       this.sessao_aberta = next.sessao_aberta
+      this.sessao_iniciada = next.sessao_iniciada
+      this.sessao_finalizada = next.sessao_finalizada
       this.painel_aberto = next.painel_aberto
       this.mostrar_voto = next.mostrar_voto
       this.message = next.message
