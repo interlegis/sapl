@@ -6,12 +6,51 @@
       <span :id="'cronometro_' + id"
             :class="['fw-bold', 'font-monospace', 'fs-1', titleColorClass]"
             ref="time">{{ formatTime(time) }}</span>
+      <div v-if="som.bloqueado" class="small text-warning">
+        Clique na tela para ativar o som do cronômetro.
+      </div>
     </td>
   </tr>
 </template>
 
 <script>
+import Vue from 'vue'
 import { agoraServidorMs, usePainelStore } from '@/__apps/painel/store/painelStore'
+
+// O navegador só deixa tocar som depois de um clique ou tecla na página
+// (política de autoplay). O telão recebe o fim do cronômetro pelo
+// WebSocket, sem gesto: até alguém interagir, play() é recusado. Estado
+// comum aos quatro cronômetros, com um só listener na página.
+const som = Vue.observable({ bloqueado: false })
+const players = new Set()
+let listenerInstalado = false
+
+function desbloquearSom () {
+  som.bloqueado = false
+  // Toca e pausa cada <audio> mudo dentro do gesto, para que os próximos
+  // play() sejam aceitos também nos navegadores que liberam por elemento.
+  players.forEach((audio) => {
+    audio.muted = true
+    const p = audio.play()
+    const volta = () => {
+      audio.pause()
+      audio.currentTime = 0
+      audio.muted = false
+    }
+    if (p && p.then) p.then(volta, volta)
+    else volta()
+  })
+  document.removeEventListener('pointerdown', desbloquearSom)
+  document.removeEventListener('keydown', desbloquearSom)
+  listenerInstalado = false
+}
+
+function instalarListener () {
+  if (listenerInstalado) return
+  listenerInstalado = true
+  document.addEventListener('pointerdown', desbloquearSom)
+  document.addEventListener('keydown', desbloquearSom)
+}
 
 export default {
   name: 'PainelCronometro',
@@ -22,7 +61,8 @@ export default {
       isRunning: false,
       initialTime: 300,
       intervalId: null,
-      audioSrc: require('@/assets/audio/ring.mp3')
+      audioSrc: require('@/assets/audio/ring.mp3'),
+      som
     }
   },
   computed: {
@@ -31,7 +71,14 @@ export default {
     }
   },
   mounted () {
-    console.log('Cronometro mounted')
+    if (this.$refs.player) players.add(this.$refs.player)
+    instalarListener()
+    // Firefox informa a política antes de tentar; nos outros, o aviso
+    // aparece na primeira recusa.
+    if (navigator.getAutoplayPolicy &&
+        navigator.getAutoplayPolicy('mediaelement') === 'disallowed') {
+      som.bloqueado = true
+    }
     this.$emit('child-mounted')
   },
   methods: {
@@ -144,7 +191,17 @@ export default {
     playSound () {
       const audio = this.$refs.player
       if (!audio) return
-      audio.play()
+      const tocando = audio.play()
+      if (tocando && tocando.catch) {
+        tocando.catch((e) => {
+          if (e && e.name === 'NotAllowedError') {
+            som.bloqueado = true
+            instalarListener()
+          } else {
+            console.error('Falha ao tocar o som do cronômetro:', e)
+          }
+        })
+      }
     },
 
     formatTime (seconds) {
@@ -163,6 +220,7 @@ export default {
   },
   beforeDestroy () {
     clearInterval(this.intervalId)
+    if (this.$refs.player) players.delete(this.$refs.player)
   }
 }
 </script>
