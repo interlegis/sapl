@@ -26,14 +26,15 @@ from sapl.parlamentares.models import Legislatura, Parlamentar, Votante
 from sapl.sessao.models import (ExpedienteMateria, OradorExpediente,
                                 OradorOrdemDia, OrdemDia,
                                 PresencaOrdemDia, RegistroVotacao,
-                                SessaoMateriasVotacoesView, SessaoPlenaria,
+                                RodadaVotacao, SessaoMateriasVotacoesView,
+                                SessaoPlenaria,
                                 SessaoPlenariaPresenca, SessaoPresencasView,
                                 VotoParlamentar, RegistroLeitura)
 from sapl.utils import get_client_ip, sort_lista_chave
 from sapl.painel.voto import registrar_voto, voto_na_rodada
 from sapl.painel.voto import VALID_VOTE_VALUES, VOTOS_REAIS  # noqa: F401
 from sapl.sessao.rodada import registrar_evento, rodada_vigente
-from sapl.votacao.models import Canal, TipoEvento
+from sapl.votacao.models import Canal, SituacaoRodada, TipoEvento
 from sapl.votacao.servicos import Codigo, ErroVotacao
 from image_cropping.utils import get_backend
 
@@ -619,6 +620,14 @@ def get_materia_expediente_aberta(pk):
         sessao_plenaria_id=pk, votacao_aberta=True).last()
 
 
+# Situação da votação no painel antes do resultado, conforme a última ação
+# da Mesa: abrir, receber o primeiro voto, bloquear os votos ou cancelar.
+SITUACAO_NAO_INICIADA = 'Não iniciada'
+SITUACAO_EM_VOTACAO = 'Em votação'
+SITUACAO_PAUSADA = 'Votação Pausada'
+SITUACAO_CANCELADA = 'Votação cancelada'
+
+
 def get_votos(response, materia, mostrar_voto):
     etapa_sessao = 'ordemdia' if type(materia) == OrdemDia else 'expediente'
     lookup = {'ordem': materia} if type(materia) == OrdemDia else {'expediente': materia}
@@ -639,11 +648,21 @@ def get_votos(response, materia, mostrar_voto):
             'numero_abstencoes': 0,
             'registro': None,
             'total_votos': 0,
-            'tipo_resultado': 'Ainda não foi votada.',
+            'tipo_resultado': SITUACAO_NAO_INICIADA,
         })
 
+        votos_parlamentares = {}
         if materia.tipo_votacao == 2:
             votos_parlamentares = (view_row.votos_parlamentares if view_row else None) or {}
+        # Durante a votação: registro_aberto=True é o "Bloquear votos" da
+        # Mesa. Simbólica e secreta não têm voto individual até o registro.
+        if materia.votacao_aberta and materia.registro_aberto:
+            response['tipo_resultado'] = SITUACAO_PAUSADA
+        elif materia.votacao_aberta and any(
+                (v or {}).get('voto') for v in votos_parlamentares.values()):
+            response['tipo_resultado'] = SITUACAO_EM_VOTACAO
+
+        if materia.tipo_votacao == 2:
             for i, p in enumerate(response['presentes']):
                 voto_entry = votos_parlamentares.get(str(p['parlamentar_id']))
                 voto = voto_entry['voto'] if voto_entry else None
@@ -807,6 +826,23 @@ def build_dados_painel(request, pk, force_mostrar_voto=False):
             (not ultimo_timestamp and last_expediente_leitura):
         ordem_expediente = last_expediente_leitura.expediente
         ultimo_timestamp = last_expediente_leitura.data_hora
+
+    # Cancelada depois do último resultado, a votação continua no painel
+    # como cancelada, e não volta à matéria votada antes.
+    ultima_rodada = RodadaVotacao.objects.filter(
+        Q(ordem__sessao_plenaria=sessao) |
+        Q(expediente__sessao_plenaria=sessao)).exclude(
+        situacao=SituacaoRodada.ABERTA).select_related(
+        'ordem', 'expediente').order_by('encerrada_em', 'id').last()
+    if (ultima_rodada and ultima_rodada.situacao == SituacaoRodada.CANCELADA
+            and (ultimo_timestamp is None or
+                 ultima_rodada.encerrada_em >= ultimo_timestamp)):
+        cancelado = ultima_rodada.ordem or ultima_rodada.expediente
+        response['msg_painel'] = ''
+        response = get_votos(get_presentes(pk, response, cancelado),
+                             cancelado, efetivo_mostrar_voto)
+        response['tipo_resultado'] = SITUACAO_CANCELADA
+        return response
 
     if ordem_expediente:
         response['msg_painel'] = ''

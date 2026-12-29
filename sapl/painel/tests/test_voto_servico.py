@@ -202,3 +202,22 @@ def test_snapshot_leva_a_rodada(aberta):
                                     'rodada_id': str(rodada.uuid),
                                     'rodada_numero': 1}
     assert RodadaVotacao.objects.count() == 1
+
+
+@pytest.mark.django_db
+def test_situacao_da_votacao_no_painel(aberta):
+    baker.make(ConfiguracoesAplicacao, mostrar_voto=False,
+               mostrar_brasao_painel=False)
+    item, rodada, parlamentar = aberta
+
+    def situacao():
+        return build_dados_painel(None, item.sessao_plenaria_id)['tipo_resultado']
+
+    assert situacao() == 'Não iniciada'
+    _votar(rodada, parlamentar)
+    assert situacao() == 'Em votação'
+    type(item).objects.filter(pk=item.pk).update(registro_aberto=True)
+    assert situacao() == 'Votação Pausada'
+    item.refresh_from_db()
+    fechar_votacao_materia(item)
+    assert situacao() == 'Votação cancelada'
