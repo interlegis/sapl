@@ -12,7 +12,9 @@
 
 {% block editions %}
   {{ block.super }}
-  <a href="{% url 'sapl.relatorios:etiqueta_materia_legislativa' object.pk %}" class="btn btn-outline-primary">{% trans 'Etiqueta' %}</a>
+  {% if user.is_authenticated %}
+    <a href="{% url 'sapl.relatorios:etiqueta_materia_legislativa' object.pk %}" class="btn btn-outline-primary">{% trans 'Etiqueta' %}</a>
+  {% endif %}
 {% endblock editions %}
 
 
