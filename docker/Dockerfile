@@ -32,7 +32,25 @@ RUN "${VENV_DIR}/bin/pip" install -r requirements/requirements.txt
 RUN "${VENV_DIR}/bin/pip" check || true
 
 
-# ---------- 2) RUNTIME ----------
+# ---------- 2) FRONTEND ----------
+# O bundle (sapl/static/sapl/frontend + frontend/webpack-stats.json) é
+# gerado aqui, a partir do código: a imagem não depende de alguém lembrar de
+# rodar `yarn build` e commitar o resultado.
+FROM node:22-bookworm-slim AS frontend
+
+WORKDIR /build
+
+COPY package.json yarn.lock ./
+RUN yarn install --frozen-lockfile --non-interactive \
+ && yarn cache clean
+
+COPY vue.config.js babel.config.js .eslintrc.js ./
+COPY frontend/ ./frontend/
+RUN rm -f frontend/webpack-stats.json frontend/dev-webpack-stats.json \
+ && NODE_ENV=production yarn build
+
+
+# ---------- 3) RUNTIME ----------
 FROM python:3.12-slim-bookworm AS runtime
 
 ARG WITH_GRAPHVIZ=1
@@ -80,6 +98,10 @@ COPY --from=builder ${VENV_DIR} ${VENV_DIR}
 
 # Código da aplicação (depois do venv para aproveitar cache)
 COPY . /var/interlegis/sapl/
+
+# Bundle do frontend gerado no estágio 2 (o commitado fica fora: .dockerignore)
+COPY --from=frontend /build/sapl/static/sapl/frontend/ /var/interlegis/sapl/sapl/static/sapl/frontend/
+COPY --from=frontend /build/frontend/webpack-stats.json /var/interlegis/sapl/frontend/webpack-stats.json
 
 # Nginx (somente se instalado)
 RUN if [ "$WITH_NGINX" = "1" ]; then \

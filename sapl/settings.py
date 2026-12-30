@@ -14,6 +14,7 @@ See https://docs.djangoproject.com/en/1.8/howto/deployment/checklist/
 
 """
 import logging
+import os
 import socket
 import sys
 from urllib.parse import urlparse
@@ -117,7 +118,28 @@ INSTALLED_APPS = (
 
                      'django_prometheus',
 
+                     'channels',
+
                  ) + SAPL_APPS
+
+# WebSockets (painel/votação em tempo real — ver plano de migração
+# polling->push em docs internas). channels==3.0.3 é a versão mais recente
+# compatível com Django 2.2 (channels 4.x exige Django >= 4.2).
+ASGI_APPLICATION = 'sapl.asgi.application'
+CHANNEL_LAYERS = {
+    'default': {
+        'BACKEND': 'channels_redis.core.RedisChannelLayer',
+        'CONFIG': {
+            'hosts': [config('REDIS_URL', cast=str, default='redis://127.0.0.1:6379/0')],
+            'capacity': 1000,
+            'expiry': 60,
+            # Várias Casas podem dividir o mesmo Redis: sem prefixo próprio, o
+            # grupo sessao_<id> de uma recebe os avisos da outra.
+            'prefix': 'asgi:{}:'.format(
+                config('POD_NAMESPACE', cast=str, default='sapl')),
+        },
+    },
+}
 
 # FTS = Full Text Search
 # Desabilita a indexação textual até encontramos uma solução para a issue
@@ -215,6 +237,12 @@ REST_FRAMEWORK = {
         # Tentativas de obter token (/api/auth/token) por cliente.
         "auth_token": config('API_THROTTLE_AUTH_TOKEN',
                              default='5/min') or None,
+        # Voto individual (sapl.api.voto_individual), por conta: o envio
+        # do voto e a consulta de estado/confirmação.
+        "voto_individual": config('API_THROTTLE_VOTO',
+                                  default='30/min') or None,
+        "voto_individual_estado": config('API_THROTTLE_VOTO_ESTADO',
+                                         default='120/min') or None,
     },
     # O cliente é identificado pelo X-Forwarded-For: API_NUM_PROXIES é o
     # número de proxies reversos à frente do gunicorn, e usa-se o endereço

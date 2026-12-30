@@ -1,0 +1,43 @@
+sequenceDiagram
+    autonumber
+    actor Op as Operador (Mesa)
+    participant L as "sessao/views.py (abrir, anular)"
+    participant M as "Tela Mesa v2 (votacao/main.js)"
+    participant C as "PainelConsumer /operador/"
+    participant PV as "painel/views.py close/cancel"
+    participant R as "sessao/rodada.py"
+    participant DB as Banco
+
+    Op->>L: Abrir votação (OrdemDia 42)
+    L->>DB: votacao_aberta=True, save()
+    DB->>R: AbstractOrdemDia.save chama sincronizar_rodada
+    R->>DB: RodadaVotacao R1 aberta + Evento abertura (aberta_por, canal mesa_http)
+    Op->>M: abre a tela de votação nominal
+    M->>C: conecta (check_permission_mesa)
+    C-->>M: snapshot com voto real, item_aberto {id, etapa, rodada_id: R1}
+    Op->>M: lança voto de um parlamentar
+    M->>C: "{type: vote, parlamentar_id, voto, item_id, item_etapa, rodada_id: R1}"
+    C->>PV: _cast_vote confere item e rodada da tela
+    PV->>R: "registrar_voto(pelo_parlamentar=False, canal=mesa_ws)"
+    Note over PV,R: 409 voto_do_parlamentar se ele já votou pelo tablet
+    C-->>M: vote_ack, broadcast aos dois grupos
+    Op->>M: bloquear registro
+    M->>C: registro_toggle, Evento registro_bloqueado
+    alt Encerrar com resultado
+        M->>PV: "POST close {resultado, item, rodada_id: R1}"
+        PV->>DB: trava o item, RegistroVotacao, Não Votou aos presentes sem voto, votacao_aberta=False
+        DB->>R: sincronizar_rodada: R1 registrada + Evento encerramento
+    else Cancelar
+        M->>PV: "POST cancel {item, rodada_id: R1}"
+        PV->>L: fechar_votacao_materia(user)
+        L->>R: anular_ou_cancelar: R1 cancelada + Evento cancelamento
+        L->>DB: apaga votos e registro, eventos ficam
+    else Anular resultado já registrado (tela da sessão)
+        Op->>L: anular votação
+        L->>R: anular_ou_cancelar: R1 anulada + Evento anulacao
+        L->>DB: apaga votos e registro, eventos ficam
+    end
+    Op->>L: Abrir de novo
+    L->>R: RodadaVotacao R2 (numero 2)
+    C-->>M: snapshot com rodada_id R2
+    Note over M: tela aberta com R1 avisa "votação reaberta" e o servidor recusa pedidos com R1

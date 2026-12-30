@@ -12,9 +12,15 @@ pytestmark = pytest.mark.django_db
 sapl_appconfs = [apps.get_app_config(n[5:]) for n in SAPL_APPS]
 
 
+def _models_gerenciados(app):
+    # Models com managed=False espelham views SQL (ex.: SessaoPresencasView):
+    # null e default vêm da view, não de uma coluna criada pelo Django.
+    return [m for m in app.get_models() if m._meta.managed]
+
+
 def test_charfield_textfield():
     for app in sapl_appconfs:
-        for model in app.get_models():
+        for model in _models_gerenciados(app):
             fields = model._meta.local_fields
             for field in fields:
                 if isinstance(field, (CharField, TextField)):
@@ -40,7 +46,7 @@ def test_str_sanity():
 
 def test_booleanfield_configure():
     for app in sapl_appconfs:
-        for model in app.get_models():
+        for model in _models_gerenciados(app):
             for field in model._meta.get_fields():
                 if not isinstance(field, BooleanField):
                     continue

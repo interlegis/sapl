@@ -269,6 +269,7 @@ SaplApiViewSetConstrutor.import_modules([
     'sapl.api.views_parlamentares',
     'sapl.api.views_protocoloadm',
     'sapl.api.views_sessao',
+    'sapl.api.views_votacao',
 ])
 
 

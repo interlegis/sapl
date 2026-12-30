@@ -428,6 +428,24 @@ def get_client_ip(request):
     return ip_mask(ip)
 
 
+def get_client_ip_from_scope(scope):
+    """
+    get_client_ip() para um scope ASGI (WebSocket): monta o META
+    equivalente e usa a mesma regra do HTTP, em vez de repetir a escolha do
+    cabeçalho aqui. Atrás do nginx o daphne escuta num unix socket e
+    scope['client'] vem None; nunca devolve None.
+    """
+    from types import SimpleNamespace
+    meta = {}
+    for nome, valor in scope.get('headers') or []:
+        chave = nome.decode('latin1').upper().replace('-', '_')
+        meta['HTTP_' + chave] = valor.decode('latin1')
+    client = scope.get('client')
+    if client and client[0]:
+        meta['REMOTE_ADDR'] = client[0]
+    return get_client_ip(SimpleNamespace(META=meta))
+
+
 def ratelimit_ip(group, request):
     """
         Ignore group param in django-ratelimit==3.0.1

@@ -19,3 +19,8 @@ bower
 .drone.yml
 .github
 release.sh
+node_modules
+# gerados no estágio frontend do Dockerfile
+sapl/static/sapl/frontend
+frontend/webpack-stats.json
+frontend/dev-webpack-stats.json
