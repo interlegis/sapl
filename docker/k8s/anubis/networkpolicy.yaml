@@ -1,0 +1,29 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: anubis
+  namespace: sapl-anubis
+spec:
+  podSelector: {matchLabels: {app: anubis}}
+  policyTypes: [Ingress]
+  ingress:
+    # Os namespaces das casas não têm um label em comum: qualquer um pode chamar.
+    - from: [{namespaceSelector: {}}]
+      ports: [{port: 8923}]
+    # Prometheus.
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: sapl-metrics}
+      ports: [{port: 9090}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: valkey
+  namespace: sapl-anubis
+spec:
+  podSelector: {matchLabels: {app: valkey}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: anubis}}}]
+      ports: [{port: 6379}]
