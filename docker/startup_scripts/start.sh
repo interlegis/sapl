@@ -369,6 +369,13 @@ start_services() {
       < /etc/nginx/anubis-templates/server.conf > /etc/nginx/anubis/server.conf
     cp /etc/nginx/anubis-templates/check.conf /etc/nginx/anubis/check.conf
     log "Anubis enabled for public documents: $ANUBIS_URL"
+    case "${ANUBIS_PAGINAS:-}" in
+      "") ;;
+      relatorios)
+        cp /etc/nginx/anubis-templates/check.conf /etc/nginx/anubis/relatorios.conf
+        log "Anubis enabled for /relatorios/" ;;
+      *) log "WARNING: ANUBIS_PAGINAS='$ANUBIS_PAGINAS' ignored (expected: relatorios)" ;;
+    esac
   fi
   # sapl_redis.lua connects through nginx sockets, which resolve REDIS_URL's
   # host only with a resolver directive, not via /etc/resolv.conf. Its search

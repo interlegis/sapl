@@ -23,13 +23,14 @@ cleanup() {
 }
 trap cleanup EXIT
 
-start_nginx() {   # $1 = ANUBIS_URL; same steps as start.sh
-  docker exec -e ANUBIS_URL="$1" "$NGX" sh -c '
+start_nginx() {   # $1 = ANUBIS_URL, $2 = ANUBIS_PAGINAS; same steps as start.sh
+  docker exec -e ANUBIS_URL="$1" -e ANUBIS_PAGINAS="${2:-}" "$NGX" sh -c '
     nginx -s stop 2>/dev/null; sleep 0.5; rm -f /etc/nginx/anubis/*.conf
     if [ -n "$ANUBIS_URL" ]; then
       export NGINX_BURST_GENERAL=180
       envsubst "\${ANUBIS_URL} \${NGINX_BURST_GENERAL}" < /src/anubis/server.conf > /etc/nginx/anubis/server.conf
       cp /src/anubis/check.conf /etc/nginx/anubis/check.conf
+      [ "$ANUBIS_PAGINAS" != relatorios ] || cp /src/anubis/check.conf /etc/nginx/anubis/relatorios.conf
     fi
     nginx -t -q && nginx'
   sleep 1
@@ -119,11 +120,27 @@ expect "API is not checked"               502 /api/materia/ "$CHROME_UA" 198.51.
 expect "check location is internal"       404 /.anubis-check "$CHROME_UA" 198.51.100.8
 expect "blocked bot is still blocked"     429 "$PDF" GPTBot 198.51.100.8
 
+REL=/relatorios/1/etiqueta-materia-legislativa
+expect "report, ANUBIS_PAGINAS empty"     502 $REL "$CHROME_UA" 198.51.100.8
+expect "POST is not redirected"           502 $ANEXOS/pdf/1 "$CHROME_UA" 198.51.100.8 -X POST
+
+start_nginx http://127.0.0.1:8923 relatorios
+expect "report"                           "307*redir=http%3A%2F%2Fsapl.teste%2Frelatorios%2F1%2Fetiqueta-materia-legislativa%3Fa%3D1%26b%3D2" "$REL?a=1&b=2" "$CHROME_UA" 198.51.100.8
+expect "report, HEAD"                     307 $REL "$CHROME_UA" 198.51.100.8 -I
+expect "report, POST"                     502 $REL "$CHROME_UA" 198.51.100.8 -X POST
+expect "report, Googlebot"                502 $REL "$GOOGLE_UA" 66.249.66.1
+expect "document, with reports on"        307 "$PDF" "$CHROME_UA" 198.51.100.8
+expect "bill page is not checked"         502 /materia/1 "$CHROME_UA" 198.51.100.8
+expect "search is not checked"            502 /materia/pesquisar-materia "$CHROME_UA" 198.51.100.8
+expect "API, with reports on"             502 /api/materia/ "$CHROME_UA" 198.51.100.8
+
 docker pause "$ANB" >/dev/null
+expect "Anubis hung: report is served"    502 $REL "$CHROME_UA" 198.51.100.8
 expect "Anubis hung: document is served"  "200 application/pdf" "$PDF" "$CHROME_UA" 198.51.100.8
 docker unpause "$ANB" >/dev/null
 [[ "${KEEP:-0}" == 1 ]] || { docker stop -t 1 "$ANB" >/dev/null
-expect "Anubis down: document is served"  "200 application/pdf" "$PDF" "$CHROME_UA" 198.51.100.8; }
+expect "Anubis down: document is served"  "200 application/pdf" "$PDF" "$CHROME_UA" 198.51.100.8
+expect "Anubis down: report is served"    502 $REL "$CHROME_UA" 198.51.100.8; }
 
 # A central Anubis is reached by Service name; nginx must start without it.
 start_nginx http://anubis.invalid:8923

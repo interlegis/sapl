@@ -5,7 +5,8 @@ O nginx de cada SAPL pergunta a ele se o cliente já passou no desafio antes de
 entregar documentos (PDF, Office, ODF) de `/media/sapl/public/` e os anexos de
 uma matéria reunidos em PDF ou ZIP (`/materia/docacessorio/`). Os documentos
 continuam saindo do SAPL, sem passar pelo Anubis. Imagens, `/api/`, páginas e
-arquivos restritos não são verificados.
+arquivos restritos não são verificados; os PDFs de `/relatorios/` podem ser, com
+`ANUBIS_PAGINAS` (abaixo).
 
 Quem não resolve o desafio recebe 403. **Uma casa só usa o Anubis se tiver a
 variável `ANUBIS_URL`**; sem ela, nada muda.
@@ -47,6 +48,12 @@ Desligar: `kubectl set env deployment/$NS-sapl -n $NS -c sapl ANUBIS_URL-`
 
 Os dois comandos reiniciam o pod do SAPL. Guarde `ANUBIS_URL` também nos valores
 do Helm/Rancher: um redeploy pode desfazê-los.
+
+### Relatórios
+
+Para exigir o desafio também em `/relatorios/`, defina `ANUBIS_PAGINAS=relatorios`
+além de `ANUBIS_URL`. Vale também para quem está logado. Para voltar a verificar
+só os documentos, remova a variável.
 
 ## Falhas
 

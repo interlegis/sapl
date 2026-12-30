@@ -101,6 +101,9 @@ services:
       # Requer uma imagem com docker/config/nginx/anubis/; as anteriores ignoram
       # a variável.
       ANUBIS_URL: ${ANUBIS_URL:-}
+      # Páginas que também exigem o desafio. Vazio = só documentos; o único
+      # valor aceito é "relatorios" (PDFs de /relatorios/).
+      ANUBIS_PAGINAS: ${ANUBIS_PAGINAS:-}
     volumes:
       - sapl_data:/var/interlegis/sapl/data
       - sapl_media:/var/interlegis/sapl/media
