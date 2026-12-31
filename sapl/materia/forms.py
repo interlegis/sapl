@@ -445,6 +445,12 @@ class RelatoriaForm(ModelForm):
         return cleaned_data
 
 
+AJUDA_TEXTO_TRAMITACAO = _(
+    'Para incluir um link, use um endereço completo com http:// ou https://. '
+    'Exemplo: &lt;a href="https://example.org/doc.pdf"&gt;Ofício&lt;/a&gt;. '
+    'Se o endereço for recusado, apenas o texto do link será mantido.')
+
+
 class TramitacaoForm(ModelForm):
 
     urgente = forms.ChoiceField(required=True,
@@ -456,6 +462,7 @@ class TramitacaoForm(ModelForm):
 
     class Meta:
         model = Tramitacao
+        help_texts = {'texto': AJUDA_TEXTO_TRAMITACAO}
         fields = ['data_tramitacao',
                   'unidade_tramitacao_local',
                   'status',
@@ -623,6 +630,7 @@ class TramitacaoUpdateForm(TramitacaoForm):
 
     class Meta:
         model = Tramitacao
+        help_texts = {'texto': AJUDA_TEXTO_TRAMITACAO}
         fields = ['data_tramitacao',
                   'unidade_tramitacao_local',
                   'status',
@@ -1668,6 +1676,7 @@ class TramitacaoEmLoteForm(ModelForm):
 
     class Meta:
         model = Tramitacao
+        help_texts = {'texto': AJUDA_TEXTO_TRAMITACAO}
         fields = ['data_tramitacao',
                   'unidade_tramitacao_local',
                   'status',

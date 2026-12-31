@@ -44,6 +44,7 @@ from sapl.parlamentares.models import (Filiacao, Legislatura, Mandato,
                                        Parlamentar, SessaoLegislativa)
 from sapl.protocoloadm.models import TipoDocumentoAdministrativo, \
     DocumentoAdministrativo, pode_ver_documento_adm
+from sapl.sanitize import TextWithLinks
 from sapl.sessao.apps import AppConfig
 from sapl.sessao.forms import ExpedienteMateriaForm, OrdemDiaForm, OrdemExpedienteLeituraForm, \
     CorrespondenciaForm, CorrespondenciaEmLoteFilterSet
@@ -953,11 +954,10 @@ def recuperar_tramitacao(request):
             tramitacao[obj.id] = {
                 'status': (obj.status.descricao if obj.status is not None
                            else _('Status não informado')),
-                'texto': obj.texto,
+                'texto': TextWithLinks(obj.texto).as_parts(),
                 'data_tramitacao': obj.data_tramitacao.strftime('%d/%m/%Y'),
                 'unidade_tramitacao_local': str(obj.unidade_tramitacao_local),
                 'unidade_tramitacao_destino': str(obj.unidade_tramitacao_destino)
-
             }
 
         response = JsonResponse(tramitacao)
